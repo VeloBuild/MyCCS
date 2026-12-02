@@ -60,12 +60,12 @@ Single living tracker for implementing MyCCS spec-by-spec using OpenSpec (`schem
 ### Milestone 3 — Events, Offline Attendance & Conditional Forms (Sprint 3)
 *Exit gate: Officers scan permanent student QRs offline with check-in/check-out, cooldown, and auto-checkout; open events admit guests via pre-registered or walk-in guest passes; orgs run conditional membership and post-event evaluation forms with host metrics.*
 
-- [ ] **`spec-06-events-and-offline-qr`** (`FR-EVT`, `FR-ATT`, `ADR-004`, `ADR-006`)
-  - [ ] Migrations for `events` (`modality`, `meeting_url`, window/cooldown/auto-checkout fields), `event_registrations`, `attendance_scans`, `attendance_records`
-  - [ ] Onsite & online event screens (validated Zoom/Meet/Teams URLs for online)
-  - [ ] Offline SQLite `attendance_scans` queue (`client_scan_id` UUID), pre-event `clock_offset_ms` + minimal display-name roster cache
-  - [ ] Opaque permanent QR (`v1.<profile_id>.<short_hmac>`) scanner with cooldown guard, visual name display, officer rescan check-out, and server-side reconciliation + auto-checkout job
-  - [ ] Tests: Jest unit tests for `clock_offset_ms`, cooldown suppression, multi-officer reconciliation, and auto-checkout
+- [x] **`spec-06-events-and-offline-qr`** (`FR-EVT`, `FR-ATT`, `ADR-004`, `ADR-006`)
+  - [x] Migrations for `events` (`modality`, `meeting_url`, window/cooldown/auto-checkout fields), `event_registrations`, `attendance_scans`, `attendance_records`
+  - [x] Onsite & online event screens (validated Zoom/Meet/Teams URLs for online)
+  - [x] Offline SQLite `attendance_scans` queue (`client_scan_id` UUID), pre-event `clock_offset_ms` + minimal display-name roster cache
+  - [x] Opaque permanent QR (`v1.<profile_id>.<short_hmac>`) scanner with cooldown guard, visual name display, officer rescan check-out, and server-side reconciliation + auto-checkout job
+  - [x] Tests: Jest unit tests for `clock_offset_ms`, cooldown suppression, multi-officer reconciliation, and auto-checkout
 - [ ] **`spec-06b-guest-passes`** (`FR-GUEST`, `FR-ATT-06`) — *approved 2026-11-25; implement after `spec-06`*
   - [ ] Migrations: `events.audience` (`ccs_only` default | `open`), `event_guests` (encrypted name/email + blind index, consent, `source`, `over_capacity`, `purged_at`), `event_kiosk_links` (hashed token, expiry, revoke), `attendance_records.guest_id` + one-of CHECK, rate-limit counter + RLS/explicit `GRANT`s (no `anon` table access)
   - [ ] Shared Zod `GuestRegistrationSchema` + `parseAttendanceCode()` (`v1.` member / `g1.` guest)

@@ -24,7 +24,7 @@
 
 ## 5. Full Verification, Audits, CodeRabbit & Coverage Gates
 
-- [ ] 5.1 Run full verification (`npx tsc --noEmit`, `npm run web-admin:build`, `npm test -- --coverage --ci`, `openspec validate spec-06-events-and-offline-qr --strict`, `openspec-verify-change`), execute `ponytail-audit` and apply logged findings, run `no-comments` (`comment-sicko`), run local WSL `coderabbit review --agent` and apply confirmed fixes, and re-verify all checks green.
+- [x] 5.1 Run full verification (`npx tsc --noEmit`, `npm run web-admin:build`, `npm test -- --coverage --ci`, `openspec validate spec-06-events-and-offline-qr --strict`, `openspec-verify-change`), execute `ponytail-audit` and apply logged findings, run `no-comments` (`comment-sicko`), run local WSL `coderabbit review --agent` and apply confirmed fixes, and re-verify all checks green.
 
 ## Workflow follow-up
 
