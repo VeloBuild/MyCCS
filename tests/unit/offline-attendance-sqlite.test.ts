@@ -1775,6 +1775,40 @@ describe('Offline SQLite attendance store & sync orchestrator (real node:sqlite)
       expect(
         (await legacyStore.getEventCache(EVENT_ONSITE_ID))?.calibrationValid
       ).toBe(false);
+
+      // Saving a cache explicitly marked calibrationValid: false must persist false on both insert and upsert.
+      await legacyStore.saveEventBootstrapCache(
+        {
+          eventId: EVENT_ONLINE_ID,
+          organizationId: ORG_ID,
+          title: 'Invalid Calibration Insert',
+          startsAt: EVENT_START_ISO,
+          endsAt: EVENT_END_ISO,
+          onTimeGraceMins: 15,
+          lateWindowMins: 30,
+          cooldownSecs: 300,
+          autoCheckoutMins: 120,
+          clockOffsetMs: 0,
+          serverNowAtSync: EVENT_START_ISO,
+          syncedAt: EVENT_START_ISO,
+          calibrationValid: false,
+        },
+        []
+      );
+      expect(
+        (await legacyStore.getEventCache(EVENT_ONLINE_ID))?.calibrationValid
+      ).toBe(false);
+
+      await legacyStore.saveEventBootstrapCache(
+        {
+          ...migratedCache!,
+          calibrationValid: false,
+        },
+        []
+      );
+      expect(
+        (await legacyStore.getEventCache(EVENT_ONSITE_ID))?.calibrationValid
+      ).toBe(false);
     } finally {
       legacyDb.close();
     }

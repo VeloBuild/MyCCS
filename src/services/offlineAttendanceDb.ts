@@ -315,7 +315,7 @@ const UPSERT_EVENT_CACHE_SQL = `
     server_now_at_sync,
     synced_at,
     calibration_valid
-  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(event_id) DO UPDATE SET
     organization_id = excluded.organization_id,
     title = excluded.title,
@@ -328,7 +328,7 @@ const UPSERT_EVENT_CACHE_SQL = `
     clock_offset_ms = excluded.clock_offset_ms,
     server_now_at_sync = excluded.server_now_at_sync,
     synced_at = excluded.synced_at,
-    calibration_valid = 1
+    calibration_valid = excluded.calibration_valid
 `.trim();
 
 const MARK_EVENT_CALIBRATION_INVALID_SQL =
@@ -635,6 +635,7 @@ export class OfflineAttendanceStore {
         parsedCache.clockOffsetMs,
         normalizeUtcIso(parsedCache.serverNowAtSync),
         normalizeUtcIso(parsedCache.syncedAt),
+        parsedCache.calibrationValid ? 1 : 0,
       ]);
 
       await this.driver.runAsync(DELETE_EVENT_ROSTER_SQL, [eventId]);

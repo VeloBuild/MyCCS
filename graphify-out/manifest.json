@@ -1284,9 +1284,9 @@
     "semantic_hash": ""
   },
   "src/services/offlineAttendanceDb.ts": {
-    "mtime": 1796208527.7085478,
-    "seen": 1796209039.8187015,
-    "ast_hash": "8a14c30e9fca432499f988a71f801fc5",
+    "mtime": 1796216443.2751827,
+    "seen": 1796216498.1912324,
+    "ast_hash": "d8cc7f3da0c9b6124f62f326ad780973",
     "semantic_hash": ""
   },
   "src/services/offlineAttendanceSync.ts": {
@@ -1332,15 +1332,15 @@
     "semantic_hash": ""
   },
   "tests/unit/mobile-events-ui.test.ts": {
-    "mtime": 1796208820.4971056,
-    "seen": 1796209039.8254976,
-    "ast_hash": "629d44575ade54dd268ec3054563442d",
+    "mtime": 1796216452.8586493,
+    "seen": 1796216498.1995661,
+    "ast_hash": "651e15faed0f561e4a024164f15afa48",
     "semantic_hash": ""
   },
   "tests/unit/offline-attendance-sqlite.test.ts": {
-    "mtime": 1796208634.8537488,
-    "seen": 1796209039.8257043,
-    "ast_hash": "ad760e151945bfd79122fa7c0bb1a2eb",
+    "mtime": 1796216445.177986,
+    "seen": 1796216498.1997824,
+    "ast_hash": "c5bb65240824e48649da0e91f72ca013",
     "semantic_hash": ""
   },
   "openspec/changes/archive/2026-12-02-spec-06-events-and-offline-qr/.openspec.yaml": {

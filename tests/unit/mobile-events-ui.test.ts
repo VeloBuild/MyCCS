@@ -570,7 +570,16 @@ function createMockEventsClient(options: MockEventsOptions = {}) {
       if (fn === 'get_event_meeting_url') {
         const eventId = String(params.p_event_id);
         spies.meetingUrlRpc(eventId);
-        const url = meetingUrls[eventId];
+        const target = events.find((e) => e.id === eventId);
+        const isPrivileged =
+          target !== undefined &&
+          (typeof options.isPrivileged === 'function'
+            ? options.isPrivileged(target)
+            : Boolean(options.isPrivileged));
+        const url =
+          target && target.modality === 'online' && (isPrivileged || target.is_registered)
+            ? (meetingUrls[eventId] ?? target.meeting_url ?? null)
+            : null;
         if (!url) {
           return { data: null, error: { message: 'Meeting URL unavailable.' } };
         }
@@ -3752,6 +3761,9 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       await hookApi.refreshEvents();
     });
     expect(hookApi.eventsError).toBe('Concurrent refresh failed.');
+    expect(
+      hookApi.events.find((e) => e.id === EVENT_CREATED_ID)?.title
+    ).toBe('Concurrent Safe Created Event');
 
     await act(async () => {
       releaseMutationRefresh();
@@ -3782,6 +3794,9 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       await hookApi.refreshEvents();
     });
     expect(hookApi.eventsError).toBe('Concurrent refresh failed.');
+    expect(
+      hookApi.events.find((e) => e.id === EVENT_CREATED_ID)?.title
+    ).toBe('Concurrent Safe Updated Event');
 
     await act(async () => {
       releaseMutationRefresh();
@@ -3831,6 +3846,8 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
 
     const { client: eventsClient } = createMockEventsClient();
     let chunkAttempt = 0;
+    let rejectedChunk1ScanId = '';
+    let failedChunk2ScanId = '';
     const onSyncAttendanceBatch = jest.fn(
       async (
         request: SyncAttendanceScansRequest
@@ -3838,6 +3855,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
         chunkAttempt += 1;
         if (chunkAttempt === 1) {
           const rejected = request.scans[0];
+          rejectedChunk1ScanId = rejected.clientScanId;
           return {
             eventId: request.eventId,
             acceptedCount: request.scans.length - 1,
@@ -3854,6 +3872,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
             reconciledRecords: [],
           };
         }
+        failedChunk2ScanId = request.scans[0].clientScanId;
         throw new Error('Chunk 2 upload failed (503)');
       }
     );
@@ -3899,12 +3918,38 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     expect(hookApi.scannerError).toBe('Chunk 2 upload failed (503)');
     expect(hookApi.scannerPendingCount).toBe(1);
     expect(hookApi.scannerRejectedScans).toHaveLength(1);
+    expect(hookApi.scannerRejectedScans[0].clientScanId).toBe(
+      rejectedChunk1ScanId
+    );
     expect(hookApi.scannerRejectedScans[0].rejectionMessage).toBe(
       'Chunk 1 revoked token.'
     );
     expect(
       hookApi.scannerScans.filter((row) => row.syncState === 'synced').length
     ).toBeGreaterThan(0);
+
+    const pendingRowsAfterPartialSync = (
+      await store.listScansForEvent(EVENT_ONSITE_ID)
+    ).filter((row) => row.syncState === 'pending');
+    expect(pendingRowsAfterPartialSync).toHaveLength(1);
+    expect(pendingRowsAfterPartialSync[0].clientScanId).toBe(
+      failedChunk2ScanId
+    );
+    expect(pendingRowsAfterPartialSync[0].clientScanId).not.toBe(
+      rejectedChunk1ScanId
+    );
+    expect(
+      hookApi.scannerScans.find(
+        (row) => row.clientScanId === failedChunk2ScanId
+      )?.syncState
+    ).toBe('pending');
+    expect(
+      hookApi.scannerScans.some(
+        (row) =>
+          row.clientScanId === rejectedChunk1ScanId &&
+          row.syncState === 'pending'
+      )
+    ).toBe(false);
 
     // If history refresh also fails inside catch, the original upload error is preserved.
     onSyncAttendanceBatch.mockRejectedValueOnce(
