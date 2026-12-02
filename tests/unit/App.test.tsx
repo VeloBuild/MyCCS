@@ -11,6 +11,6 @@ jest.mock('expo-secure-store', () => ({
 describe('<App />', () => {
   it('renders the institutional auth screen', async () => {
     const tree = await render(createElement(App));
-    expect(tree.getByText('MyCCS Institutional Auth')).toBeTruthy();
+    expect(tree.getByText('Create your account')).toBeTruthy();
   });
 });

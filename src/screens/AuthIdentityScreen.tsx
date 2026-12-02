@@ -1,12 +1,14 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import {
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  type TextInputProps,
   View,
 } from 'react-native';
-import type { PublicProfileDto } from '../../shared/auth';
+import { isInstitutionalEmail, type PublicProfileDto } from '../../shared/auth';
 import { IdentityCard } from '../components/IdentityCard';
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase';
 import {
@@ -18,6 +20,12 @@ import {
   signUpWithInstitutionalEmail,
   verifySignupOtpAndProvisionProfile,
 } from '../services/auth';
+import {
+  CCS_CREST_COLORS,
+  CCS_CREST_RADII,
+  CCS_CREST_SIZES,
+  CCS_CREST_SPACING,
+} from '../theme/ccsCrest';
 
 type AuthStep = 'signup' | 'signin' | 'otp';
 
@@ -223,21 +231,32 @@ export function AuthIdentityScreen({
     );
   }
 
+  const errorBlock = errorMessage ? (
+    <Text style={styles.error} testID="error-text">
+      {errorMessage}
+    </Text>
+  ) : null;
+
   if (signedInEmail) {
     return (
-      <View style={styles.container} testID="complete-profile-form">
-        <Text style={styles.title}>Complete MyCCS Profile</Text>
-        <Text style={styles.meta}>{signedInEmail}</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="Full Name"
+      <ScrollView
+        style={styles.screen}
+        contentContainerStyle={styles.container}
+        testID="complete-profile-form"
+      >
+        <BrandHeader />
+        <Text style={styles.title}>Complete your profile</Text>
+        <Text style={styles.subtitle}>
+          Signed in as <Text style={styles.strong}>{signedInEmail}</Text>
+        </Text>
+        <Field
+          label="Full name"
           value={fullName}
           onChangeText={setFullName}
           testID="complete-fullname-input"
         />
-        <TextInput
-          style={styles.input}
-          placeholder="Private Student ID"
+        <Field
+          label="Student ID (private)"
           value={studentId}
           onChangeText={setStudentId}
           testID="complete-student-id-input"
@@ -246,49 +265,49 @@ export function AuthIdentityScreen({
           style={styles.button}
           onPress={handleCompleteProfile}
           disabled={busy}
+          accessibilityRole="button"
           testID="complete-profile-button"
         >
-          <Text style={styles.buttonText}>Complete Profile & Provision QR</Text>
+          <Text style={styles.buttonText}>Complete profile</Text>
         </Pressable>
-        {errorMessage ? (
-          <Text style={styles.error} testID="error-text">
-            {errorMessage}
-          </Text>
-        ) : null}
+        {errorBlock}
         <Pressable
           style={styles.secondaryButton}
           onPress={handleSignOut}
           disabled={busy}
+          accessibilityRole="button"
           testID="signout-button"
         >
-          <Text style={styles.secondaryButtonText}>Sign Out</Text>
+          <Text style={styles.secondaryButtonText}>Sign out</Text>
         </Pressable>
-      </View>
+        <PrivacyNote />
+      </ScrollView>
     );
   }
 
-  return (
-    <View style={styles.container}>
-      <Text style={styles.title}>MyCCS Institutional Auth</Text>
-      <View style={styles.tabRow}>
-        <Pressable
-          onPress={() => handleSwitchStep('signup')}
-          style={[styles.tab, step === 'signup' && styles.tabActive]}
-          testID="switch-signup-tab"
-        >
-          <Text style={styles.tabText}>Sign Up</Text>
-        </Pressable>
-        <Pressable
-          onPress={() => handleSwitchStep('signin')}
-          style={[styles.tab, step === 'signin' && styles.tabActive]}
-          testID="switch-signin-tab"
-        >
-          <Text style={styles.tabText}>Sign In</Text>
-        </Pressable>
-      </View>
+  const emailValid = isInstitutionalEmail(email);
 
-      <TextInput
-        style={styles.input}
+  return (
+    <ScrollView style={styles.screen} contentContainerStyle={styles.container}>
+      {step === 'otp' ? (
+        <Pressable
+          style={styles.backButton}
+          onPress={() => handleSwitchStep('signup')}
+          accessibilityRole="button"
+          accessibilityLabel="Back to sign up"
+          testID="otp-back-button"
+        >
+          <Text style={styles.backButtonText}>‹</Text>
+        </Pressable>
+      ) : (
+        <BrandHeader />
+      )}
+
+      <Text style={styles.title}>{STEP_COPY[step].title}</Text>
+      <Text style={styles.subtitle}>{STEP_COPY[step].subtitle}</Text>
+
+      <Field
+        label="Institutional email"
         placeholder="name@lpunetwork.edu.ph"
         autoCapitalize="none"
         keyboardType="email-address"
@@ -296,11 +315,20 @@ export function AuthIdentityScreen({
         onChangeText={setEmail}
         testID="email-input"
       />
+      <Text
+        style={[
+          styles.hint,
+          emailValid && styles.hintValid,
+          !emailValid && email.trim() !== '' && styles.hintInvalid,
+        ]}
+      >
+        {emailValid ? '✓ ' : ''}Only @lpunetwork.edu.ph addresses can sign up.
+      </Text>
 
       {step !== 'otp' ? (
-        <TextInput
-          style={styles.input}
-          placeholder="Password (min 8 chars)"
+        <Field
+          label="Password"
+          placeholder="At least 8 characters"
           secureTextEntry
           value={password}
           onChangeText={setPassword}
@@ -308,29 +336,46 @@ export function AuthIdentityScreen({
         />
       ) : null}
 
-      {step === 'signup' ? (
+      {step === 'otp' ? (
+        <Field
+          label="Verification code"
+          placeholder="6-digit code"
+          keyboardType="number-pad"
+          maxLength={6}
+          value={otpCode}
+          onChangeText={setOtpCode}
+          inputStyle={styles.otpInput}
+          testID="otp-input"
+        />
+      ) : null}
+
+      {step !== 'signin' ? (
         <>
-          <TextInput
-            style={styles.input}
-            placeholder="Full Name"
+          <Field
+            label="Full name"
             value={fullName}
             onChangeText={setFullName}
             testID="fullname-input"
           />
-          <TextInput
-            style={styles.input}
-            placeholder="Private Student ID"
+          <Field
+            label="Student ID (private)"
             value={studentId}
             onChangeText={setStudentId}
             testID="student-id-input"
           />
+        </>
+      ) : null}
+
+      {step === 'signup' ? (
+        <>
           <Pressable
             style={styles.button}
             onPress={handleSignUp}
             disabled={busy}
+            accessibilityRole="button"
             testID="signup-button"
           >
-            <Text style={styles.buttonText}>Send 6-Digit OTP</Text>
+            <Text style={styles.buttonText}>Send verification code</Text>
           </Pressable>
           <Pressable
             style={styles.linkButton}
@@ -338,45 +383,21 @@ export function AuthIdentityScreen({
             disabled={busy}
             testID="enter-otp-link"
           >
-            <Text style={styles.linkText}>Already have a 6-digit OTP?</Text>
+            <Text style={styles.linkText}>Already have a 6-digit code?</Text>
           </Pressable>
         </>
       ) : null}
 
       {step === 'otp' ? (
-        <>
-          <TextInput
-            style={styles.input}
-            placeholder="6-Digit Email OTP"
-            keyboardType="number-pad"
-            maxLength={6}
-            value={otpCode}
-            onChangeText={setOtpCode}
-            testID="otp-input"
-          />
-          <TextInput
-            style={styles.input}
-            placeholder="Full Name"
-            value={fullName}
-            onChangeText={setFullName}
-            testID="fullname-input"
-          />
-          <TextInput
-            style={styles.input}
-            placeholder="Private Student ID"
-            value={studentId}
-            onChangeText={setStudentId}
-            testID="student-id-input"
-          />
-          <Pressable
-            style={styles.button}
-            onPress={handleVerifyOtp}
-            disabled={busy}
-            testID="verify-otp-button"
-          >
-            <Text style={styles.buttonText}>Verify OTP & Provision QR</Text>
-          </Pressable>
-        </>
+        <Pressable
+          style={styles.button}
+          onPress={handleVerifyOtp}
+          disabled={busy}
+          accessibilityRole="button"
+          testID="verify-otp-button"
+        >
+          <Text style={styles.buttonText}>Verify and continue</Text>
+        </Pressable>
       ) : null}
 
       {step === 'signin' ? (
@@ -384,97 +405,320 @@ export function AuthIdentityScreen({
           style={styles.button}
           onPress={handleSignIn}
           disabled={busy}
+          accessibilityRole="button"
           testID="signin-button"
         >
-          <Text style={styles.buttonText}>Sign In</Text>
+          <Text style={styles.buttonText}>Log in</Text>
         </Pressable>
       ) : null}
 
-      {errorMessage ? (
-        <Text style={styles.error} testID="error-text">
-          {errorMessage}
-        </Text>
+      {errorBlock}
+
+      {step === 'signup' ? (
+        <Pressable
+          style={styles.linkButton}
+          onPress={() => handleSwitchStep('signin')}
+          testID="switch-signin-tab"
+        >
+          <Text style={styles.footerText}>
+            Already have an account? <Text style={styles.linkText}>Log in</Text>
+          </Text>
+        </Pressable>
       ) : null}
+
+      {step === 'signin' ? (
+        <Pressable
+          style={styles.linkButton}
+          onPress={() => handleSwitchStep('signup')}
+          testID="switch-signup-tab"
+        >
+          <Text style={styles.footerText}>
+            New to MyCCS?{' '}
+            <Text style={styles.linkText}>Create an account</Text>
+          </Text>
+        </Pressable>
+      ) : null}
+
+      {step === 'otp' ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>After you verify</Text>
+          {AFTER_VERIFY_STEPS.map((text, index) => (
+            <View key={text} style={styles.cardRow}>
+              <View style={styles.stepBadge}>
+                <Text style={styles.stepBadgeText}>{index + 1}</Text>
+              </View>
+              <Text style={styles.cardText}>{text}</Text>
+            </View>
+          ))}
+        </View>
+      ) : (
+        <PrivacyNote />
+      )}
+    </ScrollView>
+  );
+}
+
+const STEP_COPY: Record<AuthStep, { title: string; subtitle: string }> = {
+  signup: {
+    title: 'Create your account',
+    subtitle:
+      "Sign up with your LPU Network email. We'll send a 6-digit code to confirm it's you.",
+  },
+  signin: {
+    title: 'Welcome back',
+    subtitle: 'Log in with your verified LPU Network email.',
+  },
+  otp: {
+    title: 'Check your email',
+    subtitle:
+      "Enter the 6-digit code we sent to your inbox. Didn't get it? Check Junk or Other.",
+  },
+};
+
+const AFTER_VERIFY_STEPS = [
+  'Your profile is created with the Student role.',
+  'You get a permanent personal QR for event attendance.',
+  'Certification keys assigned to your email show up in My Keys.',
+] as const;
+
+function BrandHeader() {
+  return (
+    <View style={styles.brandRow}>
+      <View style={styles.brandMark}>
+        <Text style={styles.brandMarkText}>CCS</Text>
+      </View>
+      <View>
+        <Text style={styles.brandTitle}>MyCCS</Text>
+        <Text style={styles.brandSubtitle}>College of Computing Studies</Text>
+      </View>
+    </View>
+  );
+}
+
+function PrivacyNote() {
+  return (
+    <View style={styles.privacyNote}>
+      <Text style={styles.privacyText}>
+        Your name, email and student ID are encrypted (Data Privacy Act, RA
+        10173). Your student ID is never shown to other users.
+      </Text>
+    </View>
+  );
+}
+
+type FieldProps = TextInputProps & {
+  label: string;
+  inputStyle?: TextInputProps['style'];
+};
+
+function Field({ label, inputStyle, ...inputProps }: FieldProps) {
+  return (
+    <View style={styles.field}>
+      <Text style={styles.label}>{label}</Text>
+      <TextInput
+        style={[styles.input, inputStyle]}
+        placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+        accessibilityLabel={label}
+        {...inputProps}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  screen: {
     flex: 1,
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
+  },
+  container: {
+    flexGrow: 1,
+    padding: CCS_CREST_SPACING.xxl,
+    paddingTop: 48,
+  },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: CCS_CREST_SPACING.md,
+    marginBottom: CCS_CREST_SPACING.xxl,
+  },
+  brandMark: {
+    width: 44,
+    height: 44,
+    borderRadius: CCS_CREST_RADII.md,
+    backgroundColor: CCS_CREST_COLORS.circuitBlue,
+    alignItems: 'center',
     justifyContent: 'center',
-    padding: 24,
-    backgroundColor: '#ffffff',
+  },
+  brandMarkText: {
+    color: CCS_CREST_COLORS.paperWhite,
+    fontWeight: '800',
+    fontSize: 14,
+  },
+  brandTitle: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: CCS_CREST_COLORS.inkPrimary,
+  },
+  brandSubtitle: {
+    fontSize: 13,
+    color: CCS_CREST_COLORS.inkSecondary,
+  },
+  backButton: {
+    width: CCS_CREST_SIZES.minTouchHeight,
+    height: CCS_CREST_SIZES.minTouchHeight,
+    justifyContent: 'center',
+    marginBottom: CCS_CREST_SPACING.lg,
+  },
+  backButtonText: {
+    fontSize: 32,
+    color: CCS_CREST_COLORS.inkPrimary,
   },
   title: {
-    fontSize: 22,
+    fontSize: 28,
+    fontWeight: '800',
+    color: CCS_CREST_COLORS.inkPrimary,
+    marginBottom: CCS_CREST_SPACING.sm,
+  },
+  subtitle: {
+    fontSize: 15,
+    lineHeight: 22,
+    color: CCS_CREST_COLORS.inkSecondary,
+    marginBottom: CCS_CREST_SPACING.xxl,
+  },
+  strong: {
     fontWeight: '700',
-    marginBottom: 16,
-    color: '#111827',
+    color: CCS_CREST_COLORS.inkPrimary,
   },
-  tabRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 12,
+  field: {
+    marginBottom: CCS_CREST_SPACING.lg,
   },
-  tab: {
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-    borderRadius: 6,
-    backgroundColor: '#e5e7eb',
-  },
-  tabActive: {
-    backgroundColor: '#cbd5e1',
-  },
-  tabText: {
+  label: {
+    fontSize: 14,
     fontWeight: '600',
-    color: '#111827',
+    color: CCS_CREST_COLORS.inkPrimary,
+    marginBottom: CCS_CREST_SPACING.sm,
   },
   input: {
+    minHeight: 48,
     borderWidth: 1,
-    borderColor: '#d1d5db',
-    borderRadius: 8,
-    padding: 12,
-    marginBottom: 10,
+    borderColor: CCS_CREST_COLORS.crestRuleStrong,
+    borderRadius: CCS_CREST_RADII.md,
+    paddingHorizontal: CCS_CREST_SPACING.lg,
+    fontSize: 16,
+    color: CCS_CREST_COLORS.inkPrimary,
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
+  },
+  otpInput: {
+    fontSize: 24,
+    letterSpacing: 12,
+    textAlign: 'center',
+    fontVariant: ['tabular-nums'],
+  },
+  hint: {
+    fontSize: 13,
+    color: CCS_CREST_COLORS.inkMuted,
+    marginTop: -CCS_CREST_SPACING.sm,
+    marginBottom: CCS_CREST_SPACING.lg,
+  },
+  hintValid: {
+    color: CCS_CREST_COLORS.presentEmerald,
+  },
+  hintInvalid: {
+    color: CCS_CREST_COLORS.absentCrimson,
   },
   button: {
-    backgroundColor: '#1d4ed8',
-    paddingVertical: 12,
-    borderRadius: 8,
+    backgroundColor: CCS_CREST_COLORS.circuitBlue,
+    minHeight: 52,
+    borderRadius: CCS_CREST_RADII.md,
     alignItems: 'center',
-    marginTop: 6,
+    justifyContent: 'center',
+    marginTop: CCS_CREST_SPACING.sm,
   },
   buttonText: {
-    color: '#ffffff',
-    fontWeight: '600',
+    color: CCS_CREST_COLORS.paperWhite,
+    fontSize: 16,
+    fontWeight: '700',
   },
   secondaryButton: {
-    backgroundColor: '#e5e7eb',
-    paddingVertical: 12,
-    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.crestRuleStrong,
+    minHeight: 52,
+    borderRadius: CCS_CREST_RADII.md,
     alignItems: 'center',
-    marginTop: 10,
+    justifyContent: 'center',
+    marginTop: CCS_CREST_SPACING.md,
   },
   secondaryButtonText: {
-    color: '#111827',
+    color: CCS_CREST_COLORS.inkPrimary,
+    fontSize: 16,
     fontWeight: '600',
   },
   linkButton: {
     alignItems: 'center',
-    paddingVertical: 10,
-    marginTop: 4,
+    justifyContent: 'center',
+    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    marginTop: CCS_CREST_SPACING.sm,
   },
   linkText: {
-    color: '#1d4ed8',
-    fontWeight: '600',
+    color: CCS_CREST_COLORS.circuitBlue,
+    fontWeight: '700',
+    textDecorationLine: 'underline',
+  },
+  footerText: {
+    fontSize: 15,
+    color: CCS_CREST_COLORS.inkSecondary,
   },
   error: {
-    color: '#b91c1c',
-    marginTop: 12,
+    color: CCS_CREST_COLORS.absentCrimson,
+    fontWeight: '600',
+    marginTop: CCS_CREST_SPACING.md,
   },
-  meta: {
-    color: '#4b5563',
-    marginTop: 4,
-    marginBottom: 16,
+  privacyNote: {
+    marginTop: 'auto',
+    padding: CCS_CREST_SPACING.lg,
+    borderRadius: CCS_CREST_RADII.lg,
+    backgroundColor: CCS_CREST_COLORS.slateWell,
+  },
+  privacyText: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: CCS_CREST_COLORS.inkSecondary,
+  },
+  card: {
+    marginTop: CCS_CREST_SPACING.xxl,
+    padding: CCS_CREST_SPACING.lg,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.crestRule,
+    borderRadius: CCS_CREST_RADII.lg,
+    gap: CCS_CREST_SPACING.md,
+  },
+  cardTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: CCS_CREST_COLORS.inkPrimary,
+  },
+  cardRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: CCS_CREST_SPACING.md,
+  },
+  stepBadge: {
+    width: 24,
+    height: 24,
+    borderRadius: CCS_CREST_RADII.pill,
+    backgroundColor: CCS_CREST_COLORS.circuitTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: CCS_CREST_COLORS.circuitBlue,
+  },
+  cardText: {
+    flex: 1,
+    fontSize: 14,
+    lineHeight: 20,
+    color: CCS_CREST_COLORS.inkSecondary,
   },
 });

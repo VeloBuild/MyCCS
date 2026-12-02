@@ -721,7 +721,7 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
 
     it('renders App, completes signup -> OTP -> opaque QR -> signout -> sign-in without exposing student_id, and handles UI errors', async () => {
       const appTree = await render(createElement(App));
-      expect(appTree.getByText('MyCCS Institutional Auth')).toBeTruthy();
+      expect(appTree.getByText('Create your account')).toBeTruthy();
 
       const { client, mocks } = createMockSupabaseClient();
       const qrToken = await generateOpaqueQrToken(TEST_PROFILE_ID, TEST_QR_SECRET);

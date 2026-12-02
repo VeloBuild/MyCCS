@@ -77,25 +77,32 @@ export interface MyCcsHubScreenProps {
 type HubTabId = MobileHubRoute['tab'];
 
 const TAB_ITEMS: ReadonlyArray<{ id: HubTabId; label: string }> = [
-  { id: 'feed', label: 'Feed' },
-  { id: 'department', label: 'Department' },
+  { id: 'feed', label: 'Home' },
+  { id: 'department', label: 'Dept' },
   { id: 'orgs', label: 'Orgs' },
-  { id: 'keys', label: 'Keys' },
-  { id: 'identity', label: 'Identity' },
+  { id: 'keys', label: 'Certs' },
+  { id: 'identity', label: 'My QR' },
 ];
 
-function getHeaderTitle(route: MobileHubRoute): string {
+function getGreeting(date: Date): string {
+  const hour = date.getHours();
+  if (hour < 12) return 'Good morning,';
+  if (hour < 18) return 'Good afternoon,';
+  return 'Good evening,';
+}
+
+function getHeaderTitle(route: MobileHubRoute, profile: PublicProfileDto): string {
   switch (route.tab) {
     case 'feed':
-      return 'Announcements';
+      return profile.fullName.trim().split(/\s+/)[0] || 'MyCCS';
     case 'department':
       return 'Department';
     case 'orgs':
       return 'Organizations';
     case 'keys':
-      return 'Keys';
+      return 'Certifications';
     case 'identity':
-      return 'Identity';
+      return 'My QR';
   }
 }
 
@@ -664,6 +671,30 @@ export function MyCcsHubScreen({
     switch (route.tab) {
       case 'feed':
         return (
+          <>
+            {unreadAlertsCount > 0 ? (
+              <Pressable
+                style={styles.alertBanner}
+                onPress={() => setRoute({ tab: 'keys', section: 'notifications' })}
+                accessibilityRole="button"
+                testID="feed-alert-banner"
+              >
+                <View style={styles.alertBannerIcon}>
+                  <Text style={styles.alertBannerIconText}>!</Text>
+                </View>
+                <View style={styles.alertBannerBody}>
+                  <Text style={styles.alertBannerTitle}>
+                    {unreadAlertsCount === 1
+                      ? 'You have 1 new alert'
+                      : `You have ${unreadAlertsCount} new alerts`}
+                  </Text>
+                  <Text style={styles.alertBannerMeta}>
+                    Keys and updates · open Certs to view
+                  </Text>
+                </View>
+                <Text style={styles.alertBannerChevron}>›</Text>
+              </Pressable>
+            ) : null}
           <AnnouncementsFeedView
             announcements={announcements}
             organizations={organizations}
@@ -672,6 +703,7 @@ export function MyCcsHubScreen({
             now={now}
             onPublishDepartmentAnnouncement={handlePublishAnnouncement}
           />
+          </>
         );
       case 'department':
         return (
@@ -774,8 +806,10 @@ export function MyCcsHubScreen({
       {route.tab !== 'identity' ? (
         <View style={styles.topBar}>
           <View>
-            <Text style={styles.brandTitle}>MyCCS</Text>
-            <Text style={styles.sectionSubtitle}>{getHeaderTitle(route)}</Text>
+            {route.tab === 'feed' ? (
+              <Text style={styles.greeting}>{getGreeting(now ?? new Date())}</Text>
+            ) : null}
+            <Text style={styles.headerTitle}>{getHeaderTitle(route, profile)}</Text>
           </View>
           <Pressable
             style={styles.refreshButton}
@@ -855,20 +889,62 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: CCS_CREST_COLORS.crestRule,
     paddingHorizontal: CCS_CREST_SPACING.xl,
-    paddingVertical: CCS_CREST_SPACING.md,
+    paddingTop: CCS_CREST_SPACING.xl,
+    paddingBottom: CCS_CREST_SPACING.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  brandTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: CCS_CREST_COLORS.crestNavy,
+  greeting: {
+    fontSize: 14,
+    color: CCS_CREST_COLORS.inkSecondary,
   },
-  sectionSubtitle: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: CCS_CREST_COLORS.inkMuted,
+  headerTitle: {
+    fontSize: 24,
+    fontWeight: '800',
+    color: CCS_CREST_COLORS.inkPrimary,
+  },
+  alertBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: CCS_CREST_SPACING.md,
+    margin: CCS_CREST_SPACING.lg,
+    marginBottom: 0,
+    padding: CCS_CREST_SPACING.md,
+    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    backgroundColor: CCS_CREST_COLORS.circuitTint,
+    borderColor: CCS_CREST_COLORS.circuitBorder,
+    borderWidth: 1,
+    borderRadius: CCS_CREST_RADII.lg,
+  },
+  alertBannerIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: CCS_CREST_RADII.md,
+    backgroundColor: CCS_CREST_COLORS.circuitBlue,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  alertBannerIconText: {
+    color: CCS_CREST_COLORS.paperWhite,
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  alertBannerBody: {
+    flex: 1,
+  },
+  alertBannerTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: CCS_CREST_COLORS.inkPrimary,
+  },
+  alertBannerMeta: {
+    fontSize: 13,
+    color: CCS_CREST_COLORS.inkSecondary,
+  },
+  alertBannerChevron: {
+    fontSize: 24,
+    color: CCS_CREST_COLORS.circuitBlue,
   },
   refreshButton: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
