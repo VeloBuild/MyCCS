@@ -27,6 +27,15 @@ export type MobileHubRoute =
         | { kind: 'directory' }
         | { kind: 'detail'; orgId: string; panel: 'posts' | 'edit_org' | 'new_post' };
     }
+  | {
+      tab: 'events';
+      view:
+        | { kind: 'list' }
+        | { kind: 'detail'; eventId: string }
+        | { kind: 'create' }
+        | { kind: 'edit'; eventId: string }
+        | { kind: 'scanner'; eventId: string };
+    }
   | { tab: 'keys'; section: 'my_keys' | 'directory' | 'notifications' }
   | { tab: 'identity' };
 

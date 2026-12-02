@@ -1,0 +1,2265 @@
+import { createElement, useState } from 'react';
+import {
+  act,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from '@testing-library/react-native';
+import { ImageManipulator, type ImageManipulatorContext } from 'expo-image-manipulator';
+import { Linking, Pressable, Text } from 'react-native';
+import { computeEventQrTokenDigest } from '../../shared/attendance-engine';
+import type { PublicProfileDto } from '../../shared/auth';
+import type {
+  DepartmentInfo,
+  Organization,
+  OrgMembership,
+} from '../../shared/core-schema';
+import type { MobileHubRoute } from '../../shared/dept-org';
+import type {
+  AttendanceRecord,
+  EventBootstrapResponse,
+  SyncAttendanceScansRequest,
+  SyncAttendanceScansResponse,
+  VisibleEvent,
+} from '../../shared/events';
+import {
+  MEDIA_STORAGE_BUCKET,
+  OUTPUT_IMAGE_MIME_TYPE,
+  type CompressImageResponse,
+} from '../../shared/media-upload';
+import { EventsAndAttendanceView } from '../../src/components/EventsAndAttendanceView';
+import { OfficerQrScannerView } from '../../src/components/OfficerQrScannerView';
+import {
+  useEventsAndAttendance,
+  type UseEventsAndAttendanceParams,
+  type UseEventsAndAttendanceResult,
+} from '../../src/hooks/useEventsAndAttendance';
+import * as supabaseLib from '../../src/lib/supabase';
+import { MyCcsHubScreen } from '../../src/screens/MyCcsHubScreen';
+import type { DeptOrgSupabaseClient } from '../../src/services/deptOrg';
+import type { EventsSupabaseClient } from '../../src/services/events';
+import {
+  OfflineAttendanceStore,
+  type SqliteBindValue,
+  type SqliteDatabaseDriver,
+} from '../../src/services/offlineAttendanceDb';
+
+declare const require: (id: string) => unknown;
+
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: jest.fn().mockResolvedValue(null),
+  setItemAsync: jest.fn().mockResolvedValue(undefined),
+  deleteItemAsync: jest.fn().mockResolvedValue(undefined),
+}));
+
+jest.mock('expo-image-manipulator', () => ({
+  SaveFormat: {
+    JPEG: 'jpeg',
+    PNG: 'png',
+    WEBP: 'webp',
+  },
+  ImageManipulator: {
+    manipulate: jest.fn(),
+  },
+}));
+
+interface NodeSqliteStatement {
+  run(...params: SqliteBindValue[]): { changes: number | bigint };
+  get(...params: SqliteBindValue[]): unknown;
+  all(...params: SqliteBindValue[]): unknown[];
+}
+
+interface NodeSqliteDatabase {
+  exec(sql: string): void;
+  prepare(sql: string): NodeSqliteStatement;
+  close(): void;
+}
+
+const { DatabaseSync } = require('node:sqlite') as {
+  DatabaseSync: new (path: string) => NodeSqliteDatabase;
+};
+
+function createNodeSqliteDriver(db: NodeSqliteDatabase): SqliteDatabaseDriver {
+  return {
+    async execAsync(sql: string): Promise<void> {
+      db.exec(sql);
+    },
+    async runAsync(
+      sql: string,
+      params: readonly SqliteBindValue[] = []
+    ): Promise<{ changes: number }> {
+      const result = db.prepare(sql).run(...params);
+      return { changes: Number(result.changes) };
+    },
+    async getFirstAsync<T>(
+      sql: string,
+      params: readonly SqliteBindValue[] = []
+    ): Promise<T | null> {
+      const row = db.prepare(sql).get(...params);
+      return (row as T | undefined) ?? null;
+    },
+    async getAllAsync<T>(
+      sql: string,
+      params: readonly SqliteBindValue[] = []
+    ): Promise<T[]> {
+      return db.prepare(sql).all(...params) as T[];
+    },
+    async withTransactionAsync(fn: () => Promise<void>): Promise<void> {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        await fn();
+        db.exec('COMMIT');
+      } catch (error) {
+        try {
+          db.exec('ROLLBACK');
+        } catch {
+          // Ignore rollback error.
+        }
+        throw error;
+      }
+    },
+  };
+}
+
+const ORG_ID = '22222222-2222-4222-8222-222222222222';
+const ORG_2_ID = '22222222-2222-4222-8222-222222222223';
+const STUDENT_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const OFFICER_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const UNVERIFIED_STUDENT_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+
+const EVENT_ONSITE_ID = '11111111-1111-4111-8111-111111111111';
+const EVENT_ONLINE_ID = '33333333-3333-4333-8333-333333333333';
+const EVENT_FULL_ID = '44444444-4444-4444-8444-444444444444';
+const EVENT_CREATED_ID = '55555555-5555-4555-8555-555555555555';
+const REG_ID = '66666666-6666-4666-8666-666666666666';
+const ATT_RECORD_ID = '77777777-7777-4777-8777-777777777777';
+const ATT_RECORD_2_ID = '77777777-7777-4777-8777-777777777778';
+const DEPT_ID = '88888888-8888-4888-8888-888888888888';
+
+const STUDENT_QR_TOKEN = `v1.${STUDENT_ID}.0123456789abcdef01234567`;
+const TAMPERED_QR_TOKEN = `v1.${STUDENT_ID}.ffffffffffffffffffffffff`;
+const UNVERIFIED_QR_TOKEN = `v1.${UNVERIFIED_STUDENT_ID}.aaaaaaaaaaaaaaaaaaaaaaaa`;
+
+const STUDENT_PROFILE: PublicProfileDto = {
+  id: STUDENT_ID,
+  email: 'student@lpunetwork.edu.ph',
+  fullName: 'Juan Dela Cruz',
+  role: 'student',
+  qrToken: STUDENT_QR_TOKEN,
+  keyVersion: 1,
+};
+
+const OFFICER_PROFILE: PublicProfileDto = {
+  id: OFFICER_ID,
+  email: 'officer@lpunetwork.edu.ph',
+  fullName: 'Maria Santos',
+  role: 'officer',
+  qrToken: `v1.${OFFICER_ID}.0123456789abcdef01234567`,
+  keyVersion: 1,
+};
+
+const SAMPLE_ORG: Organization = {
+  id: ORG_ID,
+  name: 'CCS Student Council',
+  parent_org_id: null,
+  details: 'Official CCS student government.',
+  logo_url: null,
+  cover_url: null,
+  created_at: '2026-11-01T00:00:00.000Z',
+  deleted_at: null,
+};
+
+const SECOND_ORG: Organization = {
+  id: ORG_2_ID,
+  name: 'CCS Robotics Society',
+  parent_org_id: null,
+  details: 'Hardware and autonomous robotics org.',
+  logo_url: null,
+  cover_url: null,
+  created_at: '2026-11-01T00:00:00.000Z',
+  deleted_at: null,
+};
+
+const SAMPLE_DEPT: DepartmentInfo = {
+  id: DEPT_ID,
+  title: 'College of Computer Studies',
+  about_markdown: 'LPU Cavite CCS hub.',
+  leadership_json: [],
+  contact_json: {},
+  updated_at: '2026-11-01T00:00:00.000Z',
+};
+
+function makeBaseEvents(): VisibleEvent[] {
+  return [
+    {
+      id: EVENT_ONSITE_ID,
+      organization_id: ORG_ID,
+      title: 'CCS General Assembly',
+      description: 'Mandatory onsite assembly in Main Auditorium.',
+      flyer_url: null,
+      modality: 'onsite',
+      meeting_url: null,
+      capacity: 150,
+      starts_at: '2026-12-05T01:00:00.000Z',
+      ends_at: '2026-12-05T04:00:00.000Z',
+      on_time_grace_mins: 15,
+      late_window_mins: 30,
+      cooldown_secs: 300,
+      auto_checkout_mins: 120,
+      status: 'ongoing',
+      created_at: '2026-11-25T00:00:00.000Z',
+      updated_at: '2026-11-25T00:00:00.000Z',
+      deleted_at: null,
+      registration_count: 10,
+      is_registered: false,
+    },
+    {
+      id: EVENT_ONLINE_ID,
+      organization_id: ORG_ID,
+      title: 'Cloud Architecture Webinar',
+      description: 'Online engineering seminar.',
+      flyer_url: null,
+      modality: 'online',
+      meeting_url: null,
+      capacity: 50,
+      starts_at: '2026-12-06T06:00:00.000Z',
+      ends_at: '2026-12-06T08:00:00.000Z',
+      on_time_grace_mins: 15,
+      late_window_mins: 30,
+      cooldown_secs: 300,
+      auto_checkout_mins: 120,
+      status: 'published',
+      created_at: '2026-11-26T00:00:00.000Z',
+      updated_at: '2026-11-26T00:00:00.000Z',
+      deleted_at: null,
+      registration_count: 5,
+      is_registered: false,
+    },
+    {
+      id: EVENT_FULL_ID,
+      organization_id: ORG_ID,
+      title: 'Sold Out Robotics Lab',
+      description: 'Small cohort workshop.',
+      flyer_url: null,
+      modality: 'onsite',
+      meeting_url: null,
+      capacity: 2,
+      starts_at: '2026-12-07T02:00:00.000Z',
+      ends_at: '2026-12-07T04:00:00.000Z',
+      on_time_grace_mins: 15,
+      late_window_mins: 30,
+      cooldown_secs: 300,
+      auto_checkout_mins: 120,
+      status: 'published',
+      created_at: '2026-11-26T00:00:00.000Z',
+      updated_at: '2026-11-26T00:00:00.000Z',
+      deleted_at: null,
+      registration_count: 2,
+      is_registered: false,
+    },
+  ];
+}
+
+function createMockDeptOrgClient(
+  memberships: OrgMembership[],
+  orgs: Organization[] = [SAMPLE_ORG]
+): DeptOrgSupabaseClient {
+  const wrapResult = <T,>(data: T) => ({ data, error: null });
+  const makeListTerminal = <T,>(rows: T[]) => {
+    const chain = {
+      order: () => chain,
+      limit: async () => wrapResult(rows),
+      then: (
+        onFulfilled?: (val: { data: T[]; error: null }) => unknown,
+        onRejected?: (err: unknown) => unknown
+      ) => Promise.resolve(wrapResult(rows)).then(onFulfilled, onRejected),
+    };
+    return chain;
+  };
+
+  return {
+    auth: {
+      getSession: async () => ({
+        data: { session: { access_token: 'mock-jwt' } },
+        error: null,
+      }),
+    },
+    from(relation: string) {
+      return {
+        select() {
+          if (relation === 'department_info') {
+            return {
+              order: () => makeListTerminal([SAMPLE_DEPT]),
+              eq: () => makeListTerminal([SAMPLE_DEPT]),
+              is: () => makeListTerminal([SAMPLE_DEPT]),
+            };
+          }
+          if (relation === 'organizations') {
+            return {
+              order: () => makeListTerminal(orgs),
+              eq: () => makeListTerminal(orgs),
+              is: () => makeListTerminal(orgs),
+            };
+          }
+          if (relation === 'org_memberships') {
+            return {
+              order: () => makeListTerminal(memberships),
+              eq: () => makeListTerminal(memberships),
+              is: () => makeListTerminal(memberships),
+            };
+          }
+          return {
+            order: () => makeListTerminal([]),
+            eq: () => makeListTerminal([]),
+            is: () => makeListTerminal([]),
+          };
+        },
+        insert: () => ({ select: () => ({ single: async () => wrapResult(null) }) }),
+        update: () => ({
+          eq: () => ({ select: () => ({ single: async () => wrapResult(null) }) }),
+        }),
+      } as unknown as ReturnType<DeptOrgSupabaseClient['from']>;
+    },
+  };
+}
+
+interface MockEventsOptions {
+  initialEvents?: VisibleEvent[];
+  initialAttendance?: AttendanceRecord[];
+  serverNowIso?: string;
+  registerErrorByEventId?: Record<string, string>;
+  meetingUrlsByEventId?: Record<string, string>;
+}
+
+function createMockEventsClient(options: MockEventsOptions = {}) {
+  const events: VisibleEvent[] = (options.initialEvents ?? makeBaseEvents()).map(
+    (e) => ({ ...e })
+  );
+  const attendance: AttendanceRecord[] = (options.initialAttendance ?? []).map(
+    (r) => ({ ...r })
+  );
+  const meetingUrls: Record<string, string> = {
+    [EVENT_ONLINE_ID]: 'https://meet.google.com/ccs-webinar-room',
+    ...(options.meetingUrlsByEventId ?? {}),
+  };
+
+  const spies = {
+    registerRpc: jest.fn(),
+    cancelRpc: jest.fn(),
+    meetingUrlRpc: jest.fn(),
+    bootstrapRpc: jest.fn(),
+    autoCheckoutRpc: jest.fn(),
+    insertEvent: jest.fn(),
+    updateEvent: jest.fn(),
+  };
+
+  const client: EventsSupabaseClient = {
+    auth: {
+      getSession: jest.fn(async () => ({
+        data: { session: { access_token: 'jwt-events-session', user: { id: STUDENT_ID } } },
+        error: null,
+      })),
+    },
+    from(relation: string) {
+      if (relation === 'events') {
+        return {
+          select: () => ({
+            eq: () => ({
+              order: () => ({
+                limit: async () => ({ data: [], error: null }),
+              }),
+            }),
+            order: () => ({
+              limit: async () => ({ data: [], error: null }),
+            }),
+          }),
+          insert: (values: Record<string, unknown>) => ({
+            select: () => ({
+              single: async () => {
+                spies.insertEvent(values);
+                const created: VisibleEvent = {
+                  id: EVENT_CREATED_ID,
+                  organization_id: String(values.organization_id),
+                  title: String(values.title),
+                  description: String(values.description ?? ''),
+                  flyer_url: (values.flyer_url as string | null) ?? null,
+                  modality: values.modality as VisibleEvent['modality'],
+                  meeting_url: (values.meeting_url as string | null) ?? null,
+                  capacity: (values.capacity as number | null) ?? null,
+                  starts_at: String(values.starts_at),
+                  ends_at: String(values.ends_at),
+                  on_time_grace_mins: Number(values.on_time_grace_mins ?? 15),
+                  late_window_mins: Number(values.late_window_mins ?? 30),
+                  cooldown_secs: Number(values.cooldown_secs ?? 300),
+                  auto_checkout_mins: Number(values.auto_checkout_mins ?? 120),
+                  status: (values.status as VisibleEvent['status']) ?? 'draft',
+                  created_at: '2026-12-01T00:00:00.000Z',
+                  updated_at: '2026-12-01T00:00:00.000Z',
+                  deleted_at: null,
+                  registration_count: 0,
+                  is_registered: false,
+                };
+                if (created.meeting_url) {
+                  meetingUrls[created.id] = created.meeting_url;
+                }
+                events.unshift(created);
+                const { registration_count: _rc, is_registered: _ir, meeting_url: _mu, ...safeRow } =
+                  created;
+                return { data: safeRow, error: null };
+              },
+            }),
+          }),
+          update: (values: Record<string, unknown>) => ({
+            eq: (_col: string, eventId: unknown) => ({
+              select: () => ({
+                single: async () => {
+                  spies.updateEvent(eventId, values);
+                  const idx = events.findIndex((item) => item.id === eventId);
+                  if (idx < 0) {
+                    return { data: null, error: { message: 'Event not found.' } };
+                  }
+                  const updated: VisibleEvent = {
+                    ...events[idx],
+                    ...values,
+                    updated_at: '2026-12-01T02:00:00.000Z',
+                  } as VisibleEvent;
+                  events[idx] = updated;
+                  const {
+                    registration_count: _rc,
+                    is_registered: _ir,
+                    meeting_url: _mu,
+                    ...safeRow
+                  } = updated;
+                  return { data: safeRow, error: null };
+                },
+              }),
+            }),
+          }),
+        } as unknown as ReturnType<EventsSupabaseClient['from']>;
+      }
+
+      if (relation === 'attendance_records') {
+        return {
+          select: () => ({
+            eq: (col: string, value: unknown) => {
+              const filtered = attendance.filter((rec) =>
+                col === 'event_id'
+                  ? rec.event_id === value
+                  : col === 'student_profile_id'
+                    ? rec.student_profile_id === value
+                    : true
+              );
+              const makeTerminal = () => ({
+                order: () => makeTerminal(),
+                limit: async () => ({ data: filtered, error: null }),
+                then: (
+                  onFulfilled?: (val: { data: AttendanceRecord[]; error: null }) => unknown
+                ) => Promise.resolve({ data: filtered, error: null }).then(onFulfilled),
+              });
+              return makeTerminal();
+            },
+            order: () => ({
+              limit: async () => ({ data: attendance, error: null }),
+              then: (
+                onFulfilled?: (val: { data: AttendanceRecord[]; error: null }) => unknown
+              ) => Promise.resolve({ data: attendance, error: null }).then(onFulfilled),
+            }),
+          }),
+        } as unknown as ReturnType<EventsSupabaseClient['from']>;
+      }
+
+      throw new Error(`Unexpected relation ${relation}`);
+    },
+    async rpc(fn: string, params: Record<string, unknown> = {}) {
+      if (fn === 'list_visible_events') {
+        return { data: events.map((e) => ({ ...e })), error: null };
+      }
+
+      if (fn === 'register_for_event') {
+        const eventId = String(params.p_event_id);
+        spies.registerRpc(eventId);
+        const forcedError = options.registerErrorByEventId?.[eventId];
+        if (forcedError) {
+          return { data: null, error: { message: forcedError } };
+        }
+        const target = events.find((e) => e.id === eventId);
+        if (!target) {
+          return { data: null, error: { message: 'Event not found.' } };
+        }
+        if (
+          target.capacity !== null &&
+          target.registration_count >= target.capacity &&
+          !target.is_registered
+        ) {
+          return {
+            data: null,
+            error: { message: 'Event has reached maximum registration capacity.' },
+          };
+        }
+        if (!target.is_registered) {
+          target.is_registered = true;
+          target.registration_count += 1;
+        }
+        return {
+          data: {
+            id: REG_ID,
+            event_id: eventId,
+            profile_id: STUDENT_ID,
+            registered_at: '2026-12-01T01:00:00.000Z',
+          },
+          error: null,
+        };
+      }
+
+      if (fn === 'cancel_event_registration') {
+        const eventId = String(params.p_event_id);
+        spies.cancelRpc(eventId);
+        const target = events.find((e) => e.id === eventId);
+        if (target && target.is_registered) {
+          target.is_registered = false;
+          target.registration_count = Math.max(0, target.registration_count - 1);
+          target.meeting_url = null;
+        }
+        return { data: { cancelled: true }, error: null };
+      }
+
+      if (fn === 'get_event_meeting_url') {
+        const eventId = String(params.p_event_id);
+        spies.meetingUrlRpc(eventId);
+        const url = meetingUrls[eventId];
+        if (!url) {
+          return { data: null, error: { message: 'Meeting URL unavailable.' } };
+        }
+        return { data: url, error: null };
+      }
+
+      if (fn === 'get_event_attendance_bootstrap') {
+        const eventId = String(params.p_event_id);
+        spies.bootstrapRpc(eventId);
+        const target = events.find((e) => e.id === eventId);
+        if (!target || target.modality !== 'onsite') {
+          return { data: null, error: { message: 'Onsite event not found.' } };
+        }
+        const bootstrap: EventBootstrapResponse = {
+          serverNow: options.serverNowIso ?? '2026-12-05T01:05:00.000Z',
+          event: {
+            id: target.id,
+            organization_id: target.organization_id,
+            title: target.title,
+            description: target.description,
+            flyer_url: target.flyer_url,
+            modality: 'onsite',
+            meeting_url: null,
+            capacity: target.capacity,
+            starts_at: target.starts_at,
+            ends_at: target.ends_at,
+            on_time_grace_mins: target.on_time_grace_mins,
+            late_window_mins: target.late_window_mins,
+            cooldown_secs: target.cooldown_secs,
+            auto_checkout_mins: target.auto_checkout_mins,
+            status: target.status,
+            created_at: target.created_at,
+            updated_at: target.updated_at,
+            deleted_at: target.deleted_at,
+          },
+          roster: [
+            {
+              profileId: STUDENT_ID,
+              displayName: 'Juan Dela Cruz',
+              qrTokenDigest: computeEventQrTokenDigest(
+                target.id,
+                STUDENT_QR_TOKEN
+              ),
+              isRegistered: true,
+            },
+          ],
+        };
+        return { data: bootstrap, error: null };
+      }
+
+      if (fn === 'finalize_event_auto_checkout') {
+        const eventId = String(params.p_event_id);
+        spies.autoCheckoutRpc(eventId);
+        let autoCheckedOutCount = 0;
+        for (const rec of attendance) {
+          if (rec.event_id === eventId && rec.checked_out_at === null) {
+            rec.checked_out_at = '2026-12-05T03:05:00.000Z';
+            rec.checkout_source = 'auto';
+            autoCheckedOutCount += 1;
+          }
+        }
+        return { data: { autoCheckedOutCount }, error: null };
+      }
+
+      throw new Error(`Unexpected RPC ${fn}`);
+    },
+  };
+
+  return { client, events, attendance, spies };
+}
+
+describe('Mobile Events & Officer Offline QR Scanner UI', () => {
+  const openDbs: NodeSqliteDatabase[] = [];
+
+  function createSqliteStore(): OfflineAttendanceStore {
+    const db = new DatabaseSync(':memory:');
+    openDbs.push(db);
+    return new OfflineAttendanceStore(createNodeSqliteDriver(db));
+  }
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    while (openDbs.length > 0) {
+      openDbs.pop()?.close();
+    }
+  });
+
+  it('lets a student filter events, unlock a validated online meeting URL on register, and cancel registration', async () => {
+    const { client: eventsClient, spies } = createMockEventsClient({
+      initialAttendance: [
+        {
+          id: ATT_RECORD_ID,
+          event_id: EVENT_ONSITE_ID,
+          student_profile_id: STUDENT_ID,
+          checked_in_at: '2026-12-05T01:05:00.000Z',
+          checked_out_at: null,
+          checkout_source: null,
+          status: 'present',
+        },
+      ],
+    });
+    const deptOrgClient = createMockDeptOrgClient([]);
+    const store = createSqliteStore();
+    const openUrlSpy = jest
+      .spyOn(Linking, 'openURL')
+      .mockResolvedValue(undefined);
+
+    const screen = await render(
+      createElement(MyCcsHubScreen, {
+        profile: STUDENT_PROFILE,
+        busy: false,
+        errorMessage: null,
+        onSignOut: jest.fn(),
+        deptOrgClient,
+        eventsClient,
+        offlineAttendanceStore: store,
+      })
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('tab-events')).toBeTruthy();
+    });
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('tab-events'));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId(`event-card-${EVENT_ONSITE_ID}`)).toBeTruthy();
+      expect(screen.getByTestId(`event-card-${EVENT_ONLINE_ID}`)).toBeTruthy();
+    });
+
+    // Student cannot create events.
+    expect(screen.queryByTestId('events-new-button')).toBeNull();
+
+    // Filter to Online only.
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('events-filter-online'));
+    });
+    expect(screen.queryByTestId(`event-card-${EVENT_ONSITE_ID}`)).toBeNull();
+    expect(screen.getByTestId(`event-card-${EVENT_ONLINE_ID}`)).toBeTruthy();
+
+    // Filter to Onsite only, then back to All.
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('events-filter-onsite'));
+    });
+    expect(screen.getByTestId(`event-card-${EVENT_ONSITE_ID}`)).toBeTruthy();
+    expect(screen.queryByTestId(`event-card-${EVENT_ONLINE_ID}`)).toBeNull();
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('events-filter-all'));
+    });
+
+    // Open online event detail before registration: meeting link is hidden.
+    await act(async () => {
+      fireEvent.press(screen.getByTestId(`event-card-${EVENT_ONLINE_ID}`));
+    });
+    expect(screen.getByTestId('event-meeting-locked-message')).toBeTruthy();
+    expect(screen.queryByTestId('event-meeting-url')).toBeNull();
+
+    // Register -> unlocks validated Google Meet link immediately.
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('event-register-button'));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('event-meeting-url')).toBeTruthy();
+    });
+    expect(spies.registerRpc).toHaveBeenCalledWith(EVENT_ONLINE_ID);
+    expect(spies.meetingUrlRpc).toHaveBeenCalledWith(EVENT_ONLINE_ID);
+    expect(screen.getByTestId('event-meeting-url').props.children).toBe(
+      'https://meet.google.com/ccs-webinar-room'
+    );
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('event-join-meeting-button'));
+    });
+    expect(openUrlSpy).toHaveBeenCalledWith(
+      'https://meet.google.com/ccs-webinar-room'
+    );
+
+    // Handle Linking.openURL rejection safely.
+    openUrlSpy.mockRejectedValueOnce(new Error('Cannot open browser'));
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('event-join-meeting-button'));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('events-error-banner')).toBeTruthy();
+    });
+
+    // Cancel registration clears meeting link and updates button.
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('event-cancel-registration-button'));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('event-meeting-locked-message')).toBeTruthy();
+    });
+    expect(spies.cancelRpc).toHaveBeenCalledWith(EVENT_ONLINE_ID);
+
+    // Check onsite detail + student own attendance record.
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('event-detail-back-button'));
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId(`event-card-${EVENT_ONSITE_ID}`));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId(`attendance-record-${ATT_RECORD_ID}`)).toBeTruthy();
+    });
+    expect(screen.getByTestId('event-onsite-section')).toBeTruthy();
+  }, 15000);
+
+  it('disables registration when event capacity is full and surfaces server capacity rejection cleanly', async () => {
+    const initialEvents = makeBaseEvents();
+    // Make EVENT_ONLINE_ID appear to have 1 spot locally while server rejects due to race.
+    const { client: eventsClient } = createMockEventsClient({
+      initialEvents,
+      registerErrorByEventId: {
+        [EVENT_ONLINE_ID]: 'Event has reached maximum registration capacity.',
+      },
+    });
+    const deptOrgClient = createMockDeptOrgClient([]);
+    const store = createSqliteStore();
+
+    const screen = await render(
+      createElement(MyCcsHubScreen, {
+        profile: STUDENT_PROFILE,
+        busy: false,
+        errorMessage: null,
+        onSignOut: jest.fn(),
+        deptOrgClient,
+        eventsClient,
+        offlineAttendanceStore: store,
+      })
+    );
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('tab-events'));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId(`event-card-${EVENT_FULL_ID}`)).toBeTruthy();
+    });
+
+    // Full event disables Register button and shows notice.
+    await act(async () => {
+      fireEvent.press(screen.getByTestId(`event-card-${EVENT_FULL_ID}`));
+    });
+    expect(screen.getByTestId('event-full-notice')).toBeTruthy();
+    expect(
+      screen.getByTestId('event-register-button').props.accessibilityState?.disabled
+    ).toBe(true);
+
+    // Server capacity error on another event surfaces error banner cleanly.
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('event-detail-back-button'));
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId(`event-card-${EVENT_ONLINE_ID}`));
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('event-register-button'));
+    });
+    await waitFor(() => {
+      expect(
+        within(screen.getByTestId('events-error-banner')).getByText(
+          'Event has reached maximum registration capacity.'
+        )
+      ).toBeTruthy();
+    });
+  }, 15000);
+
+  it('lets an approved officer validate meeting URLs, upload flyer, create and edit events, and run auto-checkout', async () => {
+    const officerMemberships: OrgMembership[] = [
+      {
+        id: '99999999-9999-4999-8999-999999999999',
+        organization_id: ORG_ID,
+        profile_id: OFFICER_ID,
+        role: 'officer',
+        status: 'approved',
+        submission_id: null,
+        created_at: '2026-11-01T00:00:00.000Z',
+      },
+    ];
+    const { client: eventsClient, spies } = createMockEventsClient({
+      initialAttendance: [
+        {
+          id: ATT_RECORD_ID,
+          event_id: EVENT_ONSITE_ID,
+          student_profile_id: STUDENT_ID,
+          checked_in_at: '2026-12-05T01:05:00.000Z',
+          checked_out_at: null,
+          checkout_source: null,
+          status: 'present',
+        },
+      ],
+    });
+    const deptOrgClient = createMockDeptOrgClient(officerMemberships);
+    const store = createSqliteStore();
+    const onUploadEventFlyer = jest.fn(
+      async (): Promise<CompressImageResponse> => ({
+        bucket: 'org-media',
+        path: `orgs/${ORG_ID}/flyer/11111111-1111-4111-8111-111111111111.webp`,
+        publicUrl: `https://myccs-project.supabase.co/storage/v1/object/public/org-media/orgs/${ORG_ID}/flyer/11111111-1111-4111-8111-111111111111.webp`,
+        mimeType: 'image/webp',
+        sizeBytes: 12000,
+        width: 1080,
+        height: 1080,
+        exifStripped: true,
+      })
+    );
+
+    const screen = await render(
+      createElement(MyCcsHubScreen, {
+        profile: OFFICER_PROFILE,
+        busy: false,
+        errorMessage: null,
+        onSignOut: jest.fn(),
+        deptOrgClient,
+        eventsClient,
+        offlineAttendanceStore: store,
+        onUploadEventFlyer,
+      })
+    );
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('tab-events'));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('events-new-button')).toBeTruthy();
+    });
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('events-new-button'));
+    });
+
+    // Switch to online modality first, then enter invalid meeting URL.
+    await fireEvent.press(screen.getByTestId('event-form-modality-online'));
+    await fireEvent.changeText(
+      screen.getByTestId('event-form-title-input'),
+      'DevSecOps Online Workshop'
+    );
+    await fireEvent.changeText(
+      screen.getByTestId('event-form-meeting-url-input'),
+      'https://evil.example/room'
+    );
+
+    await fireEvent.press(screen.getByTestId('event-form-submit-button'));
+
+    expect(screen.getByTestId('event-form-error')).toBeTruthy();
+    expect(spies.insertEvent).not.toHaveBeenCalled();
+
+    // Upload flyer and submit valid Zoom URL.
+    await fireEvent.changeText(
+      screen.getByTestId('event-form-flyer-uri-input'),
+      'file:///tmp/flyer.png'
+    );
+    await fireEvent.press(screen.getByTestId('event-form-upload-flyer-button'));
+    expect(onUploadEventFlyer).toHaveBeenCalledWith(
+      ORG_ID,
+      'file:///tmp/flyer.png'
+    );
+
+    await fireEvent.changeText(
+      screen.getByTestId('event-form-meeting-url-input'),
+      'https://zoom.us/j/123456789'
+    );
+    await fireEvent.changeText(
+      screen.getByTestId('event-form-capacity-input'),
+      '80'
+    );
+    await fireEvent.press(screen.getByTestId('event-form-submit-button'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('event-detail-view')).toBeTruthy();
+    });
+    expect(spies.insertEvent).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('event-meeting-url').props.children).toBe(
+      'https://zoom.us/j/123456789'
+    );
+
+    // Edit created event title and save.
+    await fireEvent.press(screen.getByTestId('event-edit-button'));
+    await fireEvent.changeText(
+      screen.getByTestId('event-form-title-input'),
+      'DevSecOps Workshop v2'
+    );
+    await fireEvent.press(screen.getByTestId('event-form-submit-button'));
+    await waitFor(() => {
+      expect(spies.updateEvent).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('DevSecOps Workshop v2')).toBeTruthy();
+    });
+
+    // Navigate to onsite event and trigger Run Auto-Checkout.
+    await fireEvent.press(screen.getByTestId('event-detail-back-button'));
+    await fireEvent.press(screen.getByTestId(`event-card-${EVENT_ONSITE_ID}`));
+    await waitFor(() => {
+      expect(screen.getByTestId('event-auto-checkout-button')).toBeTruthy();
+    });
+    await fireEvent.press(screen.getByTestId('event-auto-checkout-button'));
+    await waitFor(() => {
+      expect(spies.autoCheckoutRpc).toHaveBeenCalledWith(EVENT_ONSITE_ID);
+      expect(screen.getByText('Checkout: auto')).toBeTruthy();
+    });
+  }, 15000);
+
+  it('runs the full offline QR scanner flow with real SQLite: cache-missing guard, bootstrap, check-in, cooldown, check-out, tampered rejection, and batch sync with server rejection', async () => {
+    const officerMemberships: OrgMembership[] = [
+      {
+        id: '99999999-9999-4999-8999-999999999999',
+        organization_id: ORG_ID,
+        profile_id: OFFICER_ID,
+        role: 'officer',
+        status: 'approved',
+        submission_id: null,
+        created_at: '2026-11-01T00:00:00.000Z',
+      },
+    ];
+
+    // Device clock is 30 seconds behind serverNowIso (2026-12-05T01:05:00.000Z).
+    let currentNowMs = Date.parse('2026-12-05T01:04:30.000Z');
+    jest.spyOn(Date, 'now').mockImplementation(() => currentNowMs);
+
+    const { client: eventsClient, spies } = createMockEventsClient({
+      serverNowIso: '2026-12-05T01:05:00.000Z',
+    });
+    const deptOrgClient = createMockDeptOrgClient(officerMemberships);
+    const store = createSqliteStore();
+
+    const onSyncAttendanceBatch = jest.fn(
+      async (
+        request: SyncAttendanceScansRequest
+      ): Promise<SyncAttendanceScansResponse> => {
+        const rejectedScans = request.scans
+          .filter((scan) => scan.qrToken === UNVERIFIED_QR_TOKEN)
+          .map((scan) => ({
+            clientScanId: scan.clientScanId,
+            reason: 'token_mismatch' as const,
+            message: 'Student QR token was revoked or rotated.',
+          }));
+        const acceptedScans = request.scans.filter(
+          (scan) => scan.qrToken !== UNVERIFIED_QR_TOKEN
+        );
+        return {
+          eventId: request.eventId,
+          acceptedCount: acceptedScans.length,
+          duplicateCount: 0,
+          rejectedCount: rejectedScans.length,
+          skewFlaggedCount: 0,
+          rejectedScans,
+          reconciledRecords: [
+            {
+              id: ATT_RECORD_ID,
+              event_id: request.eventId,
+              student_profile_id: STUDENT_ID,
+              checked_in_at: acceptedScans[0].adjustedScannedAt,
+              checked_out_at:
+                acceptedScans[acceptedScans.length - 1].adjustedScannedAt,
+              checkout_source: 'scan',
+              status: 'present',
+            },
+          ],
+        };
+      }
+    );
+
+    const screen = await render(
+      createElement(MyCcsHubScreen, {
+        profile: OFFICER_PROFILE,
+        busy: false,
+        errorMessage: null,
+        onSignOut: jest.fn(),
+        deptOrgClient,
+        eventsClient,
+        offlineAttendanceStore: store,
+        onSyncAttendanceBatch,
+      })
+    );
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('tab-events'));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId(`event-card-${EVENT_ONSITE_ID}`)).toBeTruthy();
+    });
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId(`event-card-${EVENT_ONSITE_ID}`));
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('event-open-scanner-button'));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('officer-qr-scanner-view')).toBeTruthy();
+    });
+
+    // 1. Scanning before bootstrap shows cache_missing without queueing.
+    await act(async () => {
+      fireEvent.changeText(
+        screen.getByTestId('scanner-qr-input'),
+        STUDENT_QR_TOKEN
+      );
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('scanner-submit-button'));
+    });
+
+    await waitFor(() => {
+      expect(
+        within(screen.getByTestId('scanner-feedback-card')).getByText(
+          'CACHE MISSING'
+        )
+      ).toBeTruthy();
+    });
+    expect(screen.getByTestId('scanner-pending-count').props.children).toBe(
+      'Pending: 0'
+    );
+
+    // 2. Sync Pre-Event Cache populates SQLite clock_offset_ms (+30000 ms) and roster count (1).
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('scanner-bootstrap-button'));
+    });
+
+    await waitFor(() => {
+      expect(spies.bootstrapRpc).toHaveBeenCalledWith(EVENT_ONSITE_ID);
+      expect(screen.getByTestId('scanner-clock-offset').props.children).toBe(
+        'Clock offset: 30000 ms'
+      );
+      expect(screen.getByTestId('scanner-roster-count').props.children).toBe(
+        'Roster cached: 1'
+      );
+    });
+
+    // 3. Valid QR scan offline flashes student displayName + CHECK-IN · PRESENT, pending -> 1.
+    await act(async () => {
+      fireEvent.changeText(
+        screen.getByTestId('scanner-qr-input'),
+        STUDENT_QR_TOKEN
+      );
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('scanner-submit-button'));
+    });
+
+    await waitFor(() => {
+      const card = screen.getByTestId('scanner-feedback-card');
+      expect(within(card).getByText('CHECK-IN · PRESENT')).toBeTruthy();
+      expect(within(card).getByText('Juan Dela Cruz')).toBeTruthy();
+    });
+    expect(screen.getByTestId('scanner-pending-count').props.children).toBe(
+      'Pending: 1'
+    );
+
+    // 4. Rescanning within cooldown (10s later, < 300s) displays COOLDOWN ACTIVE without incrementing pending.
+    currentNowMs += 10_000;
+    await act(async () => {
+      fireEvent.changeText(
+        screen.getByTestId('scanner-qr-input'),
+        STUDENT_QR_TOKEN
+      );
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('scanner-submit-button'));
+    });
+
+    await waitFor(() => {
+      expect(
+        within(screen.getByTestId('scanner-feedback-card')).getByText(
+          /COOLDOWN ACTIVE/
+        )
+      ).toBeTruthy();
+    });
+    expect(screen.getByTestId('scanner-pending-count').props.children).toBe(
+      'Pending: 1'
+    );
+
+    // 5. Rescanning after cooldown (350s later) queues CHECK-OUT and increments pending -> 2.
+    currentNowMs += 350_000;
+    await act(async () => {
+      fireEvent.changeText(
+        screen.getByTestId('scanner-qr-input'),
+        STUDENT_QR_TOKEN
+      );
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('scanner-submit-button'));
+    });
+
+    await waitFor(() => {
+      const card = screen.getByTestId('scanner-feedback-card');
+      expect(within(card).getByText('CHECK-OUT')).toBeTruthy();
+      expect(within(card).getByText('Juan Dela Cruz')).toBeTruthy();
+    });
+    expect(screen.getByTestId('scanner-pending-count').props.children).toBe(
+      'Pending: 2'
+    );
+
+    // 6. Tampered QR and malformed QR show crimson errors without incrementing pending.
+    await act(async () => {
+      fireEvent.changeText(
+        screen.getByTestId('scanner-qr-input'),
+        TAMPERED_QR_TOKEN
+      );
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('scanner-submit-button'));
+    });
+    await waitFor(() => {
+      expect(
+        within(screen.getByTestId('scanner-feedback-card')).getByText(
+          'REJECTED · TAMPERED QR'
+        )
+      ).toBeTruthy();
+    });
+
+    await act(async () => {
+      fireEvent.changeText(screen.getByTestId('scanner-qr-input'), 'bad-qr');
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('scanner-submit-button'));
+    });
+    await waitFor(() => {
+      expect(
+        within(screen.getByTestId('scanner-feedback-card')).getByText(
+          'REJECTED · INVALID QR'
+        )
+      ).toBeTruthy();
+    });
+    expect(screen.getByTestId('scanner-pending-count').props.children).toBe(
+      'Pending: 2'
+    );
+
+    // 7. Uncached valid-format student token queues as unverified offline (pending -> 3),
+    //    then server rejects it on sync and UI displays rejection details while pending resets to 0.
+    await act(async () => {
+      fireEvent.changeText(
+        screen.getByTestId('scanner-qr-input'),
+        UNVERIFIED_QR_TOKEN
+      );
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('scanner-submit-button'));
+    });
+    await waitFor(() => {
+      expect(
+        within(screen.getByTestId('scanner-feedback-card')).getByText(
+          'Unverified offline — will verify on sync'
+        )
+      ).toBeTruthy();
+    });
+    expect(screen.getByTestId('scanner-pending-count').props.children).toBe(
+      'Pending: 3'
+    );
+
+    // Trigger hub refresh while on scanner tab, then sync pending scans.
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('hub-refresh-button'));
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('scanner-sync-button'));
+    });
+
+    await waitFor(() => {
+      expect(onSyncAttendanceBatch).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('scanner-pending-count').props.children).toBe(
+        'Pending: 0'
+      );
+      expect(
+        within(screen.getByTestId('scanner-sync-summary')).getByText(
+          'Accepted: 2 | Duplicate: 0 | Rejected: 1 | Skew flagged: 0'
+        )
+      ).toBeTruthy();
+    });
+
+    const rejectedList = screen.getByTestId('scanner-rejected-list');
+    expect(
+      within(rejectedList).getByText(
+        'Student QR token was revoked or rotated.'
+      )
+    ).toBeTruthy();
+    expect(await store.countPendingScans(EVENT_ONSITE_ID)).toBe(0);
+
+    // Back button returns to event detail.
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('scanner-back-button'));
+    });
+    expect(screen.getByTestId('event-detail-view')).toBeTruthy();
+  }, 15000);
+
+  it('supports injectable cameraScanSlot and standalone error/validation branches', async () => {
+    const onScan = jest.fn();
+    const scanner = await render(
+      createElement(OfficerQrScannerView, {
+        event: null,
+        eventId: EVENT_ONSITE_ID,
+        cache: null,
+        rosterCount: 0,
+        pendingCount: 0,
+        scans: [],
+        lastScanResult: null,
+        lastSyncSummary: null,
+        busy: false,
+        errorMessage: 'Network unavailable',
+        onBack: jest.fn(),
+        onBootstrap: jest.fn(),
+        onScan,
+        onSyncPending: jest.fn(),
+        renderCameraSlot: (emitToken) =>
+          createElement(
+            Pressable,
+            {
+              testID: 'mock-camera-trigger',
+              onPress: () => emitToken(STUDENT_QR_TOKEN),
+            },
+            createElement(Text, null, 'Simulate Camera')
+          ),
+      })
+    );
+
+    expect(scanner.getByTestId('scanner-error-banner')).toBeTruthy();
+    await act(async () => {
+      fireEvent.press(scanner.getByTestId('mock-camera-trigger'));
+    });
+    expect(onScan).toHaveBeenCalledWith(STUDENT_QR_TOKEN);
+
+    // Standalone EventsAndAttendanceView edge cases: missing event detail & missing edit target.
+    const missingDetail = await render(
+      createElement(EventsAndAttendanceView, {
+        view: { kind: 'detail', eventId: EVENT_CREATED_ID },
+        events: [],
+        organizations: [SAMPLE_ORG],
+        actor: { profileId: STUDENT_ID, role: 'student', memberships: [] },
+        loading: false,
+        mutating: false,
+        errorMessage: null,
+        actionMessage: null,
+        attendanceRecords: [],
+        attendanceLoading: false,
+        onNavigate: jest.fn(),
+        onRegisterEvent: jest.fn(),
+        onCancelRegistration: jest.fn(),
+        onCreateEvent: jest.fn(),
+        onUpdateEvent: jest.fn(),
+        onFinalizeAutoCheckout: jest.fn(),
+      })
+    );
+    expect(missingDetail.getByTestId('event-detail-missing')).toBeTruthy();
+
+    const missingEdit = await render(
+      createElement(EventsAndAttendanceView, {
+        view: { kind: 'edit', eventId: EVENT_CREATED_ID },
+        events: [],
+        organizations: [SAMPLE_ORG],
+        actor: { profileId: OFFICER_ID, role: 'admin', memberships: [] },
+        loading: false,
+        mutating: false,
+        errorMessage: null,
+        actionMessage: null,
+        attendanceRecords: [],
+        attendanceLoading: false,
+        onNavigate: jest.fn(),
+        onRegisterEvent: jest.fn(),
+        onCancelRegistration: jest.fn(),
+        onCreateEvent: jest.fn(),
+        onUpdateEvent: jest.fn(),
+        onFinalizeAutoCheckout: jest.fn(),
+      })
+    );
+    expect(missingEdit.getByTestId('event-not-found')).toBeTruthy();
+  });
+
+  it('guards Save Event double-taps, resets flyerUrl when switching host org, and clears stale errors across navigation', async () => {
+    const officerMemberships: OrgMembership[] = [
+      {
+        id: '99999999-9999-4999-8999-999999999991',
+        organization_id: ORG_ID,
+        profile_id: OFFICER_ID,
+        role: 'officer',
+        status: 'approved',
+        submission_id: null,
+        created_at: '2026-11-01T00:00:00.000Z',
+      },
+      {
+        id: '99999999-9999-4999-8999-999999999992',
+        organization_id: ORG_2_ID,
+        profile_id: OFFICER_ID,
+        role: 'officer',
+        status: 'approved',
+        submission_id: null,
+        created_at: '2026-11-01T00:00:00.000Z',
+      },
+    ];
+
+    const { client: baseClient, spies } = createMockEventsClient({
+      registerErrorByEventId: {
+        [EVENT_ONLINE_ID]: 'Registration closed temporarily.',
+      },
+    });
+    let insertAttemptCount = 0;
+    let resolveInsert!: () => void;
+    const insertGate = new Promise<void>((resolve) => {
+      resolveInsert = resolve;
+    });
+    const baseFrom = baseClient.from.bind(baseClient);
+    const eventsClient: EventsSupabaseClient = {
+      ...baseClient,
+      from(relation: string) {
+        const table = baseFrom(relation);
+        if (relation !== 'events') {
+          return table;
+        }
+        return {
+          ...table,
+          insert(values: Record<string, unknown>) {
+            insertAttemptCount += 1;
+            const chain = table.insert(values);
+            return {
+              select(columns?: string) {
+                const singleTerminal = chain.select(columns);
+                return {
+                  async single() {
+                    await insertGate;
+                    return singleTerminal.single();
+                  },
+                };
+              },
+            };
+          },
+        };
+      },
+    };
+
+    const deptOrgClient = createMockDeptOrgClient(officerMemberships, [
+      SAMPLE_ORG,
+      SECOND_ORG,
+    ]);
+    const store = createSqliteStore();
+    const onUploadEventFlyer = jest.fn(
+      async (orgId: string): Promise<CompressImageResponse> => ({
+        bucket: 'org-media',
+        path: `orgs/${orgId}/flyer/11111111-1111-4111-8111-111111111111.webp`,
+        publicUrl: `https://myccs-project.supabase.co/storage/v1/object/public/org-media/orgs/${orgId}/flyer/11111111-1111-4111-8111-111111111111.webp`,
+        mimeType: 'image/webp',
+        sizeBytes: 12000,
+        width: 1080,
+        height: 1080,
+        exifStripped: true,
+      })
+    );
+
+    const screen = await render(
+      createElement(MyCcsHubScreen, {
+        profile: OFFICER_PROFILE,
+        busy: false,
+        errorMessage: null,
+        onSignOut: jest.fn(),
+        deptOrgClient,
+        eventsClient,
+        offlineAttendanceStore: store,
+        onUploadEventFlyer,
+      })
+    );
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('tab-events'));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId(`event-card-${EVENT_ONLINE_ID}`)).toBeTruthy();
+    });
+
+    // Trigger an error on detail view, then navigate back to list and open create form.
+    await act(async () => {
+      fireEvent.press(screen.getByTestId(`event-card-${EVENT_ONLINE_ID}`));
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('event-register-button'));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('events-error-banner')).toBeTruthy();
+    });
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('event-detail-back-button'));
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('events-new-button'));
+    });
+
+    // Stale error from detail view must NOT leak into the fresh create form.
+    expect(screen.queryByTestId('event-form-error')).toBeNull();
+
+    // Upload a flyer under Org 1, then switch host organization to Org 2.
+    await act(async () => {
+      fireEvent.changeText(
+        screen.getByTestId('event-form-flyer-uri-input'),
+        'file:///tmp/org1-flyer.png'
+      );
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('event-form-upload-flyer-button'));
+    });
+    await waitFor(() => {
+      expect(screen.getByText('Flyer uploaded.')).toBeTruthy();
+    });
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId(`event-form-org-${ORG_2_ID}`));
+    });
+    expect(screen.queryByText('Flyer uploaded.')).toBeNull();
+
+    await fireEvent.changeText(
+      screen.getByTestId('event-form-title-input'),
+      'Robotics Expo'
+    );
+
+    // Double-tap Save Event synchronously before React re-renders disabled state.
+    interface FiberLike {
+      memoizedProps?: Record<string, unknown> | null;
+      return?: FiberLike | null;
+    }
+    let fiberCursor: FiberLike | null | undefined = (
+      screen.getByTestId('event-form-submit-button') as unknown as {
+        unstable_fiber?: FiberLike;
+      }
+    ).unstable_fiber;
+    while (
+      fiberCursor &&
+      typeof fiberCursor.memoizedProps?.onPress !== 'function'
+    ) {
+      fiberCursor = fiberCursor.return;
+    }
+    const onSubmitPress = fiberCursor?.memoizedProps?.onPress as
+      | (() => void)
+      | undefined;
+    expect(typeof onSubmitPress).toBe('function');
+    await act(async () => {
+      onSubmitPress?.();
+      onSubmitPress?.();
+    });
+
+    expect(insertAttemptCount).toBe(1);
+    expect(
+      screen.getByTestId('event-form-submit-button').props.accessibilityState
+        ?.disabled
+    ).toBe(true);
+
+    await act(async () => {
+      resolveInsert();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('event-detail-view')).toBeTruthy();
+      expect(screen.getByTestId('events-action-banner')).toBeTruthy();
+    });
+    expect(spies.insertEvent).toHaveBeenCalledTimes(1);
+    expect(spies.insertEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organization_id: ORG_2_ID,
+        title: 'Robotics Expo',
+        flyer_url: null,
+      })
+    );
+  }, 15000);
+
+  it('keeps slow sync locked across scanner re-entry without error and reloads full attendance instead of partial reconciledRecords', async () => {
+    const officerMemberships: OrgMembership[] = [
+      {
+        id: '99999999-9999-4999-8999-999999999999',
+        organization_id: ORG_ID,
+        profile_id: OFFICER_ID,
+        role: 'officer',
+        status: 'approved',
+        submission_id: null,
+        created_at: '2026-11-01T00:00:00.000Z',
+      },
+    ];
+
+    const store = createSqliteStore();
+    await store.saveEventBootstrapCache(
+      {
+        eventId: EVENT_ONSITE_ID,
+        organizationId: ORG_ID,
+        title: 'CCS General Assembly',
+        startsAt: '2026-12-05T01:00:00.000Z',
+        endsAt: '2026-12-05T04:00:00.000Z',
+        onTimeGraceMins: 15,
+        lateWindowMins: 30,
+        cooldownSecs: 300,
+        autoCheckoutMins: 120,
+        clockOffsetMs: 0,
+        serverNowAtSync: '2026-12-05T01:05:00.000Z',
+        syncedAt: '2026-12-05T01:05:00.000Z',
+      },
+      [
+        {
+          profileId: STUDENT_ID,
+          displayName: 'Juan Dela Cruz',
+          qrTokenDigest: computeEventQrTokenDigest(
+            EVENT_ONSITE_ID,
+            STUDENT_QR_TOKEN
+          ),
+          isRegistered: true,
+        },
+      ]
+    );
+    await store.enqueueScan({
+      clientScanId: 'aaaaaaaa-1111-4111-8111-111111111111',
+      eventId: EVENT_ONSITE_ID,
+      studentProfileId: STUDENT_ID,
+      qrToken: STUDENT_QR_TOKEN,
+      adjustedScannedAt: '2026-12-05T01:05:00.000Z',
+      clockOffsetMs: 0,
+      scanKind: 'check_in',
+      provisionalStatus: 'present',
+      verifiedOffline: true,
+      displayName: 'Juan Dela Cruz',
+      createdAt: '2026-12-05T01:05:00.000Z',
+    });
+
+    const fullAttendance: AttendanceRecord[] = [
+      {
+        id: ATT_RECORD_ID,
+        event_id: EVENT_ONSITE_ID,
+        student_profile_id: STUDENT_ID,
+        checked_in_at: '2026-12-05T01:05:00.000Z',
+        checked_out_at: null,
+        checkout_source: null,
+        status: 'present',
+      },
+      {
+        id: ATT_RECORD_2_ID,
+        event_id: EVENT_ONSITE_ID,
+        student_profile_id: UNVERIFIED_STUDENT_ID,
+        checked_in_at: '2026-12-05T01:06:00.000Z',
+        checked_out_at: null,
+        checkout_source: null,
+        status: 'present',
+      },
+    ];
+    const { client: eventsClient } = createMockEventsClient({
+      initialAttendance: fullAttendance,
+    });
+    const deptOrgClient = createMockDeptOrgClient(officerMemberships);
+
+    let resolveSync!: (value: SyncAttendanceScansResponse) => void;
+    const onSyncAttendanceBatch = jest.fn(
+      () =>
+        new Promise<SyncAttendanceScansResponse>((resolve) => {
+          resolveSync = resolve;
+        })
+    );
+
+    const screen = await render(
+      createElement(MyCcsHubScreen, {
+        profile: OFFICER_PROFILE,
+        busy: false,
+        errorMessage: null,
+        onSignOut: jest.fn(),
+        deptOrgClient,
+        eventsClient,
+        offlineAttendanceStore: store,
+        onSyncAttendanceBatch,
+      })
+    );
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('tab-events'));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId(`event-card-${EVENT_ONSITE_ID}`)).toBeTruthy();
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId(`event-card-${EVENT_ONSITE_ID}`));
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('event-open-scanner-button'));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('scanner-pending-count').props.children).toBe(
+        'Pending: 1'
+      );
+    });
+
+    // Start slow sync.
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('scanner-sync-button'));
+    });
+    expect(onSyncAttendanceBatch).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByTestId('scanner-sync-button').props.accessibilityState?.disabled
+    ).toBe(true);
+
+    // Navigate back and immediately re-enter the scanner while sync is still in flight.
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('scanner-back-button'));
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('event-open-scanner-button'));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('scanner-clock-offset').props.children).toBe(
+        'Clock offset: 0 ms'
+      );
+    });
+
+    // Re-entering MUST NOT unlock the in-flight sync button or trigger a duplicate sync.
+    expect(
+      screen.getByTestId('scanner-sync-button').props.accessibilityState?.disabled
+    ).toBe(true);
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('scanner-sync-button'));
+    });
+    expect(onSyncAttendanceBatch).toHaveBeenCalledTimes(1);
+
+    // Finish slow sync returning only 1 partial reconciled record.
+    await act(async () => {
+      resolveSync({
+        eventId: EVENT_ONSITE_ID,
+        acceptedCount: 1,
+        duplicateCount: 0,
+        rejectedCount: 0,
+        skewFlaggedCount: 0,
+        rejectedScans: [],
+        reconciledRecords: [fullAttendance[0]],
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('scanner-pending-count').props.children).toBe(
+        'Pending: 0'
+      );
+      expect(screen.getByTestId('scanner-sync-summary')).toBeTruthy();
+    });
+    expect(screen.queryByTestId('scanner-error-banner')).toBeNull();
+    expect(onSyncAttendanceBatch).toHaveBeenCalledTimes(1);
+
+    // Returning to detail must show BOTH server attendance records, not the partial 1-record subset.
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('scanner-back-button'));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId(`attendance-record-${ATT_RECORD_ID}`)).toBeTruthy();
+      expect(screen.getByTestId(`attendance-record-${ATT_RECORD_2_ID}`)).toBeTruthy();
+    });
+  }, 15000);
+
+  it('blocks camera callbacks when busy/in-flight, enforces cooldown, and fails closed in scanner when SQLite driver is missing', async () => {
+    const busyScanSpy = jest.fn();
+    const busyScanner = await render(
+      createElement(OfficerQrScannerView, {
+        event: null,
+        eventId: EVENT_ONSITE_ID,
+        cache: null,
+        rosterCount: 0,
+        pendingCount: 1,
+        scans: [],
+        lastScanResult: null,
+        lastSyncSummary: null,
+        busy: true,
+        errorMessage: null,
+        onBack: jest.fn(),
+        onBootstrap: jest.fn(),
+        onScan: busyScanSpy,
+        onSyncPending: jest.fn(),
+        renderCameraSlot: (emitToken) =>
+          createElement(
+            Pressable,
+            {
+              testID: 'busy-camera-trigger',
+              onPress: () => emitToken(STUDENT_QR_TOKEN),
+            },
+            createElement(Text, null, 'Camera')
+          ),
+      })
+    );
+    await act(async () => {
+      fireEvent.press(busyScanner.getByTestId('busy-camera-trigger'));
+    });
+    expect(busyScanSpy).not.toHaveBeenCalled();
+
+    // Missing offlineAttendanceStore must NOT crash Hub or Events tab; scanner shows fail-closed error.
+    const officerMemberships: OrgMembership[] = [
+      {
+        id: '99999999-9999-4999-8999-999999999999',
+        organization_id: ORG_ID,
+        profile_id: OFFICER_ID,
+        role: 'officer',
+        status: 'approved',
+        submission_id: null,
+        created_at: '2026-11-01T00:00:00.000Z',
+      },
+    ];
+    const { client: eventsClient } = createMockEventsClient();
+    const deptOrgClient = createMockDeptOrgClient(officerMemberships);
+
+    const noDriverScreen = await render(
+      createElement(MyCcsHubScreen, {
+        profile: OFFICER_PROFILE,
+        busy: false,
+        errorMessage: null,
+        onSignOut: jest.fn(),
+        deptOrgClient,
+        eventsClient,
+      })
+    );
+
+    await act(async () => {
+      fireEvent.press(noDriverScreen.getByTestId('tab-events'));
+    });
+    await waitFor(() => {
+      expect(
+        noDriverScreen.getByTestId(`event-card-${EVENT_ONSITE_ID}`)
+      ).toBeTruthy();
+    });
+    await act(async () => {
+      fireEvent.press(noDriverScreen.getByTestId(`event-card-${EVENT_ONSITE_ID}`));
+    });
+    await act(async () => {
+      fireEvent.press(noDriverScreen.getByTestId('event-open-scanner-button'));
+    });
+
+    await waitFor(() => {
+      expect(
+        within(noDriverScreen.getByTestId('scanner-error-banner')).getByText(
+          /Offline SQLite driver is not configured/
+        )
+      ).toBeTruthy();
+    });
+
+    // Hub refresh on scanner with missing driver handles countPendingScans catch silently.
+    await act(async () => {
+      fireEvent.press(noDriverScreen.getByTestId('hub-refresh-button'));
+    });
+    expect(noDriverScreen.getByTestId('officer-qr-scanner-view')).toBeTruthy();
+  }, 15000);
+
+  it('exercises useEventsAndAttendance default Supabase flyer upload, batch sync transport, concurrent scanInFlightRef, mutation locks, and error branches', async () => {
+    const store = createSqliteStore();
+    await store.saveEventBootstrapCache(
+      {
+        eventId: EVENT_ONSITE_ID,
+        organizationId: ORG_ID,
+        title: 'CCS General Assembly',
+        startsAt: '2026-12-05T01:00:00.000Z',
+        endsAt: '2026-12-05T04:00:00.000Z',
+        onTimeGraceMins: 15,
+        lateWindowMins: 30,
+        cooldownSecs: 300,
+        autoCheckoutMins: 120,
+        clockOffsetMs: 0,
+        serverNowAtSync: '2026-12-05T01:05:00.000Z',
+        syncedAt: '2026-12-05T01:05:00.000Z',
+      },
+      [
+        {
+          profileId: STUDENT_ID,
+          displayName: 'Juan Dela Cruz',
+          qrTokenDigest: computeEventQrTokenDigest(
+            EVENT_ONSITE_ID,
+            STUDENT_QR_TOKEN
+          ),
+          isRegistered: true,
+        },
+      ]
+    );
+
+    const { client: mockClient, spies } = createMockEventsClient({
+      initialAttendance: [
+        {
+          id: ATT_RECORD_ID,
+          event_id: EVENT_ONSITE_ID,
+          student_profile_id: STUDENT_ID,
+          checked_in_at: '2026-12-05T01:05:00.000Z',
+          checked_out_at: null,
+          checkout_source: null,
+          status: 'present',
+        },
+      ],
+    });
+
+    let accessTokenValue = 'jwt-default-transport';
+    let listEventsShouldFail = false;
+    let createShouldFail = false;
+    let updateShouldFail = false;
+    let registerShouldFail = false;
+    let cancelShouldFail = false;
+    let bootstrapShouldFail = false;
+    let autoCheckoutShouldFail = false;
+    let attendanceQueryShouldFail = false;
+    let resolveRegisterGate: (() => void) | null = null;
+
+    const baseFrom = mockClient.from.bind(mockClient);
+    const transportClient: EventsSupabaseClient = {
+      auth: {
+        async getSession() {
+          return {
+            data: {
+              session: accessTokenValue
+                ? { access_token: accessTokenValue, user: { id: OFFICER_ID } }
+                : null,
+            },
+            error: null,
+          };
+        },
+      },
+      from(relation: string) {
+        if (relation === 'attendance_records' && attendanceQueryShouldFail) {
+          const failTerminal = {
+            order: () => failTerminal,
+            limit: async () => ({
+              data: null,
+              error: { message: 'Attendance query failed.' },
+            }),
+            then: (
+              onFulfilled?: (val: {
+                data: null;
+                error: { message: string };
+              }) => unknown
+            ) =>
+              Promise.resolve({
+                data: null,
+                error: { message: 'Attendance query failed.' },
+              }).then(onFulfilled),
+          };
+          return {
+            select: () => ({
+              eq: () => failTerminal,
+              order: () => failTerminal,
+            }),
+            insert: () => {
+              throw new Error('Unexpected insert');
+            },
+            update: () => {
+              throw new Error('Unexpected update');
+            },
+          } as unknown as ReturnType<EventsSupabaseClient['from']>;
+        }
+        if (relation === 'events') {
+          const table = baseFrom(relation);
+          return {
+            ...table,
+            insert(values: Record<string, unknown>) {
+              if (createShouldFail) {
+                return {
+                  select: () => ({
+                    single: async () => ({
+                      data: null,
+                      error: { message: 'Insert failed.' },
+                    }),
+                  }),
+                };
+              }
+              return table.insert(values);
+            },
+            update(values: Record<string, unknown>) {
+              if (updateShouldFail) {
+                return {
+                  eq: () => ({
+                    select: () => ({
+                      single: async () => ({
+                        data: null,
+                        error: { message: 'Update failed.' },
+                      }),
+                    }),
+                  }),
+                };
+              }
+              return table.update(values);
+            },
+          };
+        }
+        return baseFrom(relation);
+      },
+      async rpc(fn: string, params?: Record<string, unknown>) {
+        if (fn === 'list_visible_events' && listEventsShouldFail) {
+          return { data: null, error: { message: 'List events failed.' } };
+        }
+        if (fn === 'register_for_event') {
+          if (resolveRegisterGate) {
+            await new Promise<void>((resolve) => {
+              const finish = resolveRegisterGate;
+              resolveRegisterGate = null;
+              setTimeout(() => {
+                finish?.();
+                resolve();
+              }, 0);
+            });
+          }
+          if (registerShouldFail) {
+            return { data: null, error: { message: 'Register failed.' } };
+          }
+        }
+        if (fn === 'cancel_event_registration' && cancelShouldFail) {
+          return { data: null, error: { message: 'Cancel failed.' } };
+        }
+        if (fn === 'get_event_attendance_bootstrap' && bootstrapShouldFail) {
+          return { data: null, error: { message: 'Bootstrap failed.' } };
+        }
+        if (fn === 'finalize_event_auto_checkout' && autoCheckoutShouldFail) {
+          return { data: null, error: { message: 'Auto-checkout failed.' } };
+        }
+        return mockClient.rpc(fn, params);
+      },
+    };
+
+    jest.spyOn(supabaseLib, 'getClientSupabaseConfig').mockReturnValue({
+      supabaseUrl: 'https://myccs-project.supabase.co',
+      publishableKey: 'sb_publishable_test_key_001',
+    });
+
+    (ImageManipulator.manipulate as jest.Mock).mockImplementation(() => ({
+      renderAsync: async () => ({
+        saveAsync: async () => ({
+          uri: 'file:///tmp/flyer.webp',
+          width: 800,
+          height: 800,
+        }),
+        release: jest.fn(),
+      }),
+      release: jest.fn(),
+    }));
+
+    const expectedFlyerResponse: CompressImageResponse = {
+      bucket: MEDIA_STORAGE_BUCKET,
+      path: `orgs/${ORG_ID}/flyer/11111111-1111-4111-8111-111111111111.webp`,
+      publicUrl: `https://myccs-project.supabase.co/storage/v1/object/public/org-media/orgs/${ORG_ID}/flyer/11111111-1111-4111-8111-111111111111.webp`,
+      mimeType: OUTPUT_IMAGE_MIME_TYPE,
+      sizeBytes: 4096,
+      width: 800,
+      height: 800,
+      exifStripped: true,
+    };
+
+    let syncFetchShouldFail = false;
+    const fetchSpy = jest
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (url: string | URL | Request, init?: RequestInit) => {
+        const targetUrl = String(url);
+        if (targetUrl.endsWith('/functions/v1/compress-image')) {
+          return new Response(JSON.stringify(expectedFlyerResponse), {
+            status: 200,
+          });
+        }
+        if (targetUrl.endsWith('/functions/v1/sync-attendance-scans')) {
+          if (syncFetchShouldFail) {
+            return new Response(JSON.stringify({ error: 'Sync HTTP 500' }), {
+              status: 500,
+            });
+          }
+          const body = JSON.parse(String(init?.body)) as SyncAttendanceScansRequest;
+          const responsePayload: SyncAttendanceScansResponse = {
+            eventId: body.eventId,
+            acceptedCount: body.scans.length,
+            duplicateCount: 0,
+            rejectedCount: 0,
+            skewFlaggedCount: 0,
+            rejectedScans: [],
+            reconciledRecords: [],
+          };
+          return new Response(JSON.stringify(responsePayload), { status: 200 });
+        }
+        throw new Error(`Unexpected fetch URL: ${targetUrl}`);
+      });
+
+    let hookApi!: UseEventsAndAttendanceResult;
+    const currentNowMs = Date.parse('2026-12-05T01:05:00.000Z');
+
+    function HookHarness({
+      initialRoute = { tab: 'events', view: { kind: 'list' } } as MobileHubRoute,
+      hasDeptOrgClient = false,
+      clientOverride,
+      storeOverride,
+    }: {
+      initialRoute?: MobileHubRoute;
+      hasDeptOrgClient?: boolean;
+      clientOverride?: EventsSupabaseClient;
+      storeOverride?: OfflineAttendanceStore;
+    }) {
+      const [route, setRoute] = useState<MobileHubRoute>(initialRoute);
+      const params: UseEventsAndAttendanceParams = {
+        actor: {
+          profileId: OFFICER_ID,
+          role: 'officer',
+          memberships: [
+            {
+              organization_id: ORG_ID,
+              role: 'officer',
+              status: 'approved',
+            },
+          ],
+        },
+        route,
+        setRoute,
+        hasDeptOrgClient,
+        eventsClient: clientOverride,
+        offlineStore: storeOverride,
+        nowMs: () => currentNowMs,
+      };
+      hookApi = useEventsAndAttendance(params);
+      return null;
+    }
+
+    await render(
+      createElement(HookHarness, {
+        clientOverride: transportClient,
+        storeOverride: store,
+      })
+    );
+    await waitFor(() => {
+      expect(hookApi.events.length).toBeGreaterThan(0);
+    });
+
+    // 1. Default Supabase flyer upload success + missing access token failure.
+    let uploaded!: CompressImageResponse;
+    await act(async () => {
+      uploaded = await hookApi.handleUploadFlyer(
+        ORG_ID,
+        'file:///tmp/flyer.png'
+      );
+    });
+    expect(uploaded).toEqual(expectedFlyerResponse);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'https://myccs-project.supabase.co/functions/v1/compress-image',
+      expect.objectContaining({ method: 'POST' })
+    );
+
+    accessTokenValue = '';
+    await act(async () => {
+      await expect(
+        hookApi.handleUploadFlyer(ORG_ID, 'file:///tmp/flyer.png')
+      ).rejects.toThrow(/Active session token required/);
+    });
+    accessTokenValue = 'jwt-default-transport';
+
+    // 2. Concurrent scanInFlightRef guard blocks overlapping handleOfflineScan calls,
+    //    followed by cooldown_suppressed on sequential rescan, then real batch sync transport.
+    await act(async () => {
+      await Promise.all([
+        hookApi.handleOfflineScan(EVENT_ONSITE_ID, STUDENT_QR_TOKEN),
+        hookApi.handleOfflineScan(EVENT_ONSITE_ID, STUDENT_QR_TOKEN),
+      ]);
+    });
+    expect(await store.countPendingScans(EVENT_ONSITE_ID)).toBe(1);
+    expect(hookApi.lastScanResult?.decision.outcome).toBe('accepted_check_in');
+
+    await act(async () => {
+      await hookApi.handleOfflineScan(EVENT_ONSITE_ID, STUDENT_QR_TOKEN);
+    });
+    expect(hookApi.lastScanResult?.decision.outcome).toBe('cooldown_suppressed');
+    expect(await store.countPendingScans(EVENT_ONSITE_ID)).toBe(1);
+
+    // Sync fails when session token is empty, fails on HTTP 500, then succeeds via real fetch transport.
+    accessTokenValue = '';
+    await act(async () => {
+      await hookApi.handleSyncPendingScans(EVENT_ONSITE_ID);
+    });
+    expect(await store.countPendingScans(EVENT_ONSITE_ID)).toBe(1);
+
+    accessTokenValue = 'jwt-default-transport';
+    syncFetchShouldFail = true;
+    await act(async () => {
+      await hookApi.handleSyncPendingScans(EVENT_ONSITE_ID);
+    });
+    expect(await store.countPendingScans(EVENT_ONSITE_ID)).toBe(1);
+
+    syncFetchShouldFail = false;
+    await act(async () => {
+      await hookApi.handleSyncPendingScans(EVENT_ONSITE_ID);
+    });
+    expect(await store.countPendingScans(EVENT_ONSITE_ID)).toBe(0);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'https://myccs-project.supabase.co/functions/v1/sync-attendance-scans',
+      expect.objectContaining({ method: 'POST' })
+    );
+
+    // 3. Synchronous eventMutatingRef blocks concurrent calls across mutation handlers.
+    await act(async () => {
+      let release!: () => void;
+      resolveRegisterGate = () => release();
+      const first = hookApi.handleRegisterEvent(EVENT_ONSITE_ID);
+      const concurrentRegister = hookApi.handleRegisterEvent(EVENT_ONSITE_ID);
+      const concurrentCancel = hookApi.handleCancelRegistration(EVENT_ONSITE_ID);
+      const concurrentCreate = hookApi.handleCreateEvent({
+        organization_id: ORG_ID,
+        title: 'Blocked Create',
+        modality: 'onsite',
+        starts_at: '2026-12-10T09:00:00.000Z',
+        ends_at: '2026-12-10T12:00:00.000Z',
+      });
+      const concurrentUpdate = hookApi.handleUpdateEvent(EVENT_ONSITE_ID, {
+        title: 'Blocked Update',
+      });
+      const concurrentAuto = hookApi.handleFinalizeAutoCheckout(EVENT_ONSITE_ID);
+      await expect(
+        hookApi.handleUploadFlyer(ORG_ID, 'file:///tmp/blocked.png')
+      ).rejects.toThrow('Another event action is already in progress.');
+      release = () => {};
+      await Promise.all([
+        first,
+        concurrentRegister,
+        concurrentCancel,
+        concurrentCreate,
+        concurrentUpdate,
+        concurrentAuto,
+      ]);
+      expect(await concurrentCreate).toBe(false);
+      expect(await concurrentUpdate).toBe(false);
+    });
+    expect(spies.registerRpc).toHaveBeenCalledTimes(1);
+    expect(spies.cancelRpc).not.toHaveBeenCalled();
+    expect(spies.insertEvent).not.toHaveBeenCalled();
+    expect(spies.updateEvent).not.toHaveBeenCalled();
+    expect(spies.autoCheckoutRpc).not.toHaveBeenCalled();
+
+    // 4. Error & fallback branches for create/update/register/cancel/bootstrap/auto-checkout/attendance.
+    listEventsShouldFail = true;
+    await act(async () => {
+      await hookApi.refreshEvents();
+    });
+    expect(hookApi.eventsError).toBe('List events failed.');
+
+    // Create succeeds even when post-create list_visible_events fails (local prepend fallback).
+    await act(async () => {
+      const ok = await hookApi.handleCreateEvent({
+        organization_id: ORG_ID,
+        title: 'Fallback Created Event',
+        modality: 'onsite',
+        starts_at: '2026-12-10T09:00:00.000Z',
+        ends_at: '2026-12-10T12:00:00.000Z',
+      });
+      expect(ok).toBe(true);
+    });
+    await act(async () => {
+      const ok = await hookApi.handleUpdateEvent(EVENT_CREATED_ID, {
+        title: 'Fallback Updated Event',
+      });
+      expect(ok).toBe(true);
+    });
+    listEventsShouldFail = false;
+
+    createShouldFail = true;
+    await act(async () => {
+      expect(
+        await hookApi.handleCreateEvent({
+          organization_id: ORG_ID,
+          title: 'Will Fail',
+          modality: 'onsite',
+          starts_at: '2026-12-10T09:00:00.000Z',
+          ends_at: '2026-12-10T12:00:00.000Z',
+        })
+      ).toBe(false);
+    });
+    expect(hookApi.eventsError).toBe('Insert failed.');
+    createShouldFail = false;
+
+    updateShouldFail = true;
+    await act(async () => {
+      expect(
+        await hookApi.handleUpdateEvent(EVENT_ONSITE_ID, { title: 'Fail' })
+      ).toBe(false);
+    });
+    expect(hookApi.eventsError).toBe('Update failed.');
+    updateShouldFail = false;
+
+    registerShouldFail = true;
+    await act(async () => {
+      await hookApi.handleRegisterEvent(EVENT_ONSITE_ID);
+    });
+    expect(hookApi.eventsError).toBe('Register failed.');
+    registerShouldFail = false;
+
+    cancelShouldFail = true;
+    await act(async () => {
+      await hookApi.handleCancelRegistration(EVENT_ONSITE_ID);
+    });
+    expect(hookApi.eventsError).toBe('Cancel failed.');
+    cancelShouldFail = false;
+
+    // Privileged officer cancellation keeps meeting_url on online event.
+    await act(async () => {
+      await hookApi.handleRegisterEvent(EVENT_ONLINE_ID);
+    });
+    await act(async () => {
+      await hookApi.handleCancelRegistration(EVENT_ONLINE_ID);
+    });
+    expect(hookApi.eventActionMessage).toBe('Registration cancelled.');
+
+    bootstrapShouldFail = true;
+    await act(async () => {
+      await hookApi.handleBootstrapScanner(EVENT_ONSITE_ID);
+    });
+    expect(hookApi.scannerError).toBe('Bootstrap failed.');
+    bootstrapShouldFail = false;
+
+    // Singular vs plural auto-checkout messages + failure branch.
+    await act(async () => {
+      await hookApi.handleFinalizeAutoCheckout(EVENT_ONSITE_ID);
+    });
+    expect(hookApi.eventActionMessage).toBe('Auto-checked out 1 open check-in.');
+    await act(async () => {
+      await hookApi.handleFinalizeAutoCheckout(EVENT_ONSITE_ID);
+    });
+    expect(hookApi.eventActionMessage).toBe('Auto-checked out 0 open check-ins.');
+
+    autoCheckoutShouldFail = true;
+    await act(async () => {
+      await hookApi.handleFinalizeAutoCheckout(EVENT_ONSITE_ID);
+    });
+    expect(hookApi.eventsError).toBe('Auto-checkout failed.');
+    autoCheckoutShouldFail = false;
+
+    attendanceQueryShouldFail = true;
+    await act(async () => {
+      await hookApi.loadEventAttendance(EVENT_ONSITE_ID);
+    });
+    expect(hookApi.eventsError).toBe('Attendance query failed.');
+    attendanceQueryShouldFail = false;
+
+    // !canQueryEvents branch (hasDeptOrgClient=true without eventsClient).
+    await render(
+      createElement(HookHarness, {
+        hasDeptOrgClient: true,
+        storeOverride: store,
+      })
+    );
+    await act(async () => {
+      await hookApi.loadEventAttendance(EVENT_ONSITE_ID);
+    });
+    expect(hookApi.selectedEventAttendance).toEqual([]);
+  }, 15000);
+});
