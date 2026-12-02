@@ -78,12 +78,14 @@ export interface UseEventsAndAttendanceResult {
   scannerRosterCount: number;
   scannerPendingCount: number;
   scannerScans: LocalAttendanceScanRow[];
+  scannerRejectedScans: LocalAttendanceScanRow[];
   lastScanResult: ScanStudentQrOfflineResult | null;
   scannerBusy: boolean;
   scannerError: string | null;
   lastSyncSummary: FlushPendingScansResult | null;
   refreshEvents: () => Promise<void>;
   handleRegisterEvent: (eventId: string) => Promise<void>;
+  handleRetryMeetingUrl: (eventId: string) => Promise<void>;
   handleCancelRegistration: (eventId: string) => Promise<void>;
   handleCreateEvent: (input: EventCreateInput) => Promise<boolean>;
   handleUpdateEvent: (
@@ -96,10 +98,22 @@ export interface UseEventsAndAttendanceResult {
   ) => Promise<CompressImageResponse>;
   loadScannerState: (eventId: string) => Promise<void>;
   handleBootstrapScanner: (eventId: string) => Promise<void>;
-  handleOfflineScan: (eventId: string, rawQrToken: string) => Promise<void>;
+  handleOfflineScan: (eventId: string, rawQrToken: string) => Promise<boolean>;
   handleSyncPendingScans: (eventId: string) => Promise<void>;
   handleFinalizeAutoCheckout: (eventId: string) => Promise<void>;
   loadEventAttendance: (eventId: string) => Promise<void>;
+}
+
+const EMPTY_SCANNER_SCANS: LocalAttendanceScanRow[] = [];
+
+async function readScannerHistory(
+  store: OfflineAttendanceStore,
+  eventId: string
+): Promise<[LocalAttendanceScanRow[], LocalAttendanceScanRow[]]> {
+  return Promise.all([
+    store.listRecentScansForEvent(eventId, 10),
+    store.listRejectedScansForEvent(eventId, 50),
+  ]);
 }
 
 function getErrorMessage(err: unknown, fallback: string): string {
@@ -138,6 +152,12 @@ export function useEventsAndAttendance({
   const [scannerScans, setScannerScans] = useState<LocalAttendanceScanRow[]>(
     []
   );
+  const [scannerRejectedScans, setScannerRejectedScans] = useState<
+    LocalAttendanceScanRow[]
+  >([]);
+  const [scannerSnapshotEventId, setScannerSnapshotEventId] = useState<
+    string | null
+  >(null);
   const [lastScanResult, setLastScanResult] =
     useState<ScanStudentQrOfflineResult | null>(null);
   const [scannerBusy, setScannerBusy] = useState(false);
@@ -157,6 +177,8 @@ export function useEventsAndAttendance({
   const attendanceReqIdRef = useRef(0);
   const scannerReqIdRef = useRef(0);
   const activeScannerEventIdRef = useRef<string | null>(null);
+  const scannerSnapshotEventIdRef = useRef<string | null>(null);
+  const prevActiveScannerEventIdRef = useRef<string | null>(null);
   const eventMutatingRef = useRef(false);
   const scanInFlightRef = useRef(false);
   const syncInFlightEventsRef = useRef<Set<string>>(new Set());
@@ -228,20 +250,29 @@ export function useEventsAndAttendance({
 
   const applyScannerSnapshot = useCallback(
     async (eventId: string, requestId: number): Promise<void> => {
+      const normalizedEventId = eventId.toLowerCase();
       const store = await resolveOfflineStore();
-      const [cache, rosterMap, pendingCount, scans] = await Promise.all([
-        store.getEventCache(eventId),
-        store.getEventRosterMap(eventId),
-        store.countPendingScans(eventId),
-        store.listScansForEvent(eventId),
-      ]);
-      if (!mountedRef.current || scannerReqIdRef.current !== requestId) {
+      const [cache, rosterMap, pendingCount, [scans, rejectedScans]] =
+        await Promise.all([
+          store.getEventCache(eventId),
+          store.getEventRosterMap(eventId),
+          store.countPendingScans(eventId),
+          readScannerHistory(store, eventId),
+        ]);
+      if (
+        !mountedRef.current ||
+        scannerReqIdRef.current !== requestId ||
+        activeScannerEventIdRef.current !== normalizedEventId
+      ) {
         return;
       }
+      scannerSnapshotEventIdRef.current = normalizedEventId;
+      setScannerSnapshotEventId(normalizedEventId);
       setScannerCache(cache);
       setScannerRosterCount(rosterMap.size);
       setScannerPendingCount(pendingCount);
       setScannerScans(scans);
+      setScannerRejectedScans(rejectedScans);
     },
     [resolveOfflineStore]
   );
@@ -250,13 +281,24 @@ export function useEventsAndAttendance({
     async (eventId: string): Promise<void> => {
       const requestId = ++scannerReqIdRef.current;
       const normalized = eventId.toLowerCase();
-      const switchedEvent = activeScannerEventIdRef.current !== normalized;
+      const switchedEvent =
+        (activeScannerEventIdRef.current !== null &&
+          activeScannerEventIdRef.current !== normalized) ||
+        (scannerSnapshotEventIdRef.current !== null &&
+          scannerSnapshotEventIdRef.current !== normalized);
       activeScannerEventIdRef.current = normalized;
 
       if (mountedRef.current) {
         setScannerBusy(true);
         setScannerError(null);
         if (switchedEvent) {
+          scannerSnapshotEventIdRef.current = null;
+          setScannerSnapshotEventId(null);
+          setScannerCache(null);
+          setScannerRosterCount(0);
+          setScannerPendingCount(0);
+          setScannerScans([]);
+          setScannerRejectedScans([]);
           setLastScanResult(null);
           setLastSyncSummary(null);
         }
@@ -309,11 +351,22 @@ export function useEventsAndAttendance({
 
         const records = canReadAllForEvent
           ? await fetchEventAttendanceRecords(client, eventId)
-          : (await fetchMyAttendanceRecords(client, currentActor.profileId)).filter(
-              (record) => record.event_id === eventId
+          : await fetchMyAttendanceRecords(
+              client,
+              currentActor.profileId,
+              undefined,
+              eventId
             );
 
         if (!mountedRef.current || attendanceReqIdRef.current !== requestId) {
+          return;
+        }
+        const currentRoute = routeRef.current;
+        if (
+          currentRoute.tab === 'events' &&
+          currentRoute.view.kind === 'detail' &&
+          currentRoute.view.eventId.toLowerCase() !== eventId.toLowerCase()
+        ) {
           return;
         }
         setSelectedEventAttendance(records);
@@ -339,10 +392,14 @@ export function useEventsAndAttendance({
       currentRoute.view.kind === 'scanner'
     ) {
       const scannerEventId = currentRoute.view.eventId;
+      const normalizedScannerEventId = scannerEventId.toLowerCase();
       void resolveOfflineStore()
         .then((store) => store.countPendingScans(scannerEventId))
         .then((count) => {
-          if (mountedRef.current) {
+          if (
+            mountedRef.current &&
+            activeScannerEventIdRef.current === normalizedScannerEventId
+          ) {
             setScannerPendingCount(count);
           }
         })
@@ -430,7 +487,14 @@ export function useEventsAndAttendance({
   }, [activeDetailEventId, loadEventAttendance]);
 
   useEffect(() => {
+    const prev = prevActiveScannerEventIdRef.current;
+    prevActiveScannerEventIdRef.current = activeScannerEventId;
     if (!activeScannerEventId) {
+      if (prev !== null) {
+        activeScannerEventIdRef.current = null;
+        scannerReqIdRef.current += 1;
+        setScannerBusy(false);
+      }
       return;
     }
     void loadScannerState(activeScannerEventId);
@@ -443,16 +507,16 @@ export function useEventsAndAttendance({
           setEventActionMessage(null);
         }
 
+        let client: EventsSupabaseClient;
+        let target: VisibleEvent | undefined;
         try {
-          const client = resolveEventsClient();
+          client = resolveEventsClient();
           await registerForEvent(client, eventId);
-          const target = eventsRef.current.find((item) => item.id === eventId);
-          let unlockedMeetingUrl: string | null = target?.meeting_url ?? null;
-          if (target?.modality === 'online') {
-            unlockedMeetingUrl = await fetchEventMeetingUrl(client, eventId);
-          }
+          eventsReqIdRef.current += 1;
+          target = eventsRef.current.find((item) => item.id === eventId);
 
           if (mountedRef.current) {
+            setEventsLoading(false);
             setEvents((current) =>
               current.map((item) =>
                 item.id === eventId
@@ -462,20 +526,83 @@ export function useEventsAndAttendance({
                       registration_count: item.is_registered
                         ? item.registration_count
                         : item.registration_count + 1,
-                      meeting_url:
-                        item.modality === 'online'
-                          ? unlockedMeetingUrl
-                          : item.meeting_url,
                     }
                   : item
               )
             );
-            setEventActionMessage('Registration confirmed.');
           }
         } catch (err) {
           if (mountedRef.current) {
             setEventsError(
               getErrorMessage(err, 'Failed to register for event.')
+            );
+          }
+          return;
+        }
+
+        if (target?.modality === 'online') {
+          try {
+            const unlockedMeetingUrl = await fetchEventMeetingUrl(
+              client,
+              eventId
+            );
+            if (mountedRef.current) {
+              setEvents((current) =>
+                current.map((item) =>
+                  item.id === eventId && item.modality === 'online'
+                    ? { ...item, meeting_url: unlockedMeetingUrl }
+                    : item
+                )
+              );
+              setEventActionMessage('Registration confirmed.');
+            }
+          } catch {
+            if (mountedRef.current) {
+              setEventsError(
+                'Registration confirmed, but failed to load meeting link. Retry loading the link below.'
+              );
+            }
+          }
+          return;
+        }
+
+        if (mountedRef.current) {
+          setEventActionMessage('Registration confirmed.');
+        }
+      });
+    },
+    [resolveEventsClient, runEventMutation]
+  );
+
+  const handleRetryMeetingUrl = useCallback(
+    async (eventId: string): Promise<void> => {
+      await runEventMutation(async () => {
+        if (mountedRef.current) {
+          setEventActionMessage(null);
+        }
+
+        try {
+          const client = resolveEventsClient();
+          const unlockedMeetingUrl = await fetchEventMeetingUrl(client, eventId);
+          eventsReqIdRef.current += 1;
+          if (mountedRef.current) {
+            setEventsLoading(false);
+            setEvents((current) =>
+              current.map((item) =>
+                item.id === eventId && item.modality === 'online'
+                  ? { ...item, meeting_url: unlockedMeetingUrl }
+                  : item
+              )
+            );
+            setEventActionMessage('Meeting link loaded.');
+          }
+        } catch (err) {
+          if (mountedRef.current) {
+            setEventsError(
+              getErrorMessage(
+                err,
+                'Failed to load meeting link. Please try again.'
+              )
             );
           }
         }
@@ -494,9 +621,11 @@ export function useEventsAndAttendance({
         try {
           const client = resolveEventsClient();
           const result = await cancelEventRegistration(client, eventId);
+          eventsReqIdRef.current += 1;
           const currentActor = actorRef.current;
 
           if (mountedRef.current) {
+            setEventsLoading(false);
             setEvents((current) =>
               current.map((item) => {
                 if (item.id !== eventId) {
@@ -542,6 +671,10 @@ export function useEventsAndAttendance({
         try {
           const client = resolveEventsClient();
           const created = await createEvent(client, input);
+          const mutationReqId = ++eventsReqIdRef.current;
+          if (mountedRef.current) {
+            setEventsLoading(false);
+          }
           let refreshed: VisibleEvent[] | null = null;
           try {
             refreshed = await fetchVisibleEvents(client);
@@ -550,17 +683,19 @@ export function useEventsAndAttendance({
           }
 
           if (mountedRef.current) {
-            if (refreshed) {
-              setEvents(refreshed);
-            } else {
-              setEvents((current) => [
-                {
-                  ...created,
-                  registration_count: 0,
-                  is_registered: false,
-                },
-                ...current.filter((item) => item.id !== created.id),
-              ]);
+            if (eventsReqIdRef.current === mutationReqId) {
+              if (refreshed) {
+                setEvents(refreshed);
+              } else {
+                setEvents((current) => [
+                  {
+                    ...created,
+                    registration_count: 0,
+                    is_registered: false,
+                  },
+                  ...current.filter((item) => item.id !== created.id),
+                ]);
+              }
             }
             preserveActionMessageTargetKeyRef.current = `detail:${created.id}`;
             setEventActionMessage('Event created.');
@@ -592,6 +727,10 @@ export function useEventsAndAttendance({
         try {
           const client = resolveEventsClient();
           const updated = await updateEvent(client, eventId, input);
+          const mutationReqId = ++eventsReqIdRef.current;
+          if (mountedRef.current) {
+            setEventsLoading(false);
+          }
           let refreshed: VisibleEvent[] | null = null;
           try {
             refreshed = await fetchVisibleEvents(client);
@@ -600,23 +739,25 @@ export function useEventsAndAttendance({
           }
 
           if (mountedRef.current) {
-            if (refreshed) {
-              setEvents(refreshed);
-            } else {
-              setEvents((current) =>
-                current.map((item) =>
-                  item.id === eventId
-                    ? {
-                        ...item,
-                        ...updated,
-                        meeting_url:
-                          updated.meeting_url !== undefined
-                            ? updated.meeting_url
-                            : item.meeting_url,
-                      }
-                    : item
-                )
-              );
+            if (eventsReqIdRef.current === mutationReqId) {
+              if (refreshed) {
+                setEvents(refreshed);
+              } else {
+                setEvents((current) =>
+                  current.map((item) =>
+                    item.id === eventId
+                      ? {
+                          ...item,
+                          ...updated,
+                          meeting_url:
+                            updated.meeting_url !== undefined
+                              ? updated.meeting_url
+                              : item.meeting_url,
+                        }
+                      : item
+                  )
+                );
+              }
             }
             preserveActionMessageTargetKeyRef.current = `detail:${eventId}`;
             setEventActionMessage('Event updated.');
@@ -684,6 +825,7 @@ export function useEventsAndAttendance({
   const handleBootstrapScanner = useCallback(
     async (eventId: string): Promise<void> => {
       const requestId = ++scannerReqIdRef.current;
+      const normalizedEventId = eventId.toLowerCase();
       if (mountedRef.current) {
         setScannerBusy(true);
         setScannerError(null);
@@ -697,17 +839,24 @@ export function useEventsAndAttendance({
           eventId,
           nowMs,
         });
-        const [pendingCount, scans] = await Promise.all([
+        const [pendingCount, [scans, rejectedScans]] = await Promise.all([
           store.countPendingScans(eventId),
-          store.listScansForEvent(eventId),
+          readScannerHistory(store, eventId),
         ]);
-        if (!mountedRef.current || scannerReqIdRef.current !== requestId) {
+        if (
+          !mountedRef.current ||
+          scannerReqIdRef.current !== requestId ||
+          activeScannerEventIdRef.current !== normalizedEventId
+        ) {
           return;
         }
+        scannerSnapshotEventIdRef.current = normalizedEventId;
+        setScannerSnapshotEventId(normalizedEventId);
         setScannerCache(result.cache);
         setScannerRosterCount(result.rosterCount);
         setScannerPendingCount(pendingCount);
         setScannerScans(scans);
+        setScannerRejectedScans(rejectedScans);
       } catch (err) {
         if (mountedRef.current && scannerReqIdRef.current === requestId) {
           setScannerError(
@@ -724,12 +873,13 @@ export function useEventsAndAttendance({
   );
 
   const handleOfflineScan = useCallback(
-    async (eventId: string, rawQrToken: string): Promise<void> => {
+    async (eventId: string, rawQrToken: string): Promise<boolean> => {
       if (scanInFlightRef.current) {
-        return;
+        return false;
       }
       scanInFlightRef.current = true;
       const requestId = ++scannerReqIdRef.current;
+      const normalizedEventId = eventId.toLowerCase();
       if (mountedRef.current) {
         setScannerBusy(true);
         setScannerError(null);
@@ -743,19 +893,53 @@ export function useEventsAndAttendance({
           rawQrToken,
           nowMs,
         });
-        const scans = await store.listScansForEvent(eventId);
-        if (!mountedRef.current || scannerReqIdRef.current !== requestId) {
-          return;
+        const canPublish =
+          mountedRef.current &&
+          scannerReqIdRef.current === requestId &&
+          activeScannerEventIdRef.current === normalizedEventId;
+        if (canPublish) {
+          scannerSnapshotEventIdRef.current = normalizedEventId;
+          setScannerSnapshotEventId(normalizedEventId);
+          setLastScanResult(scanResult);
+          setScannerPendingCount(scanResult.pendingCount);
         }
-        setLastScanResult(scanResult);
-        setScannerPendingCount(scanResult.pendingCount);
-        setScannerScans(scans);
+
+        try {
+          const [scans, rejectedScans] = await readScannerHistory(
+            store,
+            eventId
+          );
+          if (
+            mountedRef.current &&
+            scannerReqIdRef.current === requestId &&
+            activeScannerEventIdRef.current === normalizedEventId
+          ) {
+            setScannerScans(scans);
+            setScannerRejectedScans(rejectedScans);
+          }
+        } catch (historyErr) {
+          if (
+            mountedRef.current &&
+            scannerReqIdRef.current === requestId &&
+            activeScannerEventIdRef.current === normalizedEventId
+          ) {
+            setScannerError(
+              getErrorMessage(
+                historyErr,
+                'Scan recorded, but failed to refresh recent scan history.'
+              )
+            );
+          }
+        }
+
+        return true;
       } catch (err) {
         if (mountedRef.current && scannerReqIdRef.current === requestId) {
           setScannerError(
             getErrorMessage(err, 'Failed to process offline QR scan.')
           );
         }
+        return false;
       } finally {
         scanInFlightRef.current = false;
         if (mountedRef.current && scannerReqIdRef.current === requestId) {
@@ -807,14 +991,39 @@ export function useEventsAndAttendance({
           uploadBatch,
           nowMs,
         });
-        const scans = await store.listScansForEvent(eventId);
         if (!mountedRef.current) {
           return;
         }
         if (activeScannerEventIdRef.current === normalizedEventId) {
+          scannerSnapshotEventIdRef.current = normalizedEventId;
+          setScannerSnapshotEventId(normalizedEventId);
           setLastSyncSummary(summary);
           setScannerPendingCount(summary.remainingPendingCount);
-          setScannerScans(scans);
+        }
+        try {
+          const [scans, rejectedScans] = await readScannerHistory(
+            store,
+            eventId
+          );
+          if (
+            mountedRef.current &&
+            activeScannerEventIdRef.current === normalizedEventId
+          ) {
+            setScannerScans(scans);
+            setScannerRejectedScans(rejectedScans);
+          }
+        } catch (historyErr) {
+          if (
+            mountedRef.current &&
+            activeScannerEventIdRef.current === normalizedEventId
+          ) {
+            setScannerError(
+              getErrorMessage(
+                historyErr,
+                'Scans synced, but failed to refresh recent scan history.'
+              )
+            );
+          }
         }
         const currentRoute = routeRef.current;
         const viewingOtherEventDetail =
@@ -865,7 +1074,14 @@ export function useEventsAndAttendance({
               `Auto-checked out ${result.autoCheckedOutCount} open check-in${result.autoCheckedOutCount === 1 ? '' : 's'}.`
             );
           }
-          await loadEventAttendance(eventId);
+          const currentRoute = routeRef.current;
+          if (
+            currentRoute.tab === 'events' &&
+            currentRoute.view.kind === 'detail' &&
+            currentRoute.view.eventId.toLowerCase() === eventId.toLowerCase()
+          ) {
+            await loadEventAttendance(eventId);
+          }
         } catch (err) {
           if (mountedRef.current) {
             setEventsError(
@@ -878,6 +1094,13 @@ export function useEventsAndAttendance({
     [loadEventAttendance, resolveEventsClient, runEventMutation]
   );
 
+  const normalizedActiveScannerEventId = activeScannerEventId
+    ? activeScannerEventId.toLowerCase()
+    : null;
+  const hasMatchingScannerSnapshot =
+    normalizedActiveScannerEventId !== null &&
+    scannerSnapshotEventId === normalizedActiveScannerEventId;
+
   return {
     events,
     eventsLoading,
@@ -886,16 +1109,20 @@ export function useEventsAndAttendance({
     eventActionMessage,
     selectedEventAttendance,
     attendanceLoading,
-    scannerCache,
-    scannerRosterCount,
-    scannerPendingCount,
-    scannerScans,
-    lastScanResult,
+    scannerCache: hasMatchingScannerSnapshot ? scannerCache : null,
+    scannerRosterCount: hasMatchingScannerSnapshot ? scannerRosterCount : 0,
+    scannerPendingCount: hasMatchingScannerSnapshot ? scannerPendingCount : 0,
+    scannerScans: hasMatchingScannerSnapshot ? scannerScans : EMPTY_SCANNER_SCANS,
+    scannerRejectedScans: hasMatchingScannerSnapshot
+      ? scannerRejectedScans
+      : EMPTY_SCANNER_SCANS,
+    lastScanResult: hasMatchingScannerSnapshot ? lastScanResult : null,
     scannerBusy: scannerBusy || syncingScanner,
     scannerError,
-    lastSyncSummary,
+    lastSyncSummary: hasMatchingScannerSnapshot ? lastSyncSummary : null,
     refreshEvents,
     handleRegisterEvent,
+    handleRetryMeetingUrl,
     handleCancelRegistration,
     handleCreateEvent,
     handleUpdateEvent,

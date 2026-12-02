@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import type { EventModality } from '../_shared/attendance-engine.ts';
+import type { EventModality, EventStatus } from '../_shared/attendance-engine.ts';
 import { getAllowedOriginsFromEnv, withCorsJson } from '../_shared/cors.ts';
 import {
   createQrSecretResolver,
@@ -26,6 +26,19 @@ function parseProfileRole(
 
 function parseEventModality(value: unknown): EventModality | null {
   if (value === 'onsite' || value === 'online') {
+    return value;
+  }
+  return null;
+}
+
+function parseEventStatus(value: unknown): EventStatus | null {
+  if (
+    value === 'draft' ||
+    value === 'published' ||
+    value === 'ongoing' ||
+    value === 'completed' ||
+    value === 'archived'
+  ) {
     return value;
   }
   return null;
@@ -107,7 +120,7 @@ function getOrCreateRuntime(): RuntimeInitResult {
             .maybeSingle(),
           serviceClient
             .from('events')
-            .select('id, organization_id, modality, deleted_at')
+            .select('id, organization_id, modality, status, deleted_at')
             .eq('id', eventId)
             .maybeSingle(),
         ]);
@@ -130,6 +143,7 @@ function getOrCreateRuntime(): RuntimeInitResult {
             eventExists: false,
             eventActive: false,
             eventModality: null,
+            eventStatus: null,
             isHostOrgOfficer: false,
           };
         }
@@ -171,6 +185,7 @@ function getOrCreateRuntime(): RuntimeInitResult {
           eventExists: true,
           eventActive,
           eventModality: parseEventModality(eventRes.data.modality),
+          eventStatus: parseEventStatus(eventRes.data.status),
           isHostOrgOfficer,
         };
       },

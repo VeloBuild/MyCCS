@@ -32,13 +32,14 @@ export interface OfficerQrScannerViewProps {
   rosterCount: number;
   pendingCount: number;
   scans: readonly LocalAttendanceScanRow[];
+  rejectedScans?: readonly LocalAttendanceScanRow[];
   lastScanResult: ScanStudentQrOfflineResult | null;
   lastSyncSummary: FlushPendingScansResult | null;
   busy: boolean;
   errorMessage: string | null;
   onBack: () => void;
   onBootstrap: () => Promise<void> | void;
-  onScan: (rawQrToken: string) => Promise<void> | void;
+  onScan: (rawQrToken: string) => Promise<boolean | void> | boolean | void;
   onSyncPending: () => Promise<void> | void;
   renderCameraSlot?: (onScanned: (token: string) => void) => ReactNode;
 }
@@ -100,6 +101,7 @@ function describeDecision(decision: OfflineScanDecision): FeedbackAppearance {
     case 'rejected_tampered':
     case 'rejected_format':
     case 'cache_missing':
+    case 'clock_offset_invalid':
       return {
         cardStyle: styles.feedbackCrimson,
         badgeStyle: styles.crimsonBadge,
@@ -107,9 +109,11 @@ function describeDecision(decision: OfflineScanDecision): FeedbackAppearance {
         badgeLabel:
           decision.outcome === 'cache_missing'
             ? 'CACHE MISSING'
-            : decision.outcome === 'rejected_tampered'
-              ? 'REJECTED · TAMPERED QR'
-              : 'REJECTED · INVALID QR',
+            : decision.outcome === 'clock_offset_invalid'
+              ? 'CLOCK OFFSET INVALID'
+              : decision.outcome === 'rejected_tampered'
+                ? 'REJECTED · TAMPERED QR'
+                : 'REJECTED · INVALID QR',
         headline: decision.reason,
         subline: null,
       };
@@ -123,6 +127,7 @@ export function OfficerQrScannerView({
   rosterCount,
   pendingCount,
   scans,
+  rejectedScans,
   lastScanResult,
   lastSyncSummary,
   busy,
@@ -143,17 +148,28 @@ export function OfficerQrScannerView({
     if (trimmed.length === 0) {
       return;
     }
-    setQrInput('');
-    await onScan(trimmed);
+    const handled = await onScan(trimmed);
+    if (handled !== false) {
+      setQrInput('');
+    }
   };
 
   const title = event?.title ?? cache?.title ?? `Event ${eventId.slice(0, 8)}`;
   const feedback = lastScanResult
     ? describeDecision(lastScanResult.decision)
     : null;
-  const rejectedLocalScans = scans.filter(
-    (scan) => scan.syncState === 'rejected'
-  );
+  const rejectedLocalScans =
+    rejectedScans ?? scans.filter((scan) => scan.syncState === 'rejected');
+  const recentScans = [...scans]
+    .sort((a, b) => {
+      const timeDiff =
+        Date.parse(b.adjustedScannedAt) - Date.parse(a.adjustedScannedAt);
+      if (Number.isFinite(timeDiff) && timeDiff !== 0) {
+        return timeDiff;
+      }
+      return b.clientScanId.localeCompare(a.clientScanId);
+    })
+    .slice(0, 10);
 
   return (
     <ScrollView
@@ -339,26 +355,23 @@ export function OfficerQrScannerView({
             </>
           ) : null}
 
-          {scans.length > 0 ? (
+          {recentScans.length > 0 ? (
             <View style={styles.recentScansBox}>
               <Text style={styles.subHeading}>Recent Local Scans</Text>
-              {scans
-                .slice(-10)
-                .reverse()
-                .map((scan) => (
-                  <View
-                    key={scan.clientScanId}
-                    style={styles.scanRowItem}
-                    testID={`scanner-scan-row-${scan.clientScanId}`}
-                  >
-                    <Text style={styles.scanRowTitle}>
-                      {`${scan.displayName ?? scan.studentProfileId} · ${scan.scanKind.toUpperCase()}`}
-                    </Text>
-                    <Text style={styles.scanRowMeta}>
-                      {`${scan.syncState.toUpperCase()} · ${scan.adjustedScannedAt}`}
-                    </Text>
-                  </View>
-                ))}
+              {recentScans.map((scan) => (
+                <View
+                  key={scan.clientScanId}
+                  style={styles.scanRowItem}
+                  testID={`scanner-scan-row-${scan.clientScanId}`}
+                >
+                  <Text style={styles.scanRowTitle}>
+                    {`${scan.displayName ?? scan.studentProfileId} · ${scan.scanKind.toUpperCase()}`}
+                  </Text>
+                  <Text style={styles.scanRowMeta}>
+                    {`${scan.syncState.toUpperCase()} · ${scan.adjustedScannedAt}`}
+                  </Text>
+                </View>
+              ))}
             </View>
           ) : (
             <Text style={styles.mutedText}>No local scans recorded yet.</Text>

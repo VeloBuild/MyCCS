@@ -2,6 +2,8 @@ export const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
 export const MAX_SYNC_DELAY_MS = 24 * 60 * 60 * 1000;
 export const MAX_SYNC_SCANS_PER_BATCH = 500;
 export const MAX_SYNC_BODY_BYTES = 262_144;
+export const MAX_CLOCK_OFFSET_ABS_MS = 2_147_483_647;
+export const MAX_ONLINE_MEETING_URL_LENGTH = 2048;
 
 export const OPAQUE_QR_TOKEN_PATTERN =
   /^v1\.([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([0-9a-f]{24})$/;
@@ -241,6 +243,12 @@ export function parseAllowedOnlineMeetingUrl(
   if (trimmed.length === 0) {
     return { ok: false, message: 'Online meeting URL is required.' };
   }
+  if (trimmed.length > MAX_ONLINE_MEETING_URL_LENGTH) {
+    return {
+      ok: false,
+      message: `Online meeting URL must be at most ${MAX_ONLINE_MEETING_URL_LENGTH} characters.`,
+    };
+  }
   if (/\s/.test(trimmed)) {
     return { ok: false, message: 'Online meeting URL must not contain whitespace.' };
   }
@@ -288,7 +296,15 @@ export function parseAllowedOnlineMeetingUrl(
     };
   }
 
-  return { ok: true, normalizedUrl: parsed.toString() };
+  const normalizedUrl = parsed.toString();
+  if (normalizedUrl.length > MAX_ONLINE_MEETING_URL_LENGTH) {
+    return {
+      ok: false,
+      message: `Online meeting URL must be at most ${MAX_ONLINE_MEETING_URL_LENGTH} characters.`,
+    };
+  }
+
+  return { ok: true, normalizedUrl };
 }
 
 export function computeClockOffsetMs(
@@ -425,7 +441,7 @@ export function evaluateLocalScan(input: EvaluateLocalScanInput): LocalScanDecis
     const cooldownMs = input.rules.cooldownSecs * 1000;
     const elapsedMs = adjustedMs - lastAcceptedMs;
     if (Number.isFinite(lastAcceptedMs) && elapsedMs < cooldownMs) {
-      const remainingMs = cooldownMs - Math.max(0, elapsedMs);
+      const remainingMs = cooldownMs - elapsedMs;
       const retryAfterSecs = Math.max(1, Math.ceil(remainingMs / 1000));
       return {
         outcome: 'cooldown_suppressed',

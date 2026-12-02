@@ -97,6 +97,7 @@ export interface EventsSingleTerminal {
 
 export interface EventsListTerminal
   extends PromiseLike<EventsQueryResult<unknown[]>> {
+  eq(column: string, value: unknown): EventsListTerminal;
   order(
     column: string,
     options?: { ascending?: boolean }
@@ -361,11 +362,14 @@ export async function fetchEventAttendanceRecords(
 export async function fetchMyAttendanceRecords(
   client: EventsSupabaseClient,
   profileId?: string,
-  limit = DEFAULT_ATTENDANCE_RECORDS_LIMIT
+  limit = DEFAULT_ATTENDANCE_RECORDS_LIMIT,
+  eventId?: string
 ): Promise<AttendanceRecord[]> {
   const effectiveLimit = resolveRecordsLimit(limit);
   let resolvedProfileId =
     profileId !== undefined ? UuidSchema.parse(profileId) : undefined;
+  const parsedEventId =
+    eventId !== undefined ? UuidSchema.parse(eventId) : undefined;
 
   if (
     resolvedProfileId === undefined &&
@@ -382,15 +386,17 @@ export async function fetchMyAttendanceRecords(
     }
   }
 
-  const baseSelect = client
+  let query: EventsSelectChain | EventsListTerminal = client
     .from('attendance_records')
     .select(ATTENDANCE_RECORD_COLUMNS);
-  const filtered =
-    resolvedProfileId !== undefined
-      ? baseSelect.eq('student_profile_id', resolvedProfileId)
-      : baseSelect;
+  if (resolvedProfileId !== undefined) {
+    query = query.eq('student_profile_id', resolvedProfileId);
+  }
+  if (parsedEventId !== undefined) {
+    query = query.eq('event_id', parsedEventId);
+  }
 
-  const { data, error } = await filtered
+  const { data, error } = await query
     .order('checked_in_at', { ascending: false })
     .limit(effectiveLimit);
 

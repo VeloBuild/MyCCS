@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   Linking,
   Pressable,
@@ -70,6 +70,8 @@ export interface EventsAndAttendanceViewProps {
     organizationId: string,
     localUri: string
   ) => Promise<CompressImageResponse>;
+  onRetryMeetingUrl?: (eventId: string) => Promise<void> | void;
+  scannerStorageAvailable?: boolean;
   onFinalizeAutoCheckout: (eventId: string) => Promise<void> | void;
 }
 
@@ -253,11 +255,14 @@ function EventFormView({
   const [flyerStatus, setFlyerStatus] = useState<string | null>(null);
   const [uploadingFlyer, setUploadingFlyer] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const organizationIdRef = useRef(organizationId);
+  organizationIdRef.current = organizationId;
 
   const handleSelectOrganization = (nextOrgId: string) => {
     if (nextOrgId === organizationId) {
       return;
     }
+    organizationIdRef.current = nextOrgId;
     setOrganizationId(nextOrgId);
     setFlyerUrl(null);
     setFlyerStatus(null);
@@ -277,17 +282,22 @@ function EventFormView({
       return;
     }
 
+    const targetOrgId = organizationId;
     setValidationError(null);
     setFlyerStatus(null);
     setUploadingFlyer(true);
     try {
-      const uploaded = await onUploadFlyer(organizationId, trimmedUri);
-      setFlyerUrl(uploaded.publicUrl);
-      setFlyerStatus('Flyer uploaded.');
+      const uploaded = await onUploadFlyer(targetOrgId, trimmedUri);
+      if (organizationIdRef.current === targetOrgId) {
+        setFlyerUrl(uploaded.publicUrl);
+        setFlyerStatus('Flyer uploaded.');
+      }
     } catch (err) {
-      setValidationError(
-        err instanceof Error ? err.message : 'Failed to upload flyer.'
-      );
+      if (organizationIdRef.current === targetOrgId) {
+        setValidationError(
+          err instanceof Error ? err.message : 'Failed to upload flyer.'
+        );
+      }
     } finally {
       setUploadingFlyer(false);
     }
@@ -298,22 +308,27 @@ function EventFormView({
 
     try {
       const parsedCapacity = parseOptionalCapacity(capacity);
-      const parsedGrace = parseStrictIntField(
-        onTimeGraceMins,
-        'On-time grace minutes'
-      );
-      const parsedLate = parseStrictIntField(
-        lateWindowMins,
-        'Late window minutes'
-      );
-      const parsedCooldown = parseStrictIntField(
-        cooldownSecs,
-        'Cooldown seconds'
-      );
-      const parsedAutoCheckout = parseStrictIntField(
-        autoCheckoutMins,
-        'Auto-checkout minutes'
-      );
+      const onsiteRules =
+        modality === 'onsite'
+          ? {
+              on_time_grace_mins: parseStrictIntField(
+                onTimeGraceMins,
+                'On-time grace minutes'
+              ),
+              late_window_mins: parseStrictIntField(
+                lateWindowMins,
+                'Late window minutes'
+              ),
+              cooldown_secs: parseStrictIntField(
+                cooldownSecs,
+                'Cooldown seconds'
+              ),
+              auto_checkout_mins: parseStrictIntField(
+                autoCheckoutMins,
+                'Auto-checkout minutes'
+              ),
+            }
+          : {};
 
       let normalizedMeetingUrl: string | null = null;
       if (modality === 'online') {
@@ -339,10 +354,7 @@ function EventFormView({
           capacity: parsedCapacity,
           starts_at: startsAt.trim(),
           ends_at: endsAt.trim(),
-          on_time_grace_mins: parsedGrace,
-          late_window_mins: parsedLate,
-          cooldown_secs: parsedCooldown,
-          auto_checkout_mins: parsedAutoCheckout,
+          ...onsiteRules,
           status,
         });
 
@@ -370,10 +382,7 @@ function EventFormView({
         capacity: parsedCapacity,
         starts_at: startsAt.trim(),
         ends_at: endsAt.trim(),
-        on_time_grace_mins: parsedGrace,
-        late_window_mins: parsedLate,
-        cooldown_secs: parsedCooldown,
-        auto_checkout_mins: parsedAutoCheckout,
+        ...onsiteRules,
         status,
       });
 
@@ -429,7 +438,12 @@ function EventFormView({
                 return (
                   <Pressable
                     key={org.id}
-                    style={[styles.pill, selected && styles.pillActive]}
+                    style={[
+                      styles.pill,
+                      selected && styles.pillActive,
+                      (mutating || uploadingFlyer) && styles.buttonDisabled,
+                    ]}
+                    disabled={mutating || uploadingFlyer}
                     onPress={() => handleSelectOrganization(org.id)}
                     testID={`event-form-org-${org.id}`}
                   >
@@ -694,6 +708,8 @@ export function EventsAndAttendanceView({
   onCreateEvent,
   onUpdateEvent,
   onUploadFlyer,
+  onRetryMeetingUrl,
+  scannerStorageAvailable = true,
   onFinalizeAutoCheckout,
 }: EventsAndAttendanceViewProps) {
   const [modalityFilter, setModalityFilter] = useState<ModalityFilter>('all');
@@ -906,6 +922,30 @@ export function EventsAndAttendanceView({
                     </Text>
                   </Pressable>
                 </>
+              ) : event.is_registered ? (
+                <>
+                  <Text
+                    style={styles.mutedText}
+                    testID="event-meeting-locked-message"
+                  >
+                    Meeting link is unavailable right now.
+                  </Text>
+                  {onRetryMeetingUrl ? (
+                    <Pressable
+                      style={[
+                        styles.secondaryButton,
+                        mutating && styles.buttonDisabled,
+                      ]}
+                      onPress={() => void onRetryMeetingUrl(event.id)}
+                      disabled={mutating}
+                      testID="retry-meeting-url-button"
+                    >
+                      <Text style={styles.secondaryButtonText}>
+                        {mutating ? 'Loading...' : 'Retry Meeting Link'}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </>
               ) : (
                 <Text
                   style={styles.mutedText}
@@ -983,17 +1023,26 @@ export function EventsAndAttendanceView({
             ) : null}
 
             {canScan ? (
-              <Pressable
-                style={styles.primaryButton}
-                onPress={() =>
-                  onNavigate({ kind: 'scanner', eventId: event.id })
-                }
-                testID="event-open-scanner-button"
-              >
-                <Text style={styles.primaryButtonText}>
-                  Open Offline QR Scanner
+              scannerStorageAvailable ? (
+                <Pressable
+                  style={styles.primaryButton}
+                  onPress={() =>
+                    onNavigate({ kind: 'scanner', eventId: event.id })
+                  }
+                  testID="event-open-scanner-button"
+                >
+                  <Text style={styles.primaryButtonText}>
+                    Open Offline QR Scanner
+                  </Text>
+                </Pressable>
+              ) : (
+                <Text
+                  style={styles.mutedText}
+                  testID="scanner-storage-unavailable-note"
+                >
+                  Offline QR scanner is unavailable until local SQLite storage is configured.
                 </Text>
-              </Pressable>
+              )
             ) : null}
 
             {canManage && event.modality === 'onsite' ? (

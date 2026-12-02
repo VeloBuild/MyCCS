@@ -267,12 +267,14 @@ export function MyCcsHubScreen({
     scannerRosterCount,
     scannerPendingCount,
     scannerScans,
+    scannerRejectedScans,
     lastScanResult,
     scannerBusy,
     scannerError,
     lastSyncSummary,
     refreshEvents,
     handleRegisterEvent,
+    handleRetryMeetingUrl,
     handleCancelRegistration,
     handleCreateEvent,
     handleUpdateEvent,
@@ -828,6 +830,7 @@ export function MyCcsHubScreen({
               rosterCount={scannerRosterCount}
               pendingCount={scannerPendingCount}
               scans={scannerScans}
+              rejectedScans={scannerRejectedScans}
               lastScanResult={lastScanResult}
               lastSyncSummary={lastSyncSummary}
               busy={scannerBusy}
@@ -867,6 +870,8 @@ export function MyCcsHubScreen({
             onCreateEvent={handleCreateEvent}
             onUpdateEvent={handleUpdateEvent}
             onUploadFlyer={handleUploadFlyer}
+            onRetryMeetingUrl={handleRetryMeetingUrl}
+            scannerStorageAvailable={Boolean(offlineAttendanceStore)}
             onFinalizeAutoCheckout={handleFinalizeAutoCheckout}
           />
         );

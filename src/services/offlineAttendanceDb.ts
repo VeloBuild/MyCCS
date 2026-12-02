@@ -411,7 +411,7 @@ const SELECT_PENDING_SCANS_SQL = `
   WHERE event_id = ?
     AND sync_state = 'pending'
   ORDER BY adjusted_scanned_at ASC, client_scan_id ASC
-  LIMIT ?
+  LIMIT ? OFFSET ?
 `.trim();
 
 const SELECT_EVENT_SCANS_SQL = `
@@ -419,6 +419,23 @@ const SELECT_EVENT_SCANS_SQL = `
   FROM local_attendance_scans
   WHERE event_id = ?
   ORDER BY adjusted_scanned_at ASC, client_scan_id ASC
+`.trim();
+
+const SELECT_RECENT_EVENT_SCANS_SQL = `
+  SELECT ${SCAN_COLUMNS_SQL}
+  FROM local_attendance_scans
+  WHERE event_id = ?
+  ORDER BY adjusted_scanned_at DESC, client_scan_id DESC
+  LIMIT ?
+`.trim();
+
+const SELECT_REJECTED_EVENT_SCANS_SQL = `
+  SELECT ${SCAN_COLUMNS_SQL}
+  FROM local_attendance_scans
+  WHERE event_id = ?
+    AND sync_state = 'rejected'
+  ORDER BY adjusted_scanned_at DESC, client_scan_id DESC
+  LIMIT ? OFFSET ?
 `.trim();
 
 const COUNT_PENDING_BY_EVENT_SQL = `
@@ -726,6 +743,30 @@ export class OfflineAttendanceStore {
           `Scan ${clientScanId} already exists for a different event (${mappedExisting.eventId}).`
         );
       }
+      const mismatchedFields: string[] = [];
+      if (mappedExisting.studentProfileId.toLowerCase() !== studentProfileId) {
+        mismatchedFields.push('studentProfileId');
+      }
+      if (normalizeUtcIso(mappedExisting.adjustedScannedAt) !== adjustedScannedAt) {
+        mismatchedFields.push('adjustedScannedAt');
+      }
+      if (mappedExisting.clockOffsetMs !== parsed.clockOffsetMs) {
+        mismatchedFields.push('clockOffsetMs');
+      }
+      if (mappedExisting.scanKind !== parsed.scanKind) {
+        mismatchedFields.push('scanKind');
+      }
+      if (mappedExisting.provisionalStatus !== parsed.provisionalStatus) {
+        mismatchedFields.push('provisionalStatus');
+      }
+      if (mappedExisting.verifiedOffline !== parsed.verifiedOffline) {
+        mismatchedFields.push('verifiedOffline');
+      }
+      if (mismatchedFields.length > 0) {
+        throw new Error(
+          `Scan ${clientScanId} already exists with mismatched immutable fields: ${mismatchedFields.join(', ')}.`
+        );
+      }
       return mappedExisting;
     }
 
@@ -763,7 +804,8 @@ export class OfflineAttendanceStore {
 
   async listPendingScans(
     eventId: string,
-    limit = MAX_SYNC_SCANS_PER_BATCH
+    limit = MAX_SYNC_SCANS_PER_BATCH,
+    offset = 0
   ): Promise<LocalAttendanceScanRow[]> {
     await this.init();
     const normalizedEventId = normalizeUuid(eventId);
@@ -771,10 +813,11 @@ export class OfflineAttendanceStore {
       Number.isInteger(limit) && limit > 0
         ? Math.min(limit, MAX_SYNC_SCANS_PER_BATCH)
         : MAX_SYNC_SCANS_PER_BATCH;
+    const effectiveOffset = Number.isInteger(offset) && offset >= 0 ? offset : 0;
 
     const rows = await this.driver.getAllAsync<RawAttendanceScanRow>(
       SELECT_PENDING_SCANS_SQL,
-      [normalizedEventId, effectiveLimit]
+      [normalizedEventId, effectiveLimit, effectiveOffset]
     );
     return rows.map(mapAttendanceScanRow);
   }
@@ -785,6 +828,42 @@ export class OfflineAttendanceStore {
     const rows = await this.driver.getAllAsync<RawAttendanceScanRow>(
       SELECT_EVENT_SCANS_SQL,
       [normalizedEventId]
+    );
+    return rows.map(mapAttendanceScanRow);
+  }
+
+  async listRecentScansForEvent(
+    eventId: string,
+    limit = 10
+  ): Promise<LocalAttendanceScanRow[]> {
+    await this.init();
+    const normalizedEventId = normalizeUuid(eventId);
+    const effectiveLimit =
+      Number.isInteger(limit) && limit > 0
+        ? Math.min(limit, MAX_SYNC_SCANS_PER_BATCH)
+        : 10;
+    const rows = await this.driver.getAllAsync<RawAttendanceScanRow>(
+      SELECT_RECENT_EVENT_SCANS_SQL,
+      [normalizedEventId, effectiveLimit]
+    );
+    return rows.map(mapAttendanceScanRow);
+  }
+
+  async listRejectedScansForEvent(
+    eventId: string,
+    limit = 50,
+    offset = 0
+  ): Promise<LocalAttendanceScanRow[]> {
+    await this.init();
+    const normalizedEventId = normalizeUuid(eventId);
+    const effectiveLimit =
+      Number.isInteger(limit) && limit > 0
+        ? Math.min(limit, MAX_SYNC_SCANS_PER_BATCH)
+        : 50;
+    const effectiveOffset = Number.isInteger(offset) && offset >= 0 ? offset : 0;
+    const rows = await this.driver.getAllAsync<RawAttendanceScanRow>(
+      SELECT_REJECTED_EVENT_SCANS_SQL,
+      [normalizedEventId, effectiveLimit, effectiveOffset]
     );
     return rows.map(mapAttendanceScanRow);
   }

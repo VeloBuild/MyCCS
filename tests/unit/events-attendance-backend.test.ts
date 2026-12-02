@@ -1,4 +1,8 @@
 import {
+  MAX_CLOCK_OFFSET_ABS_MS,
+  MAX_ONLINE_MEETING_URL_LENGTH,
+} from '../../supabase/functions/_shared/attendance-engine';
+import {
   ALLOWED_ONLINE_MEETING_HOSTS,
   MAX_CLOCK_SKEW_MS,
   MAX_SYNC_BODY_BYTES,
@@ -188,6 +192,7 @@ function makeSyncDeps(
       eventExists: true,
       eventActive: true,
       eventModality: 'onsite',
+      eventStatus: 'published',
       isHostOrgOfficer: true,
     } satisfies EventSyncAuthContext),
     loadQrSecret: jest.fn().mockResolvedValue(TEST_QR_SECRET),
@@ -299,6 +304,22 @@ describe('shared/events Zod contracts, online URL guard, and RBAC helpers', () =
       expect(parseAllowedOnlineMeetingUrl(badUrl).ok).toBe(false);
       expect(OnlineMeetingUrlSchema.safeParse(badUrl).success).toBe(false);
     }
+
+    expect(MAX_ONLINE_MEETING_URL_LENGTH).toBe(2048);
+    const maxExactUrl = `https://zoom.us/j/${'a'.repeat(
+      MAX_ONLINE_MEETING_URL_LENGTH - 'https://zoom.us/j/'.length
+    )}`;
+    expect(maxExactUrl.length).toBe(MAX_ONLINE_MEETING_URL_LENGTH);
+    expect(OnlineMeetingUrlSchema.parse(maxExactUrl)).toBe(maxExactUrl);
+
+    // Raw URL <= 2048 chars whose URL-serialized percent encoding exceeds 2048 chars must fail on first parse
+    const expandableUrl = `https://zoom.us/j/${'a'.repeat(1800)}${'é'.repeat(100)}`;
+    expect(expandableUrl.length).toBeLessThanOrEqual(MAX_ONLINE_MEETING_URL_LENGTH);
+    expect(new URL(expandableUrl).toString().length).toBeGreaterThan(
+      MAX_ONLINE_MEETING_URL_LENGTH
+    );
+    expect(parseAllowedOnlineMeetingUrl(expandableUrl).ok).toBe(false);
+    expect(OnlineMeetingUrlSchema.safeParse(expandableUrl).success).toBe(false);
   });
 
   it('enforces EventSchema, EventCreateInputSchema, EventUpdateInputSchema, and attendance DTO invariants', () => {
@@ -468,6 +489,54 @@ describe('shared/events Zod contracts, online URL guard, and RBAC helpers', () =
       SyncAttendanceScansRequestSchema.safeParse({
         eventId: EVENT_ONSITE_ID,
         scans: [],
+      }).success
+    ).toBe(false);
+
+    expect(MAX_CLOCK_OFFSET_ABS_MS).toBe(2_147_483_647);
+    const validTokenForOffset = makeSignedQrToken(STUDENT_A_ID);
+    expect(
+      SyncAttendanceScansRequestSchema.safeParse({
+        eventId: EVENT_ONSITE_ID,
+        scans: [
+          {
+            clientScanId: SCAN_1_ID,
+            qrToken: validTokenForOffset,
+            adjustedScannedAt: '2026-12-10T09:05:00.000Z',
+            clockOffsetMs: MAX_CLOCK_OFFSET_ABS_MS,
+          },
+          {
+            clientScanId: SCAN_2_ID,
+            qrToken: validTokenForOffset,
+            adjustedScannedAt: '2026-12-10T09:05:00.000Z',
+            clockOffsetMs: -MAX_CLOCK_OFFSET_ABS_MS,
+          },
+        ],
+      }).success
+    ).toBe(true);
+    expect(
+      SyncAttendanceScansRequestSchema.safeParse({
+        eventId: EVENT_ONSITE_ID,
+        scans: [
+          {
+            clientScanId: SCAN_1_ID,
+            qrToken: validTokenForOffset,
+            adjustedScannedAt: '2026-12-10T09:05:00.000Z',
+            clockOffsetMs: MAX_CLOCK_OFFSET_ABS_MS + 1,
+          },
+        ],
+      }).success
+    ).toBe(false);
+    expect(
+      SyncAttendanceScansRequestSchema.safeParse({
+        eventId: EVENT_ONSITE_ID,
+        scans: [
+          {
+            clientScanId: SCAN_1_ID,
+            qrToken: validTokenForOffset,
+            adjustedScannedAt: '2026-12-10T09:05:00.000Z',
+            clockOffsetMs: -MAX_CLOCK_OFFSET_ABS_MS - 1,
+          },
+        ],
       }).success
     ).toBe(false);
 
@@ -692,6 +761,41 @@ describe('shared/attendance-engine pure SHA-256, clock skew, local scanner FSM &
       profileId: STUDENT_A_ID,
       displayName: 'Student Alpha',
       retryAfterSecs: 150,
+      lastAcceptedAt: '2026-12-10T09:05:00.000Z',
+    });
+
+    // Equal timestamps (elapsedMs === 0) return full cooldownSecs; negative elapsedMs adds full delay before lastAcceptedAt + cooldownMs
+    expect(
+      evaluateLocalScan({
+        rules: SAMPLE_RULES,
+        rawQrToken: validTokenA,
+        deviceNowMs: Date.parse('2026-12-10T09:05:00.000Z'),
+        clockOffsetMs: 0,
+        rosterByProfileId: rosterMap,
+        lastAcceptedAt: '2026-12-10T09:05:00.000Z',
+      })
+    ).toEqual({
+      outcome: 'cooldown_suppressed',
+      profileId: STUDENT_A_ID,
+      displayName: 'Student Alpha',
+      retryAfterSecs: SAMPLE_RULES.cooldownSecs,
+      lastAcceptedAt: '2026-12-10T09:05:00.000Z',
+    });
+
+    expect(
+      evaluateLocalScan({
+        rules: SAMPLE_RULES,
+        rawQrToken: validTokenA,
+        deviceNowMs: Date.parse('2026-12-10T09:04:49.500Z'),
+        clockOffsetMs: 0,
+        rosterByProfileId: rosterMap,
+        lastAcceptedAt: '2026-12-10T09:05:00.000Z',
+      })
+    ).toEqual({
+      outcome: 'cooldown_suppressed',
+      profileId: STUDENT_A_ID,
+      displayName: 'Student Alpha',
+      retryAfterSecs: 311,
       lastAcceptedAt: '2026-12-10T09:05:00.000Z',
     });
 
@@ -994,6 +1098,7 @@ describe('supabase/functions/sync-attendance-scans Edge Function core', () => {
         eventExists: true,
         eventActive: true,
         eventModality: 'onsite',
+        eventStatus: 'published',
         isHostOrgOfficer: false,
       }),
     });
@@ -1015,6 +1120,7 @@ describe('supabase/functions/sync-attendance-scans Edge Function core', () => {
         eventExists: false,
         eventActive: false,
         eventModality: null,
+        eventStatus: null,
         isHostOrgOfficer: false,
       }),
     });
@@ -1037,12 +1143,53 @@ describe('supabase/functions/sync-attendance-scans Edge Function core', () => {
         eventExists: true,
         eventActive: true,
         eventModality: 'online',
+        eventStatus: 'published',
         isHostOrgOfficer: true,
       }),
     });
     expect(
       (await handleSyncAttendanceScansRequest(makeSyncRequest(baseBody), onlineEventDeps)).status
     ).toBe(400);
+
+    // Draft and archived events reject attendance sync with 400 before loading secrets/committing, while completed events allow delayed sync (200)
+    for (const blockedStatus of ['draft', 'archived'] as const) {
+      const blockedStatusDeps = makeSyncDeps({
+        loadAuthorizationContext: jest.fn().mockResolvedValue({
+          callerRole: 'officer',
+          callerActive: true,
+          eventExists: true,
+          eventActive: true,
+          eventModality: 'onsite',
+          eventStatus: blockedStatus,
+          isHostOrgOfficer: true,
+        }),
+      });
+      const blockedStatusRes = await handleSyncAttendanceScansRequest(
+        makeSyncRequest(baseBody),
+        blockedStatusDeps
+      );
+      expect(blockedStatusRes.status).toBe(400);
+      expect(blockedStatusDeps.loadQrSecret).not.toHaveBeenCalled();
+      expect(blockedStatusDeps.commitScanBatch).not.toHaveBeenCalled();
+    }
+
+    const completedEventDeps = makeSyncDeps({
+      loadAuthorizationContext: jest.fn().mockResolvedValue({
+        callerRole: 'officer',
+        callerActive: true,
+        eventExists: true,
+        eventActive: true,
+        eventModality: 'onsite',
+        eventStatus: 'completed',
+        isHostOrgOfficer: true,
+      }),
+    });
+    const completedRes = await handleSyncAttendanceScansRequest(
+      makeSyncRequest(baseBody),
+      completedEventDeps
+    );
+    expect(completedRes.status).toBe(200);
+    expect(completedEventDeps.commitScanBatch).toHaveBeenCalledTimes(1);
 
     // Unavailable QR secret -> 500
     const noSecretDeps = makeSyncDeps({
@@ -1407,6 +1554,88 @@ describe('supabase/functions/sync-attendance-scans Edge Function core', () => {
       })
     ).rejects.toThrow('Unexpected sync_attendance_scans_batch RPC payload.');
   });
+
+  it('normalizes offset timestamps to canonical UTC, rejects invalid timezone offsets, and aligns clockOffsetMs with signed int4 bounds', async () => {
+    const tokenA = makeSignedQrToken(STUDENT_A_ID);
+    const capturedBatches: CommitAttendanceScanBatchInput[] = [];
+    const deps = makeSyncDeps({
+      commitScanBatch: jest.fn().mockImplementation(
+        async (input: CommitAttendanceScanBatchInput) => {
+          capturedBatches.push(input);
+          return {
+            acceptedCount: input.scans.length,
+            duplicateCount: 0,
+            skewFlaggedCount: input.scans.filter((s) => s.skew_flagged).length,
+            rejectedScans: [],
+            reconciledRecords: [],
+          };
+        }
+      ),
+    });
+
+    const offsetRes = await handleSyncAttendanceScansRequest(
+      makeSyncRequest({
+        eventId: EVENT_ONSITE_ID,
+        scans: [
+          {
+            clientScanId: SCAN_1_ID,
+            qrToken: tokenA,
+            adjustedScannedAt: '2026-12-10T17:05:00+08:00',
+            clockOffsetMs: MAX_CLOCK_OFFSET_ABS_MS,
+          },
+        ],
+      }),
+      deps
+    );
+    expect(offsetRes.status).toBe(200);
+    expect(capturedBatches).toHaveLength(1);
+    expect(capturedBatches[0].scans[0].adjusted_scanned_at).toBe(
+      '2026-12-10T09:05:00.000Z'
+    );
+    expect(capturedBatches[0].scans[0].clock_offset_ms).toBe(MAX_CLOCK_OFFSET_ABS_MS);
+
+    for (const invalidTimestamp of [
+      '2026-12-10T09:05:00+16:00',
+      '2026-12-10T09:05:00-16:00',
+      '2026-12-10T09:05:00+08:60',
+    ]) {
+      const badTsRes = await handleSyncAttendanceScansRequest(
+        makeSyncRequest({
+          eventId: EVENT_ONSITE_ID,
+          scans: [
+            {
+              clientScanId: SCAN_2_ID,
+              qrToken: tokenA,
+              adjustedScannedAt: invalidTimestamp,
+              clockOffsetMs: 0,
+            },
+          ],
+        }),
+        deps
+      );
+      expect(badTsRes.status).toBe(400);
+    }
+
+    for (const badOffset of [MAX_CLOCK_OFFSET_ABS_MS + 1, -MAX_CLOCK_OFFSET_ABS_MS - 1]) {
+      const badOffsetRes = await handleSyncAttendanceScansRequest(
+        makeSyncRequest({
+          eventId: EVENT_ONSITE_ID,
+          scans: [
+            {
+              clientScanId: SCAN_3_ID,
+              qrToken: tokenA,
+              adjustedScannedAt: '2026-12-10T09:05:00.000Z',
+              clockOffsetMs: badOffset,
+            },
+          ],
+        }),
+        deps
+      );
+      expect(badOffsetRes.status).toBe(400);
+    }
+
+    expect(capturedBatches).toHaveLength(1);
+  });
 });
 
 describe('spec-06 static SQL, config, Edge Function boundary, seed, and Postman contracts', () => {
@@ -1466,6 +1695,16 @@ describe('spec-06 static SQL, config, Edge Function boundary, seed, and Postman 
     expect(migrationSql).toContain('CREATE OR REPLACE FUNCTION public.get_event_meeting_url(');
     expect(migrationSql).toContain('CREATE OR REPLACE FUNCTION public.register_for_event(');
     expect(migrationSql).toContain('CREATE OR REPLACE FUNCTION public.cancel_event_registration(');
+    expect(migrationSql).toContain('CREATE OR REPLACE FUNCTION public.soft_delete_event(');
+    expect(migrationSql).toContain(
+      'REVOKE ALL ON FUNCTION public.soft_delete_event(uuid) FROM PUBLIC, anon;'
+    );
+    expect(migrationSql).toContain(
+      'GRANT EXECUTE ON FUNCTION public.soft_delete_event(uuid) TO authenticated;'
+    );
+    expect(migrationSql).toContain("current_setting('app.supabase_public_url', true)");
+    expect(migrationSql).toContain('^https://[a-z0-9-]+\\.supabase\\.co$');
+    expect(migrationSql).toContain("v_event.status IN ('draft', 'archived')");
     expect(migrationSql).toContain(
       'CREATE OR REPLACE FUNCTION public.get_event_attendance_bootstrap('
     );
@@ -1533,6 +1772,7 @@ describe('spec-06 static SQL, config, Edge Function boundary, seed, and Postman 
       'guard_events_mutation',
       'guard_events_flyer_url',
       'register_for_event',
+      'soft_delete_event',
       'get_event_attendance_bootstrap',
       'sync_attendance_scans_batch',
       'run_attendance_auto_checkout',
@@ -1541,6 +1781,8 @@ describe('spec-06 static SQL, config, Edge Function boundary, seed, and Postman 
       'inactive_or_missing_profile',
       'client_scan_id_conflict',
       'skewFlaggedCount',
+      'https://evil.example/storage/v1/object/public/org-media/',
+      'http://127.0.0.1:54321/storage/v1/object/public/org-media/',
       'SET LOCAL ROLE service_role',
       'SET LOCAL ROLE authenticated',
       'SET LOCAL ROLE anon',
@@ -1567,7 +1809,22 @@ describe('spec-06 static SQL, config, Edge Function boundary, seed, and Postman 
     }
     expect(postmanRaw).not.toMatch(/sb_secret_|eyJhbGciOi/);
 
+    expect(postmanRaw).toContain('Date.now() - 30 * 60000');
+    expect(postmanRaw).not.toContain("'2026-12-10T09:00:00.000Z'");
+
     const requests = collection.item.flatMap((folder) => folder.item);
+    const parsedBodiesByName = new Map<
+      string,
+      {
+        eventId: string;
+        scans: Array<{
+          clientScanId: string;
+          qrToken: string;
+          adjustedScannedAt: string;
+          clockOffsetMs: number;
+        }>;
+      }
+    >();
     for (const req of requests) {
       if (req.request?.body?.mode === 'raw' && typeof req.request.body.raw === 'string') {
         const substituted = req.request.body.raw
@@ -1584,9 +1841,65 @@ describe('spec-06 static SQL, config, Edge Function boundary, seed, and Postman 
           .replace(/\{\{RUN_TS_COOLDOWN\}\}/g, '2026-12-10T09:07:00.000Z')
           .replace(/\{\{RUN_TS_OUT\}\}/g, '2026-12-10T09:20:00.000Z')
           .replace(/\{\{RUN_TS_SKEW\}\}/g, '2026-12-10T09:20:00.000Z');
-        expect(() => JSON.parse(substituted)).not.toThrow();
+        expect(substituted).not.toMatch(/\{\{[^}]+\}\}/);
+        const parsed = SyncAttendanceScansRequestSchema.parse(JSON.parse(substituted));
+        parsedBodiesByName.set(req.name, parsed);
       }
     }
+
+    const officer1Body = parsedBodiesByName.get(
+      '[officer-1] POST sync valid check-in + tampered QR partial commit -> 200'
+    );
+    expect(
+      officer1Body?.scans.map((scan) => ({
+        clientScanId: scan.clientScanId,
+        adjustedScannedAt: scan.adjustedScannedAt,
+        clockOffsetMs: scan.clockOffsetMs,
+      }))
+    ).toEqual([
+      {
+        clientScanId: SCAN_1_ID,
+        adjustedScannedAt: '2026-12-10T09:05:00.000Z',
+        clockOffsetMs: 120,
+      },
+      {
+        clientScanId: SCAN_2_ID,
+        adjustedScannedAt: '2026-12-10T09:05:00.000Z',
+        clockOffsetMs: 0,
+      },
+    ]);
+
+    const officer2Body = parsedBodiesByName.get(
+      '[officer-2] POST multi-officer batch + duplicate retry + skew flagging -> 200'
+    );
+    expect(
+      officer2Body?.scans.map((scan) => ({
+        clientScanId: scan.clientScanId,
+        adjustedScannedAt: scan.adjustedScannedAt,
+        clockOffsetMs: scan.clockOffsetMs,
+      }))
+    ).toEqual([
+      {
+        clientScanId: SCAN_4_ID,
+        adjustedScannedAt: '2026-12-10T09:20:00.000Z',
+        clockOffsetMs: 0,
+      },
+      {
+        clientScanId: SCAN_3_ID,
+        adjustedScannedAt: '2026-12-10T09:07:00.000Z',
+        clockOffsetMs: 0,
+      },
+      {
+        clientScanId: SCAN_1_ID,
+        adjustedScannedAt: '2026-12-10T09:05:00.000Z',
+        clockOffsetMs: 120,
+      },
+      {
+        clientScanId: RECORD_1_ID,
+        adjustedScannedAt: '2026-12-10T09:20:00.000Z',
+        clockOffsetMs: 420000,
+      },
+    ]);
 
     const testScripts = requests
       .map((r) => r.event?.find((e) => e.listen === 'test')?.script.exec.join('\n') ?? '')

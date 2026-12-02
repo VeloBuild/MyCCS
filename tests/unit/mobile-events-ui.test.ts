@@ -1,4 +1,9 @@
-import { createElement, useState } from 'react';
+import {
+  createElement,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from 'react';
 import {
   act,
   fireEvent,
@@ -9,6 +14,7 @@ import {
 import { ImageManipulator, type ImageManipulatorContext } from 'expo-image-manipulator';
 import { Linking, Pressable, Text } from 'react-native';
 import { computeEventQrTokenDigest } from '../../shared/attendance-engine';
+import { MAX_CLOCK_OFFSET_ABS_MS } from '../../supabase/functions/_shared/attendance-engine';
 import type { PublicProfileDto } from '../../shared/auth';
 import type {
   DepartmentInfo,
@@ -328,6 +334,7 @@ interface MockEventsOptions {
   initialEvents?: VisibleEvent[];
   initialAttendance?: AttendanceRecord[];
   serverNowIso?: string;
+  nowMs?: () => number;
   registerErrorByEventId?: Record<string, string>;
   meetingUrlsByEventId?: Record<string, string>;
 }
@@ -352,6 +359,7 @@ function createMockEventsClient(options: MockEventsOptions = {}) {
     autoCheckoutRpc: jest.fn(),
     insertEvent: jest.fn(),
     updateEvent: jest.fn(),
+    attendanceEq: jest.fn(),
   };
 
   const client: EventsSupabaseClient = {
@@ -440,31 +448,36 @@ function createMockEventsClient(options: MockEventsOptions = {}) {
       }
 
       if (relation === 'attendance_records') {
+        const applyEq = (
+          rows: AttendanceRecord[],
+          col: string,
+          value: unknown
+        ): AttendanceRecord[] =>
+          rows.filter((rec) =>
+            col === 'event_id'
+              ? rec.event_id === value
+              : col === 'student_profile_id'
+                ? rec.student_profile_id === value
+                : true
+          );
+        const makeTerminal = (rows: AttendanceRecord[]) => ({
+          eq: (col: string, value: unknown) => {
+            spies.attendanceEq(col, value);
+            return makeTerminal(applyEq(rows, col, value));
+          },
+          order: () => makeTerminal(rows),
+          limit: async () => ({ data: rows, error: null }),
+          then: (
+            onFulfilled?: (val: { data: AttendanceRecord[]; error: null }) => unknown
+          ) => Promise.resolve({ data: rows, error: null }).then(onFulfilled),
+        });
         return {
           select: () => ({
             eq: (col: string, value: unknown) => {
-              const filtered = attendance.filter((rec) =>
-                col === 'event_id'
-                  ? rec.event_id === value
-                  : col === 'student_profile_id'
-                    ? rec.student_profile_id === value
-                    : true
-              );
-              const makeTerminal = () => ({
-                order: () => makeTerminal(),
-                limit: async () => ({ data: filtered, error: null }),
-                then: (
-                  onFulfilled?: (val: { data: AttendanceRecord[]; error: null }) => unknown
-                ) => Promise.resolve({ data: filtered, error: null }).then(onFulfilled),
-              });
-              return makeTerminal();
+              spies.attendanceEq(col, value);
+              return makeTerminal(applyEq(attendance, col, value));
             },
-            order: () => ({
-              limit: async () => ({ data: attendance, error: null }),
-              then: (
-                onFulfilled?: (val: { data: AttendanceRecord[]; error: null }) => unknown
-              ) => Promise.resolve({ data: attendance, error: null }).then(onFulfilled),
-            }),
+            order: () => makeTerminal(attendance),
           }),
         } as unknown as ReturnType<EventsSupabaseClient['from']>;
       }
@@ -581,12 +594,23 @@ function createMockEventsClient(options: MockEventsOptions = {}) {
       if (fn === 'finalize_event_auto_checkout') {
         const eventId = String(params.p_event_id);
         spies.autoCheckoutRpc(eventId);
+        const event = events.find((e) => e.id === eventId);
+        const currentNowMs = options.nowMs
+          ? options.nowMs()
+          : Date.parse('2026-12-05T03:05:00.000Z');
         let autoCheckedOutCount = 0;
-        for (const rec of attendance) {
-          if (rec.event_id === eventId && rec.checked_out_at === null) {
-            rec.checked_out_at = '2026-12-05T03:05:00.000Z';
-            rec.checkout_source = 'auto';
-            autoCheckedOutCount += 1;
+        if (event) {
+          for (const rec of attendance) {
+            if (
+              rec.event_id === eventId &&
+              rec.checked_out_at === null &&
+              Date.parse(rec.checked_in_at) + event.auto_checkout_mins * 60_000 <=
+                currentNowMs
+            ) {
+              rec.checked_out_at = new Date(currentNowMs).toISOString();
+              rec.checkout_source = 'auto';
+              autoCheckedOutCount += 1;
+            }
           }
         }
         return { data: { autoCheckedOutCount }, error: null };
@@ -1205,6 +1229,28 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       ).toBeTruthy();
     });
 
+    const syncedScans = onSyncAttendanceBatch.mock.calls[0][0].scans;
+    expect(syncedScans).toHaveLength(3);
+    expect(syncedScans).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          qrToken: STUDENT_QR_TOKEN,
+          clockOffsetMs: 30_000,
+          adjustedScannedAt: '2026-12-05T01:05:00.000Z',
+        }),
+        expect.objectContaining({
+          qrToken: STUDENT_QR_TOKEN,
+          clockOffsetMs: 30_000,
+          adjustedScannedAt: '2026-12-05T01:11:00.000Z',
+        }),
+        expect.objectContaining({
+          qrToken: UNVERIFIED_QR_TOKEN,
+          clockOffsetMs: 30_000,
+          adjustedScannedAt: '2026-12-05T01:11:00.000Z',
+        }),
+      ])
+    );
+
     const rejectedList = screen.getByTestId('scanner-rejected-list');
     expect(
       within(rejectedList).getByText(
@@ -1570,7 +1616,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
         status: 'present',
       },
     ];
-    const { client: eventsClient } = createMockEventsClient({
+    const { client: eventsClient, attendance } = createMockEventsClient({
       initialAttendance: fullAttendance,
     });
     const deptOrgClient = createMockDeptOrgClient(officerMemberships);
@@ -1646,7 +1692,10 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     });
     expect(onSyncAttendanceBatch).toHaveBeenCalledTimes(1);
 
-    // Finish slow sync returning only 1 partial reconciled record.
+    // Finish slow sync returning only 1 partial reconciled record, while backend attendance updates.
+    attendance[0].checked_out_at = '2026-12-05T02:30:00.000Z';
+    attendance[0].checkout_source = 'scan';
+    attendance[0].status = 'late';
     await act(async () => {
       resolveSync({
         eventId: EVENT_ONSITE_ID,
@@ -1668,13 +1717,16 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     expect(screen.queryByTestId('scanner-error-banner')).toBeNull();
     expect(onSyncAttendanceBatch).toHaveBeenCalledTimes(1);
 
-    // Returning to detail must show BOTH server attendance records, not the partial 1-record subset.
+    // Returning to detail must show BOTH refreshed server attendance records, not the partial 1-record subset.
     await act(async () => {
       fireEvent.press(screen.getByTestId('scanner-back-button'));
     });
     await waitFor(() => {
-      expect(screen.getByTestId(`attendance-record-${ATT_RECORD_ID}`)).toBeTruthy();
-      expect(screen.getByTestId(`attendance-record-${ATT_RECORD_2_ID}`)).toBeTruthy();
+      const refreshedRow = screen.getByTestId(`attendance-record-${ATT_RECORD_ID}`);
+      const secondRow = screen.getByTestId(`attendance-record-${ATT_RECORD_2_ID}`);
+      expect(within(refreshedRow).getByText('LATE')).toBeTruthy();
+      expect(within(refreshedRow).getByText('Checkout: scan')).toBeTruthy();
+      expect(within(secondRow).getByText('Open check-in')).toBeTruthy();
     });
   }, 15000);
 
@@ -1749,23 +1801,62 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     await act(async () => {
       fireEvent.press(noDriverScreen.getByTestId(`event-card-${EVENT_ONSITE_ID}`));
     });
-    await act(async () => {
-      fireEvent.press(noDriverScreen.getByTestId('event-open-scanner-button'));
-    });
+    expect(noDriverScreen.queryByTestId('event-open-scanner-button')).toBeNull();
+    expect(
+      within(noDriverScreen.getByTestId('event-detail-view')).getByText(
+        'Offline QR scanner is unavailable until local SQLite storage is configured.'
+      )
+    ).toBeTruthy();
+    expect(
+      noDriverScreen.getByTestId('scanner-storage-unavailable-note')
+    ).toBeTruthy();
 
+    // Direct hook invocation without offlineStore still fails closed with explicit scanner error.
+    let noDriverHookApi!: UseEventsAndAttendanceResult;
+    function NoDriverHookHarness() {
+      const [route, setRoute] = useState<MobileHubRoute>({
+        tab: 'events',
+        view: { kind: 'scanner', eventId: EVENT_ONSITE_ID },
+      });
+      noDriverHookApi = useEventsAndAttendance({
+        actor: {
+          profileId: OFFICER_ID,
+          role: 'officer',
+          memberships: [
+            {
+              organization_id: ORG_ID,
+              role: 'officer',
+              status: 'approved',
+            },
+          ],
+        },
+        route,
+        setRoute,
+        hasDeptOrgClient: false,
+        eventsClient,
+      });
+      return null;
+    }
+
+    await render(createElement(NoDriverHookHarness));
     await waitFor(() => {
-      expect(
-        within(noDriverScreen.getByTestId('scanner-error-banner')).getByText(
-          /Offline SQLite driver is not configured/
-        )
-      ).toBeTruthy();
+      expect(noDriverHookApi.scannerError).toMatch(
+        /Offline SQLite driver is not configured/
+      );
     });
 
-    // Hub refresh on scanner with missing driver handles countPendingScans catch silently.
     await act(async () => {
-      fireEvent.press(noDriverScreen.getByTestId('hub-refresh-button'));
+      await noDriverHookApi.loadScannerState(EVENT_ONSITE_ID);
     });
-    expect(noDriverScreen.getByTestId('officer-qr-scanner-view')).toBeTruthy();
+    expect(noDriverHookApi.scannerError).toMatch(
+      /Offline SQLite driver is not configured/
+    );
+
+    // Hub/hook refresh on scanner with missing driver handles countPendingScans catch silently.
+    await act(async () => {
+      await noDriverHookApi.refreshEvents();
+    });
+    expect(noDriverHookApi.events.length).toBeGreaterThan(0);
   }, 15000);
 
   it('exercises useEventsAndAttendance default Supabase flyer upload, batch sync transport, concurrent scanInFlightRef, mutation locks, and error branches', async () => {
@@ -1840,6 +1931,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       from(relation: string) {
         if (relation === 'attendance_records' && attendanceQueryShouldFail) {
           const failTerminal = {
+            eq: () => failTerminal,
             order: () => failTerminal,
             limit: async () => ({
               data: null,
@@ -1997,6 +2089,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       });
 
     let hookApi!: UseEventsAndAttendanceResult;
+    let setHookRoute!: Dispatch<SetStateAction<MobileHubRoute>>;
     const currentNowMs = Date.parse('2026-12-05T01:05:00.000Z');
 
     function HookHarness({
@@ -2011,6 +2104,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       storeOverride?: OfflineAttendanceStore;
     }) {
       const [route, setRoute] = useState<MobileHubRoute>(initialRoute);
+      setHookRoute = setRoute;
       const params: UseEventsAndAttendanceParams = {
         actor: {
           profileId: OFFICER_ID,
@@ -2069,16 +2163,30 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     // 2. Concurrent scanInFlightRef guard blocks overlapping handleOfflineScan calls,
     //    followed by cooldown_suppressed on sequential rescan, then real batch sync transport.
     await act(async () => {
-      await Promise.all([
+      setHookRoute({
+        tab: 'events',
+        view: { kind: 'scanner', eventId: EVENT_ONSITE_ID },
+      });
+    });
+    await waitFor(() => {
+      expect(hookApi.scannerCache?.eventId).toBe(EVENT_ONSITE_ID);
+    });
+
+    await act(async () => {
+      const [firstScanOk, secondScanOk] = await Promise.all([
         hookApi.handleOfflineScan(EVENT_ONSITE_ID, STUDENT_QR_TOKEN),
         hookApi.handleOfflineScan(EVENT_ONSITE_ID, STUDENT_QR_TOKEN),
       ]);
+      expect(firstScanOk).toBe(true);
+      expect(secondScanOk).toBe(false);
     });
     expect(await store.countPendingScans(EVENT_ONSITE_ID)).toBe(1);
     expect(hookApi.lastScanResult?.decision.outcome).toBe('accepted_check_in');
 
     await act(async () => {
-      await hookApi.handleOfflineScan(EVENT_ONSITE_ID, STUDENT_QR_TOKEN);
+      expect(
+        await hookApi.handleOfflineScan(EVENT_ONSITE_ID, STUDENT_QR_TOKEN)
+      ).toBe(true);
     });
     expect(hookApi.lastScanResult?.decision.outcome).toBe('cooldown_suppressed');
     expect(await store.countPendingScans(EVENT_ONSITE_ID)).toBe(1);
@@ -2106,6 +2214,10 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       'https://myccs-project.supabase.co/functions/v1/sync-attendance-scans',
       expect.objectContaining({ method: 'POST' })
     );
+
+    await act(async () => {
+      setHookRoute({ tab: 'events', view: { kind: 'list' } });
+    });
 
     // 3. Synchronous eventMutatingRef blocks concurrent calls across mutation handlers.
     await act(async () => {
@@ -2164,12 +2276,19 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       });
       expect(ok).toBe(true);
     });
+    expect(
+      hookApi.events.find((item) => item.id === EVENT_CREATED_ID)
+    ).toMatchObject({ title: 'Fallback Created Event' });
+
     await act(async () => {
       const ok = await hookApi.handleUpdateEvent(EVENT_CREATED_ID, {
         title: 'Fallback Updated Event',
       });
       expect(ok).toBe(true);
     });
+    expect(
+      hookApi.events.find((item) => item.id === EVENT_CREATED_ID)
+    ).toMatchObject({ title: 'Fallback Updated Event' });
     listEventsShouldFail = false;
 
     createShouldFail = true;
@@ -2214,10 +2333,22 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     await act(async () => {
       await hookApi.handleRegisterEvent(EVENT_ONLINE_ID);
     });
+    expect(
+      hookApi.events.find((item) => item.id === EVENT_ONLINE_ID)
+    ).toMatchObject({
+      is_registered: true,
+      meeting_url: 'https://meet.google.com/ccs-webinar-room',
+    });
     await act(async () => {
       await hookApi.handleCancelRegistration(EVENT_ONLINE_ID);
     });
     expect(hookApi.eventActionMessage).toBe('Registration cancelled.');
+    expect(
+      hookApi.events.find((item) => item.id === EVENT_ONLINE_ID)
+    ).toMatchObject({
+      is_registered: false,
+      meeting_url: 'https://meet.google.com/ccs-webinar-room',
+    });
 
     bootstrapShouldFail = true;
     await act(async () => {
@@ -2262,4 +2393,926 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     });
     expect(hookApi.selectedEventAttendance).toEqual([]);
   }, 15000);
+
+  it('evaluates real auto-checkout timeout eligibility and blocks stale attendance writes after switching events', async () => {
+    let checkoutNowMs = Date.parse('2026-12-05T02:00:00.000Z');
+    const initialAttendance: AttendanceRecord[] = [
+      {
+        id: ATT_RECORD_ID,
+        event_id: EVENT_ONSITE_ID,
+        student_profile_id: STUDENT_ID,
+        checked_in_at: '2026-12-05T01:05:00.000Z',
+        checked_out_at: null,
+        checkout_source: null,
+        status: 'present',
+      },
+      {
+        id: ATT_RECORD_2_ID,
+        event_id: EVENT_ONLINE_ID,
+        student_profile_id: STUDENT_ID,
+        checked_in_at: '2026-12-06T06:05:00.000Z',
+        checked_out_at: null,
+        checkout_source: null,
+        status: 'present',
+      },
+    ];
+    const { client: baseClient, spies } = createMockEventsClient({
+      initialAttendance,
+      nowMs: () => checkoutNowMs,
+    });
+
+    let releaseAutoCheckout!: () => void;
+    let holdAutoCheckout = false;
+    let resolveEventAAttendance!: () => void;
+    let holdEventAAttendance = false;
+
+    const baseFrom = baseClient.from.bind(baseClient);
+    const wrappedClient: EventsSupabaseClient = {
+      ...baseClient,
+      from(relation: string) {
+        if (relation === 'attendance_records' && holdEventAAttendance) {
+          const table = baseFrom(relation);
+          return {
+            ...table,
+            select(columns?: string) {
+              const chain = table.select(columns);
+              return {
+                ...chain,
+                eq(col: string, val: unknown) {
+                  const terminal = chain.eq(col, val);
+                  if (col === 'event_id' && val === EVENT_ONSITE_ID) {
+                    return {
+                      ...terminal,
+                      order: () => ({
+                        ...terminal,
+                        limit: async (count: number) => {
+                          await new Promise<void>((resolve) => {
+                            resolveEventAAttendance = resolve;
+                          });
+                          return terminal
+                            .order('checked_in_at', { ascending: false })
+                            .limit(count);
+                        },
+                      }),
+                    };
+                  }
+                  return terminal;
+                },
+              };
+            },
+          } as unknown as ReturnType<EventsSupabaseClient['from']>;
+        }
+        return baseFrom(relation);
+      },
+      async rpc(fn: string, params?: Record<string, unknown>) {
+        if (fn === 'finalize_event_auto_checkout' && holdAutoCheckout) {
+          await new Promise<void>((resolve) => {
+            releaseAutoCheckout = resolve;
+          });
+        }
+        return baseClient.rpc(fn, params);
+      },
+    };
+
+    let hookApi!: UseEventsAndAttendanceResult;
+    let setHookRoute!: Dispatch<SetStateAction<MobileHubRoute>>;
+    function Harness() {
+      const [route, setRoute] = useState<MobileHubRoute>({
+        tab: 'events',
+        view: { kind: 'detail', eventId: EVENT_ONSITE_ID },
+      });
+      setHookRoute = setRoute;
+      hookApi = useEventsAndAttendance({
+        actor: {
+          profileId: OFFICER_ID,
+          role: 'officer',
+          memberships: [
+            {
+              organization_id: ORG_ID,
+              role: 'officer',
+              status: 'approved',
+            },
+          ],
+        },
+        route,
+        setRoute,
+        hasDeptOrgClient: false,
+        eventsClient: wrappedClient,
+      });
+      return null;
+    }
+
+    await render(createElement(Harness));
+    await waitFor(() => {
+      expect(hookApi.selectedEventAttendance).toHaveLength(1);
+    });
+
+    // At 02:00 (< 01:05 + 120m = 03:05), check-in remains open (0 checked out).
+    await act(async () => {
+      await hookApi.handleFinalizeAutoCheckout(EVENT_ONSITE_ID);
+    });
+    expect(hookApi.eventActionMessage).toBe('Auto-checked out 0 open check-ins.');
+    expect(hookApi.selectedEventAttendance[0].checked_out_at).toBeNull();
+
+    // At 03:05, check-in becomes eligible and auto-checks out (1 checked out).
+    checkoutNowMs = Date.parse('2026-12-05T03:05:00.000Z');
+    await act(async () => {
+      await hookApi.handleFinalizeAutoCheckout(EVENT_ONSITE_ID);
+    });
+    expect(hookApi.eventActionMessage).toBe('Auto-checked out 1 open check-in.');
+    expect(hookApi.selectedEventAttendance[0]).toMatchObject({
+      checked_out_at: '2026-12-05T03:05:00.000Z',
+      checkout_source: 'auto',
+    });
+
+    // Switching from Event A detail to Event B detail before finalize completes skips reloading Event A.
+    const eqCallsBefore = spies.attendanceEq.mock.calls.length;
+    holdAutoCheckout = true;
+    let pendingFinalize!: Promise<void>;
+    await act(async () => {
+      pendingFinalize = hookApi.handleFinalizeAutoCheckout(EVENT_ONSITE_ID);
+    });
+    await act(async () => {
+      setHookRoute({
+        tab: 'events',
+        view: { kind: 'detail', eventId: EVENT_ONLINE_ID },
+      });
+    });
+    await waitFor(() => {
+      expect(hookApi.selectedEventAttendance[0]?.id).toBe(ATT_RECORD_2_ID);
+    });
+    const eqCallsAfterSwitch = spies.attendanceEq.mock.calls.length;
+    holdAutoCheckout = false;
+    await act(async () => {
+      releaseAutoCheckout();
+      await pendingFinalize;
+    });
+    expect(spies.attendanceEq.mock.calls.length).toBe(eqCallsAfterSwitch);
+    expect(eqCallsAfterSwitch).toBeGreaterThan(eqCallsBefore);
+
+    // Late loadEventAttendance for Event A must NOT overwrite Event B's attendance when on Event B detail.
+    holdEventAAttendance = true;
+    let lateEventALoad!: Promise<void>;
+    await act(async () => {
+      lateEventALoad = hookApi.loadEventAttendance(EVENT_ONSITE_ID);
+    });
+    holdEventAAttendance = false;
+    await act(async () => {
+      resolveEventAAttendance();
+      await lateEventALoad;
+    });
+    expect(hookApi.selectedEventAttendance).toHaveLength(1);
+    expect(hookApi.selectedEventAttendance[0].event_id).toBe(EVENT_ONLINE_ID);
+  });
+
+  it('prevents pre-mutation refreshEvents from overwriting register, cancel, create, or update state', async () => {
+    const baseEvents = makeBaseEvents();
+    baseEvents[1] = {
+      ...baseEvents[1],
+      is_registered: true,
+      registration_count: 6,
+      meeting_url: 'https://meet.google.com/ccs-webinar-room',
+    };
+    const { client: baseClient } = createMockEventsClient({
+      initialEvents: baseEvents,
+    });
+
+    let queuedListResolvers: Array<() => void> = [];
+    let holdListEvents = false;
+    const wrappedClient: EventsSupabaseClient = {
+      ...baseClient,
+      async rpc(fn: string, params?: Record<string, unknown>) {
+        if (fn === 'list_visible_events' && holdListEvents) {
+          const snapshot = await baseClient.rpc(fn, params);
+          await new Promise<void>((resolve) => {
+            queuedListResolvers.push(resolve);
+          });
+          return snapshot;
+        }
+        return baseClient.rpc(fn, params);
+      },
+    };
+
+    let hookApi!: UseEventsAndAttendanceResult;
+    function Harness() {
+      const [route, setRoute] = useState<MobileHubRoute>({
+        tab: 'events',
+        view: { kind: 'list' },
+      });
+      hookApi = useEventsAndAttendance({
+        actor: {
+          profileId: OFFICER_ID,
+          role: 'officer',
+          memberships: [
+            {
+              organization_id: ORG_ID,
+              role: 'officer',
+              status: 'approved',
+            },
+          ],
+        },
+        route,
+        setRoute,
+        hasDeptOrgClient: false,
+        eventsClient: wrappedClient,
+      });
+      return null;
+    }
+
+    await render(createElement(Harness));
+    await waitFor(() => {
+      expect(hookApi.events).toHaveLength(3);
+    });
+
+    // Stale refresh started before handleCancelRegistration must not restore is_registered=true.
+    holdListEvents = true;
+    let staleCancelRefresh!: Promise<void>;
+    await act(async () => {
+      staleCancelRefresh = hookApi.refreshEvents();
+    });
+    await act(async () => {
+      await hookApi.handleCancelRegistration(EVENT_ONLINE_ID);
+    });
+    expect(
+      hookApi.events.find((e) => e.id === EVENT_ONLINE_ID)?.is_registered
+    ).toBe(false);
+
+    holdListEvents = false;
+    await act(async () => {
+      queuedListResolvers.shift()?.();
+      await staleCancelRefresh;
+    });
+    expect(
+      hookApi.events.find((e) => e.id === EVENT_ONLINE_ID)?.is_registered
+    ).toBe(false);
+
+    // Subsequent fresh refresh succeeds normally.
+    await act(async () => {
+      await hookApi.refreshEvents();
+    });
+    expect(
+      hookApi.events.find((e) => e.id === EVENT_ONLINE_ID)?.is_registered
+    ).toBe(false);
+
+    // Stale refresh started before handleRegisterEvent must not revert is_registered=true.
+    holdListEvents = true;
+    let staleRegisterRefresh!: Promise<void>;
+    await act(async () => {
+      staleRegisterRefresh = hookApi.refreshEvents();
+    });
+    await act(async () => {
+      await hookApi.handleRegisterEvent(EVENT_ONSITE_ID);
+    });
+    expect(
+      hookApi.events.find((e) => e.id === EVENT_ONSITE_ID)?.is_registered
+    ).toBe(true);
+
+    holdListEvents = false;
+    await act(async () => {
+      queuedListResolvers.shift()?.();
+      await staleRegisterRefresh;
+    });
+    expect(
+      hookApi.events.find((e) => e.id === EVENT_ONSITE_ID)?.is_registered
+    ).toBe(true);
+
+    // Stale refresh started before handleCreateEvent must not drop newly created event.
+    holdListEvents = true;
+    let staleCreateRefresh!: Promise<void>;
+    await act(async () => {
+      staleCreateRefresh = hookApi.refreshEvents();
+    });
+    holdListEvents = false;
+    await act(async () => {
+      expect(
+        await hookApi.handleCreateEvent({
+          organization_id: ORG_ID,
+          title: 'Race Safe Created Event',
+          modality: 'onsite',
+          starts_at: '2026-12-10T09:00:00.000Z',
+          ends_at: '2026-12-10T12:00:00.000Z',
+        })
+      ).toBe(true);
+    });
+    await act(async () => {
+      queuedListResolvers.shift()?.();
+      await staleCreateRefresh;
+    });
+    expect(
+      hookApi.events.find((e) => e.id === EVENT_CREATED_ID)?.title
+    ).toBe('Race Safe Created Event');
+
+    // Stale refresh started before handleUpdateEvent must not revert updated title.
+    holdListEvents = true;
+    let staleUpdateRefresh!: Promise<void>;
+    await act(async () => {
+      staleUpdateRefresh = hookApi.refreshEvents();
+    });
+    holdListEvents = false;
+    await act(async () => {
+      expect(
+        await hookApi.handleUpdateEvent(EVENT_CREATED_ID, {
+          title: 'Race Safe Updated Event',
+        })
+      ).toBe(true);
+    });
+    await act(async () => {
+      queuedListResolvers.shift()?.();
+      await staleUpdateRefresh;
+    });
+    expect(
+      hookApi.events.find((e) => e.id === EVENT_CREATED_ID)?.title
+    ).toBe('Race Safe Updated Event');
+  });
+
+  it('keeps online registration committed when meeting URL fails and retries only get_event_meeting_url', async () => {
+    const { client: baseClient, spies } = createMockEventsClient();
+    let meetingUrlAttempts = 0;
+    const partialFailClient: EventsSupabaseClient = {
+      ...baseClient,
+      async rpc(fn: string, params?: Record<string, unknown>) {
+        if (fn === 'get_event_meeting_url') {
+          meetingUrlAttempts += 1;
+          if (meetingUrlAttempts === 1) {
+            spies.meetingUrlRpc(String(params?.p_event_id));
+            return { data: null, error: { message: 'Temporary RPC timeout' } };
+          }
+        }
+        return baseClient.rpc(fn, params);
+      },
+    };
+
+    const screen = await render(
+      createElement(MyCcsHubScreen, {
+        profile: STUDENT_PROFILE,
+        busy: false,
+        errorMessage: null,
+        onSignOut: jest.fn(),
+        deptOrgClient: createMockDeptOrgClient([]),
+        eventsClient: partialFailClient,
+        offlineAttendanceStore: createSqliteStore(),
+      })
+    );
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('tab-events'));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId(`event-card-${EVENT_ONLINE_ID}`)).toBeTruthy();
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId(`event-card-${EVENT_ONLINE_ID}`));
+    });
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('event-register-button'));
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByTestId(`event-registered-badge-${EVENT_ONLINE_ID}`)
+      ).toBeTruthy();
+      expect(screen.getByTestId('retry-meeting-url-button')).toBeTruthy();
+      expect(
+        within(screen.getByTestId('events-error-banner')).getByText(
+          'Registration confirmed, but failed to load meeting link. Retry loading the link below.'
+        )
+      ).toBeTruthy();
+    });
+    expect(spies.registerRpc).toHaveBeenCalledTimes(1);
+    expect(spies.meetingUrlRpc).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('retry-meeting-url-button'));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('event-meeting-url').props.children).toBe(
+        'https://meet.google.com/ccs-webinar-room'
+      );
+    });
+    expect(spies.registerRpc).toHaveBeenCalledTimes(1);
+    expect(spies.meetingUrlRpc).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('retry-meeting-url-button')).toBeNull();
+  }, 15000);
+
+  it('skips hidden onsite rule drafts when saving online events and protects flyer uploads across org switches', async () => {
+    const officerMemberships: OrgMembership[] = [
+      {
+        id: '99999999-9999-4999-8999-999999999991',
+        organization_id: ORG_ID,
+        profile_id: OFFICER_ID,
+        role: 'officer',
+        status: 'approved',
+        submission_id: null,
+        created_at: '2026-11-01T00:00:00.000Z',
+      },
+      {
+        id: '99999999-9999-4999-8999-999999999992',
+        organization_id: ORG_2_ID,
+        profile_id: OFFICER_ID,
+        role: 'officer',
+        status: 'approved',
+        submission_id: null,
+        created_at: '2026-11-01T00:00:00.000Z',
+      },
+    ];
+    const { client: eventsClient, spies } = createMockEventsClient();
+    const deptOrgClient = createMockDeptOrgClient(officerMemberships, [
+      SAMPLE_ORG,
+      SECOND_ORG,
+    ]);
+
+    let resolveUpload!: (val: CompressImageResponse) => void;
+    const onUploadEventFlyer = jest.fn(
+      () =>
+        new Promise<CompressImageResponse>((resolve) => {
+          resolveUpload = resolve;
+        })
+    );
+
+    const screen = await render(
+      createElement(MyCcsHubScreen, {
+        profile: OFFICER_PROFILE,
+        busy: false,
+        errorMessage: null,
+        onSignOut: jest.fn(),
+        deptOrgClient,
+        eventsClient,
+        offlineAttendanceStore: createSqliteStore(),
+        onUploadEventFlyer,
+      })
+    );
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('tab-events'));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('events-new-button')).toBeTruthy();
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('events-new-button'));
+    });
+
+    // Type invalid onsite rule drafts while in onsite mode, then switch to online.
+    await fireEvent.changeText(
+      screen.getByTestId('event-form-grace-input'),
+      'abc'
+    );
+    await fireEvent.changeText(
+      screen.getByTestId('event-form-autocheckout-input'),
+      ''
+    );
+    await fireEvent.press(screen.getByTestId('event-form-modality-online'));
+    await fireEvent.changeText(
+      screen.getByTestId('event-form-title-input'),
+      'Online With Hidden Drafts'
+    );
+    await fireEvent.changeText(
+      screen.getByTestId('event-form-meeting-url-input'),
+      'https://meet.google.com/hidden-draft-ok'
+    );
+
+    // Start slow flyer upload under Org 1: org pills become disabled and a raced org switch discards stale URL.
+    await fireEvent.changeText(
+      screen.getByTestId('event-form-flyer-uri-input'),
+      'file:///tmp/org1-race.png'
+    );
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('event-form-upload-flyer-button'));
+    });
+    expect(
+      screen.getByTestId(`event-form-org-${ORG_2_ID}`).props.accessibilityState
+        ?.disabled
+    ).toBe(true);
+
+    interface FiberLike {
+      memoizedProps?: Record<string, unknown> | null;
+      return?: FiberLike | null;
+    }
+    let org2Fiber: FiberLike | null | undefined = (
+      screen.getByTestId(`event-form-org-${ORG_2_ID}`) as unknown as {
+        unstable_fiber?: FiberLike;
+      }
+    ).unstable_fiber;
+    while (org2Fiber && typeof org2Fiber.memoizedProps?.onPress !== 'function') {
+      org2Fiber = org2Fiber.return;
+    }
+    await act(async () => {
+      (org2Fiber?.memoizedProps?.onPress as (() => void) | undefined)?.();
+    });
+
+    await act(async () => {
+      resolveUpload({
+        bucket: 'org-media',
+        path: `orgs/${ORG_ID}/flyer/11111111-1111-4111-8111-111111111111.webp`,
+        publicUrl: `https://myccs-project.supabase.co/storage/v1/object/public/org-media/orgs/${ORG_ID}/flyer/11111111-1111-4111-8111-111111111111.webp`,
+        mimeType: 'image/webp',
+        sizeBytes: 1000,
+        width: 800,
+        height: 800,
+        exifStripped: true,
+      });
+    });
+    expect(screen.queryByText('Flyer uploaded.')).toBeNull();
+
+    // Submit online create: invalid hidden onsite drafts do not block, and stale Org 1 flyer_url was discarded.
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('event-form-submit-button'));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId('event-detail-view')).toBeTruthy();
+    });
+    expect(spies.insertEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organization_id: ORG_2_ID,
+        modality: 'online',
+        flyer_url: null,
+        on_time_grace_mins: 15,
+        auto_checkout_mins: 120,
+      })
+    );
+
+    // Edit online event after introducing invalid hidden onsite draft; update omits onsite rules.
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('event-edit-button'));
+    });
+    await fireEvent.press(screen.getByTestId('event-form-modality-onsite'));
+    await fireEvent.changeText(
+      screen.getByTestId('event-form-grace-input'),
+      'bad-grace'
+    );
+    await fireEvent.press(screen.getByTestId('event-form-modality-online'));
+    await fireEvent.changeText(
+      screen.getByTestId('event-form-title-input'),
+      'Online Edited Cleanly'
+    );
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('event-form-submit-button'));
+    });
+    await waitFor(() => {
+      expect(spies.updateEvent).toHaveBeenCalledTimes(1);
+    });
+    const updatePayload = spies.updateEvent.mock.calls[0][1] as Record<
+      string,
+      unknown
+    >;
+    expect(updatePayload.title).toBe('Online Edited Cleanly');
+    expect(updatePayload.on_time_grace_mins).toBeUndefined();
+    expect(updatePayload.late_window_mins).toBeUndefined();
+    expect(updatePayload.cooldown_secs).toBeUndefined();
+    expect(updatePayload.auto_checkout_mins).toBeUndefined();
+  }, 15000);
+
+  it('isolates scanner state across event switches, bounds recent scans with independent rejected list, handles clock_offset_invalid, and preserves manual input on scan write failure', async () => {
+    const store = createSqliteStore();
+    const otherEventId = '99999999-9999-4999-8999-999999999998';
+    const baseEvents = makeBaseEvents();
+    baseEvents.push({
+      ...baseEvents[0],
+      id: otherEventId,
+      title: 'Secondary Onsite Event',
+    });
+
+    await store.saveEventBootstrapCache(
+      {
+        eventId: EVENT_ONSITE_ID,
+        organizationId: ORG_ID,
+        title: 'CCS General Assembly',
+        startsAt: '2026-12-05T01:00:00.000Z',
+        endsAt: '2026-12-05T04:00:00.000Z',
+        onTimeGraceMins: 15,
+        lateWindowMins: 30,
+        cooldownSecs: 300,
+        autoCheckoutMins: 120,
+        clockOffsetMs: 0,
+        serverNowAtSync: '2026-12-05T01:05:00.000Z',
+        syncedAt: '2026-12-05T01:05:00.000Z',
+      },
+      [
+        {
+          profileId: STUDENT_ID,
+          displayName: 'Juan Dela Cruz',
+          qrTokenDigest: computeEventQrTokenDigest(
+            EVENT_ONSITE_ID,
+            STUDENT_QR_TOKEN
+          ),
+          isRegistered: true,
+        },
+      ]
+    );
+
+    const rejectedScanId = 'cccccccc-0000-4000-8000-000000000000';
+    await store.enqueueScan({
+      clientScanId: rejectedScanId,
+      eventId: EVENT_ONSITE_ID,
+      studentProfileId: UNVERIFIED_STUDENT_ID,
+      qrToken: UNVERIFIED_QR_TOKEN,
+      adjustedScannedAt: '2026-12-05T01:00:00.000Z',
+      clockOffsetMs: 0,
+      scanKind: 'check_in',
+      provisionalStatus: 'present',
+      verifiedOffline: false,
+      displayName: null,
+    });
+    await store.applySyncBatchOutcome(EVENT_ONSITE_ID, {
+      acknowledgedClientScanIds: [],
+      rejections: [
+        {
+          clientScanId: rejectedScanId,
+          reason: 'token_mismatch',
+          message: 'Revoked token outside recent 10',
+        },
+      ],
+      syncedAtIso: '2026-12-05T01:00:30.000Z',
+    });
+
+    for (let i = 1; i <= 11; i += 1) {
+      const scanId = `cccccccc-0000-4000-8000-${String(i).padStart(12, '0')}`;
+      await store.enqueueScan({
+        clientScanId: scanId,
+        eventId: EVENT_ONSITE_ID,
+        studentProfileId: STUDENT_ID,
+        qrToken: STUDENT_QR_TOKEN,
+        adjustedScannedAt: new Date(
+          Date.parse('2026-12-05T01:01:00.000Z') + i * 60_000
+        ).toISOString(),
+        clockOffsetMs: 0,
+        scanKind: 'check_in',
+        provisionalStatus: 'present',
+        verifiedOffline: true,
+        displayName: 'Juan Dela Cruz',
+      });
+    }
+
+    const { client: eventsClient } = createMockEventsClient({
+      initialEvents: baseEvents,
+    });
+
+    let hookApi!: UseEventsAndAttendanceResult;
+    let setHookRoute!: Dispatch<SetStateAction<MobileHubRoute>>;
+    function Harness() {
+      const [route, setRoute] = useState<MobileHubRoute>({
+        tab: 'events',
+        view: { kind: 'scanner', eventId: EVENT_ONSITE_ID },
+      });
+      setHookRoute = setRoute;
+      hookApi = useEventsAndAttendance({
+        actor: {
+          profileId: OFFICER_ID,
+          role: 'officer',
+          memberships: [
+            {
+              organization_id: ORG_ID,
+              role: 'officer',
+              status: 'approved',
+            },
+          ],
+        },
+        route,
+        setRoute,
+        hasDeptOrgClient: false,
+        eventsClient,
+        offlineStore: store,
+        nowMs: () => Date.parse('2026-12-05T01:30:00.000Z'),
+      });
+      return null;
+    }
+
+    await render(createElement(Harness));
+    await waitFor(() => {
+      expect(hookApi.scannerCache?.eventId).toBe(EVENT_ONSITE_ID);
+      expect(hookApi.scannerScans).toHaveLength(10);
+      expect(hookApi.scannerRejectedScans).toHaveLength(1);
+    });
+    expect(hookApi.scannerPendingCount).toBe(11);
+    expect(hookApi.scannerRejectedScans[0].clientScanId).toBe(rejectedScanId);
+
+    // Switching to another event's scanner immediately gates/clears Event A state even while Event B loads,
+    // and detached refreshEvents pending count from Event A does not leak into Event B.
+    let releaseEventBPending!: (count: number) => void;
+    let releaseEventAPending!: (count: number) => void;
+    const origCountPending = store.countPendingScans.bind(store);
+    const countSpy = jest
+      .spyOn(store, 'countPendingScans')
+      .mockImplementation(async (evtId?: string) => {
+        if (evtId === otherEventId) {
+          return new Promise<number>((resolve) => {
+            releaseEventBPending = resolve;
+          });
+        }
+        if (evtId === EVENT_ONSITE_ID) {
+          return new Promise<number>((resolve) => {
+            releaseEventAPending = resolve;
+          });
+        }
+        return origCountPending(evtId);
+      });
+
+    let detachedRefresh!: Promise<void>;
+    await act(async () => {
+      detachedRefresh = hookApi.refreshEvents();
+    });
+    await act(async () => {
+      setHookRoute({
+        tab: 'events',
+        view: { kind: 'scanner', eventId: otherEventId },
+      });
+    });
+
+    expect(hookApi.scannerCache).toBeNull();
+    expect(hookApi.scannerScans).toEqual([]);
+    expect(hookApi.scannerRejectedScans).toEqual([]);
+    expect(hookApi.scannerPendingCount).toBe(0);
+
+    await act(async () => {
+      releaseEventAPending(99);
+      await detachedRefresh;
+    });
+    expect(hookApi.scannerPendingCount).toBe(0);
+
+    await act(async () => {
+      releaseEventBPending(0);
+    });
+    await waitFor(() => {
+      expect(hookApi.scannerBusy).toBe(false);
+    });
+    countSpy.mockRestore();
+
+    // Switch back to EVENT_ONSITE_ID and verify manual input retention vs history-read failure behavior.
+    await act(async () => {
+      setHookRoute({
+        tab: 'events',
+        view: { kind: 'scanner', eventId: EVENT_ONSITE_ID },
+      });
+    });
+    await waitFor(() => {
+      expect(hookApi.scannerCache?.eventId).toBe(EVENT_ONSITE_ID);
+    });
+
+    // Save an out-of-range clock offset cache and verify OfficerQrScannerView renders clock_offset_invalid banner.
+    await store.saveEventBootstrapCache(
+      {
+        eventId: otherEventId,
+        organizationId: ORG_ID,
+        title: 'Bad Offset Event',
+        startsAt: '2026-12-05T01:00:00.000Z',
+        endsAt: '2026-12-05T04:00:00.000Z',
+        onTimeGraceMins: 15,
+        lateWindowMins: 30,
+        cooldownSecs: 300,
+        autoCheckoutMins: 120,
+        clockOffsetMs: MAX_CLOCK_OFFSET_ABS_MS + 10,
+        serverNowAtSync: '2026-12-05T01:05:00.000Z',
+        syncedAt: '2026-12-05T01:05:00.000Z',
+      },
+      []
+    );
+    const invalidOffsetView = await render(
+      createElement(OfficerQrScannerView, {
+        event: null,
+        eventId: otherEventId,
+        cache: null,
+        rosterCount: 0,
+        pendingCount: 0,
+        scans: [],
+        rejectedScans: hookApi.scannerRejectedScans,
+        lastScanResult: {
+          decision: {
+            outcome: 'clock_offset_invalid',
+            reason: 'Cached device clock offset is out of range.',
+          },
+          queuedScan: null,
+          pendingCount: 0,
+        },
+        lastSyncSummary: null,
+        busy: false,
+        errorMessage: null,
+        onBack: jest.fn(),
+        onBootstrap: jest.fn(),
+        onScan: jest.fn(),
+        onSyncPending: jest.fn(),
+      })
+    );
+    expect(
+      within(invalidOffsetView.getByTestId('scanner-feedback-card')).getByText(
+        'CLOCK OFFSET INVALID'
+      )
+    ).toBeTruthy();
+    expect(
+      within(invalidOffsetView.getByTestId('scanner-rejected-list')).getByText(
+        'Revoked token outside recent 10'
+      )
+    ).toBeTruthy();
+
+    // OfficerQrScannerView retains qrInput when onScan returns false (write error) and clears when onScan returns true (even on history error).
+    const writeSpy = jest
+      .spyOn(store, 'withSerializedTransaction')
+      .mockRejectedValueOnce(new Error('SQLite disk busy'));
+    const scannerView = await render(
+      createElement(OfficerQrScannerView, {
+        event: baseEvents[0],
+        eventId: EVENT_ONSITE_ID,
+        cache: hookApi.scannerCache,
+        rosterCount: 1,
+        pendingCount: hookApi.scannerPendingCount,
+        scans: hookApi.scannerScans,
+        rejectedScans: hookApi.scannerRejectedScans,
+        lastScanResult: hookApi.lastScanResult,
+        lastSyncSummary: null,
+        busy: false,
+        errorMessage: null,
+        onBack: jest.fn(),
+        onBootstrap: jest.fn(),
+        onScan: (token) => hookApi.handleOfflineScan(EVENT_ONSITE_ID, token),
+        onSyncPending: jest.fn(),
+      })
+    );
+
+    await act(async () => {
+      fireEvent.changeText(
+        scannerView.getByTestId('scanner-qr-input'),
+        STUDENT_QR_TOKEN
+      );
+    });
+    await act(async () => {
+      fireEvent.press(scannerView.getByTestId('scanner-submit-button'));
+    });
+    expect(hookApi.scannerError).toBe('SQLite disk busy');
+    expect(scannerView.getByTestId('scanner-qr-input').props.value).toBe(
+      STUDENT_QR_TOKEN
+    );
+    writeSpy.mockRestore();
+
+    const historySpy = jest
+      .spyOn(store, 'listRecentScansForEvent')
+      .mockRejectedValueOnce(new Error('History read timeout'));
+    await act(async () => {
+      fireEvent.press(scannerView.getByTestId('scanner-submit-button'));
+    });
+    expect(hookApi.lastScanResult?.decision.outcome).toBe('accepted_check_out');
+    expect(hookApi.scannerPendingCount).toBe(12);
+    expect(hookApi.scannerError).toBe('History read timeout');
+    expect(scannerView.getByTestId('scanner-qr-input').props.value).toBe('');
+    historySpy.mockRestore();
+  }, 15000);
+
+  it('filters student attendance records by event_id in the database query', async () => {
+    const { client: eventsClient, spies } = createMockEventsClient({
+      initialAttendance: [
+        {
+          id: ATT_RECORD_ID,
+          event_id: EVENT_ONSITE_ID,
+          student_profile_id: STUDENT_ID,
+          checked_in_at: '2026-12-05T01:05:00.000Z',
+          checked_out_at: null,
+          checkout_source: null,
+          status: 'present',
+        },
+        {
+          id: ATT_RECORD_2_ID,
+          event_id: EVENT_ONLINE_ID,
+          student_profile_id: STUDENT_ID,
+          checked_in_at: '2026-12-06T06:05:00.000Z',
+          checked_out_at: null,
+          checkout_source: null,
+          status: 'present',
+        },
+      ],
+    });
+
+    let hookApi!: UseEventsAndAttendanceResult;
+    function Harness() {
+      const [route, setRoute] = useState<MobileHubRoute>({
+        tab: 'events',
+        view: { kind: 'detail', eventId: EVENT_ONSITE_ID },
+      });
+      hookApi = useEventsAndAttendance({
+        actor: {
+          profileId: STUDENT_ID,
+          role: 'student',
+          memberships: [],
+        },
+        route,
+        setRoute,
+        hasDeptOrgClient: false,
+        eventsClient,
+      });
+      return null;
+    }
+
+    await render(createElement(Harness));
+    await waitFor(() => {
+      expect(hookApi.selectedEventAttendance).toHaveLength(1);
+    });
+    expect(hookApi.selectedEventAttendance[0].id).toBe(ATT_RECORD_ID);
+    expect(spies.attendanceEq).toHaveBeenCalledWith(
+      'student_profile_id',
+      STUDENT_ID
+    );
+    expect(spies.attendanceEq).toHaveBeenCalledWith(
+      'event_id',
+      EVENT_ONSITE_ID
+    );
+  });
 });

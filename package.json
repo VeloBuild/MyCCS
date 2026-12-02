@@ -25,6 +25,8 @@
     "typescript": "~6.0.3"
   },
   "overrides": {
+    "cross-spawn": "^7.1.1",
+    "ws@7": "^7.5.14",
     "glob@10": {
       "minimatch": "^11.0.9"
     },

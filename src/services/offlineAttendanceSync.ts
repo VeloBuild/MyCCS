@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  MAX_CLOCK_OFFSET_ABS_MS,
   MAX_SYNC_SCANS_PER_BATCH,
   computeClockOffsetMs,
   evaluateLocalScan,
@@ -50,7 +51,8 @@ export interface ScanStudentQrOfflineParams {
 
 export type OfflineScanDecision =
   | LocalScanDecision
-  | { outcome: 'cache_missing'; reason: string };
+  | { outcome: 'cache_missing'; reason: string }
+  | { outcome: 'clock_offset_invalid'; reason: string };
 
 export type ScanStudentQrOfflineResult =
   | {
@@ -83,6 +85,12 @@ export interface FlushPendingScansParams {
   maxBatches?: number;
 }
 
+export interface InvalidOffsetScanSummary {
+  clientScanId: string;
+  clockOffsetMs: number;
+  message: string;
+}
+
 export interface FlushPendingScansResult {
   batchesUploaded: number;
   acceptedCount: number;
@@ -91,6 +99,7 @@ export interface FlushPendingScansResult {
   skewFlaggedCount: number;
   remainingPendingCount: number;
   rejectedScans: RejectedAttendanceScan[];
+  invalidOffsetScans: InvalidOffsetScanSummary[];
   reconciledRecords: AttendanceRecord[];
 }
 
@@ -117,6 +126,13 @@ function generateUuidV4(): string {
 
   throw new Error(
     'Cryptographically secure random generator is required to create client_scan_id UUIDs.'
+  );
+}
+
+function isValidClockOffsetMs(clockOffsetMs: number): boolean {
+  return (
+    Number.isSafeInteger(clockOffsetMs) &&
+    Math.abs(clockOffsetMs) <= MAX_CLOCK_OFFSET_ABS_MS
   );
 }
 
@@ -150,6 +166,11 @@ export async function syncEventBootstrapToOfflineCache(
   const deviceMidMs = Math.round((t0 + t1) / 2);
   const serverNowMs = Date.parse(bootstrap.serverNow);
   const clockOffsetMs = computeClockOffsetMs(serverNowMs, deviceMidMs);
+  if (!isValidClockOffsetMs(clockOffsetMs)) {
+    throw new Error(
+      'Device clock offset exceeds allowed bounds. Correct your device date and time before syncing offline attendance.'
+    );
+  }
   const syncedAt = new Date(t1).toISOString();
 
   const cache: CachedEventAttendanceConfig = {
@@ -192,6 +213,19 @@ export async function scanStudentQrOffline(
           outcome: 'cache_missing',
           reason:
             'Event attendance cache is not synced yet. Connect online to download the event roster and clock offset.',
+        },
+        queuedScan: null,
+        pendingCount,
+      };
+    }
+
+    if (!isValidClockOffsetMs(cache.clockOffsetMs)) {
+      const pendingCount = await tx.countPendingScans(cache.eventId);
+      return {
+        decision: {
+          outcome: 'clock_offset_invalid',
+          reason:
+            'Cached device clock offset is out of range. Correct your device clock and re-sync the pre-event cache.',
         },
         queuedScan: null,
         pendingCount,
@@ -300,33 +334,69 @@ export async function flushPendingScansForEvent(
 
   const initialPendingCount =
     await params.store.countPendingScans(normalizedEventId);
-  const maxIterations =
+  const maxUploadBatches =
     params.maxBatches !== undefined &&
     Number.isInteger(params.maxBatches) &&
     params.maxBatches > 0
       ? params.maxBatches
-      : Math.max(20, Math.ceil(initialPendingCount / effectiveBatchSize) + 5);
+      : Number.POSITIVE_INFINITY;
+  const maxLoopIterations = Math.max(
+    20,
+    Math.ceil(initialPendingCount / effectiveBatchSize) + 5
+  ) + (Number.isFinite(maxUploadBatches) ? maxUploadBatches : 0);
 
   let batchesUploaded = 0;
   let acceptedCount = 0;
   let duplicateCount = 0;
   let rejectedCount = 0;
   let skewFlaggedCount = 0;
+  let pendingOffset = 0;
+  const seenInvalidIds = new Set<string>();
   const rejectedScans: RejectedAttendanceScan[] = [];
+  const invalidOffsetScans: InvalidOffsetScanSummary[] = [];
   const reconciledByStudentId = new Map<string, AttendanceRecord>();
 
   let hitLoopGuard = true;
-  for (let iteration = 0; iteration < maxIterations; iteration += 1) {
+  for (
+    let iteration = 0;
+    iteration < maxLoopIterations && batchesUploaded < maxUploadBatches;
+    iteration += 1
+  ) {
     const pendingChunk = await params.store.listPendingScans(
       normalizedEventId,
-      effectiveBatchSize
+      effectiveBatchSize,
+      pendingOffset
     );
     if (pendingChunk.length === 0) {
       hitLoopGuard = false;
       break;
     }
 
-    const scans: SyncAttendanceScanInput[] = pendingChunk.map((row) => ({
+    const uploadableChunk: LocalAttendanceScanRow[] = [];
+    for (const row of pendingChunk) {
+      const scanIdKey = row.clientScanId.toLowerCase();
+      if (seenInvalidIds.has(scanIdKey)) {
+        pendingOffset += 1;
+        continue;
+      }
+      if (!isValidClockOffsetMs(row.clockOffsetMs)) {
+        seenInvalidIds.add(scanIdKey);
+        invalidOffsetScans.push({
+          clientScanId: row.clientScanId,
+          clockOffsetMs: row.clockOffsetMs,
+          message: `Queued scan ${row.clientScanId} has out-of-range clockOffsetMs (${row.clockOffsetMs}).`,
+        });
+        pendingOffset += 1;
+        continue;
+      }
+      uploadableChunk.push(row);
+    }
+
+    if (uploadableChunk.length === 0) {
+      continue;
+    }
+
+    const scans: SyncAttendanceScanInput[] = uploadableChunk.map((row) => ({
       clientScanId: row.clientScanId,
       qrToken: row.qrToken,
       adjustedScannedAt: row.adjustedScannedAt,
@@ -345,7 +415,7 @@ export async function flushPendingScansForEvent(
     }
 
     const submittedIds = new Set(
-      pendingChunk.map((row) => row.clientScanId.toLowerCase())
+      uploadableChunk.map((row) => row.clientScanId.toLowerCase())
     );
     const chunkRejections = response.rejectedScans.filter((item) =>
       submittedIds.has(item.clientScanId.toLowerCase())
@@ -353,7 +423,26 @@ export async function flushPendingScansForEvent(
     const rejectedIdSet = new Set(
       chunkRejections.map((item) => item.clientScanId.toLowerCase())
     );
-    const acknowledgedClientScanIds = pendingChunk
+    if (
+      chunkRejections.length !== response.rejectedScans.length ||
+      rejectedIdSet.size !== response.rejectedScans.length
+    ) {
+      throw new Error(
+        'Attendance sync response contained duplicate or unrecognized rejected scan IDs.'
+      );
+    }
+    if (
+      response.acceptedCount +
+        response.duplicateCount +
+        response.rejectedCount !==
+      uploadableChunk.length
+    ) {
+      throw new Error(
+        'Attendance sync response counts did not account for every scan in the uploaded batch.'
+      );
+    }
+
+    const acknowledgedClientScanIds = uploadableChunk
       .map((row) => row.clientScanId.toLowerCase())
       .filter((id) => !rejectedIdSet.has(id));
 
@@ -390,7 +479,7 @@ export async function flushPendingScansForEvent(
 
   const remainingPendingCount =
     await params.store.countPendingScans(normalizedEventId);
-  if (hitLoopGuard && remainingPendingCount > 0) {
+  if (hitLoopGuard && remainingPendingCount > seenInvalidIds.size) {
     throw new Error(
       'Attendance sync aborted after exceeding maximum batch iteration guard.'
     );
@@ -404,6 +493,7 @@ export async function flushPendingScansForEvent(
     skewFlaggedCount,
     remainingPendingCount,
     rejectedScans,
+    invalidOffsetScans,
     reconciledRecords: Array.from(reconciledByStudentId.values()),
   };
 }

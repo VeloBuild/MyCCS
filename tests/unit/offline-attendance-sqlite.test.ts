@@ -4,6 +4,7 @@ import {
   computeEventQrTokenDigest,
   type AttendanceStatus,
 } from '../../shared/attendance-engine';
+import { MAX_CLOCK_OFFSET_ABS_MS } from '../../supabase/functions/_shared/attendance-engine';
 import type {
   AttendanceRecord,
   EventBootstrapResponse,
@@ -997,6 +998,7 @@ describe('Offline SQLite attendance store & sync orchestrator (real node:sqlite)
       skewFlaggedCount: 0,
       remainingPendingCount: 0,
       rejectedScans: [],
+      invalidOffsetScans: [],
       reconciledRecords: [],
     });
   });
@@ -1183,6 +1185,300 @@ describe('Offline SQLite attendance store & sync orchestrator (real node:sqlite)
         value: originalCrypto,
       });
     }
+  });
+
+  it('rejects enqueueScan collisions with mismatched immutable fields while staying idempotent after qr_token scrub', async () => {
+    const scanId = makeUuid(501);
+    const baseScan = {
+      clientScanId: scanId,
+      eventId: EVENT_ONSITE_ID,
+      studentProfileId: STUDENT_A_ID,
+      qrToken: TOKEN_A,
+      adjustedScannedAt: EVENT_START_ISO,
+      clockOffsetMs: 1500,
+      scanKind: 'check_in' as const,
+      provisionalStatus: 'present' as const,
+      verifiedOffline: true,
+      displayName: 'Juan Dela Cruz',
+      createdAt: EVENT_START_ISO,
+    };
+
+    await store.enqueueScan(baseScan);
+
+    await expect(
+      store.enqueueScan({ ...baseScan, studentProfileId: STUDENT_B_ID })
+    ).rejects.toThrow(/studentProfileId/);
+    await expect(
+      store.enqueueScan({
+        ...baseScan,
+        adjustedScannedAt: new Date(EVENT_START_MS + 60_000).toISOString(),
+      })
+    ).rejects.toThrow(/adjustedScannedAt/);
+    await expect(
+      store.enqueueScan({ ...baseScan, clockOffsetMs: 0 })
+    ).rejects.toThrow(/clockOffsetMs/);
+    await expect(
+      store.enqueueScan({ ...baseScan, scanKind: 'check_out' })
+    ).rejects.toThrow(/scanKind/);
+    await expect(
+      store.enqueueScan({ ...baseScan, provisionalStatus: 'late' })
+    ).rejects.toThrow(/provisionalStatus/);
+    await expect(
+      store.enqueueScan({ ...baseScan, verifiedOffline: false })
+    ).rejects.toThrow(/verifiedOffline/);
+
+    // Scrub qr_token via sync outcome, then replay the exact scan with original qrToken.
+    await store.applySyncBatchOutcome(EVENT_ONSITE_ID, {
+      acknowledgedClientScanIds: [scanId],
+      rejections: [],
+      syncedAtIso: EVENT_START_ISO,
+    });
+
+    const replayed = await store.enqueueScan({
+      ...baseScan,
+      adjustedScannedAt: '2026-12-10T17:00:00+08:00',
+    });
+    expect(replayed.syncState).toBe('synced');
+    expect(replayed.qrToken).toBe('');
+  });
+
+  it('queries bounded recent scans (limit 10) and paginated rejected scans independently of countPendingScans', async () => {
+    const scanIds: string[] = [];
+    for (let i = 0; i < 12; i += 1) {
+      const scanId = makeUuid(600 + i);
+      scanIds.push(scanId);
+      await store.enqueueScan({
+        clientScanId: scanId,
+        eventId: EVENT_ONSITE_ID,
+        studentProfileId: STUDENT_A_ID,
+        qrToken: TOKEN_A,
+        adjustedScannedAt: new Date(EVENT_START_MS + i * 60_000).toISOString(),
+        clockOffsetMs: 0,
+        scanKind: 'check_in',
+        provisionalStatus: 'present',
+        verifiedOffline: true,
+        displayName: 'Juan Dela Cruz',
+      });
+    }
+
+    await store.applySyncBatchOutcome(EVENT_ONSITE_ID, {
+      acknowledgedClientScanIds: scanIds.slice(2, 11),
+      rejections: [
+        {
+          clientScanId: scanIds[0],
+          reason: 'token_mismatch',
+          message: 'Oldest rejected scan.',
+        },
+        {
+          clientScanId: scanIds[1],
+          reason: 'invalid_qr_signature',
+          message: 'Second rejected scan.',
+        },
+      ],
+      syncedAtIso: EVENT_START_ISO,
+    });
+
+    const recent = await store.listRecentScansForEvent(EVENT_ONSITE_ID);
+    expect(recent).toHaveLength(10);
+    expect(recent[0].clientScanId).toBe(scanIds[11]);
+    expect(recent[9].clientScanId).toBe(scanIds[2]);
+    expect(recent.some((row) => row.syncState === 'rejected')).toBe(false);
+
+    const rejectedPage1 = await store.listRejectedScansForEvent(
+      EVENT_ONSITE_ID,
+      1,
+      0
+    );
+    const rejectedPage2 = await store.listRejectedScansForEvent(
+      EVENT_ONSITE_ID,
+      1,
+      1
+    );
+    expect(rejectedPage1.map((row) => row.clientScanId)).toEqual([scanIds[1]]);
+    expect(rejectedPage2.map((row) => row.clientScanId)).toEqual([scanIds[0]]);
+    expect(await store.countPendingScans(EVENT_ONSITE_ID)).toBe(1);
+  });
+
+  it('rejects out-of-range clock offsets during bootstrap, offline scan, and flush isolation, and aborts on batch count mismatches', async () => {
+    const bootstrap = makeBootstrapResponse();
+    await expect(
+      syncEventBootstrapToOfflineCache({
+        client: createBootstrapClient(bootstrap),
+        store,
+        eventId: EVENT_ONSITE_ID,
+        nowMs: () =>
+          Date.parse(bootstrap.serverNow) - (MAX_CLOCK_OFFSET_ABS_MS + 1000),
+      })
+    ).rejects.toThrow(
+      'Device clock offset exceeds allowed bounds. Correct your device date and time before syncing offline attendance.'
+    );
+    expect(await store.getEventCache(EVENT_ONSITE_ID)).toBeNull();
+
+    await store.saveEventBootstrapCache(
+      {
+        eventId: EVENT_ONSITE_ID,
+        organizationId: ORG_ID,
+        title: bootstrap.event.title,
+        startsAt: bootstrap.event.starts_at,
+        endsAt: bootstrap.event.ends_at,
+        onTimeGraceMins: bootstrap.event.on_time_grace_mins,
+        lateWindowMins: bootstrap.event.late_window_mins,
+        cooldownSecs: bootstrap.event.cooldown_secs,
+        autoCheckoutMins: bootstrap.event.auto_checkout_mins,
+        clockOffsetMs: MAX_CLOCK_OFFSET_ABS_MS + 1,
+        serverNowAtSync: bootstrap.serverNow,
+        syncedAt: bootstrap.serverNow,
+      },
+      bootstrap.roster
+    );
+
+    const invalidOffsetScan = await scanStudentQrOffline({
+      store,
+      eventId: EVENT_ONSITE_ID,
+      rawQrToken: TOKEN_A,
+      nowMs: () => EVENT_START_MS,
+      generateScanId: () => makeUuid(710),
+    });
+    expect(invalidOffsetScan).toEqual({
+      decision: {
+        outcome: 'clock_offset_invalid',
+        reason:
+          'Cached device clock offset is out of range. Correct your device clock and re-sync the pre-event cache.',
+      },
+      queuedScan: null,
+      pendingCount: 0,
+    });
+
+    const invalidQueuedId = makeUuid(711);
+    const validQueuedId1 = makeUuid(712);
+    const validQueuedId2 = makeUuid(713);
+    await store.enqueueScan({
+      clientScanId: invalidQueuedId,
+      eventId: EVENT_ONSITE_ID,
+      studentProfileId: STUDENT_A_ID,
+      qrToken: TOKEN_A,
+      adjustedScannedAt: EVENT_START_ISO,
+      clockOffsetMs: MAX_CLOCK_OFFSET_ABS_MS + 5,
+      scanKind: 'check_in',
+      provisionalStatus: 'present',
+      verifiedOffline: true,
+      displayName: 'Juan Dela Cruz',
+    });
+    await store.enqueueScan({
+      clientScanId: validQueuedId1,
+      eventId: EVENT_ONSITE_ID,
+      studentProfileId: STUDENT_B_ID,
+      qrToken: TOKEN_B,
+      adjustedScannedAt: new Date(EVENT_START_MS + 60_000).toISOString(),
+      clockOffsetMs: 0,
+      scanKind: 'check_in',
+      provisionalStatus: 'present',
+      verifiedOffline: true,
+      displayName: 'Maria Santos',
+    });
+    await store.enqueueScan({
+      clientScanId: validQueuedId2,
+      eventId: EVENT_ONSITE_ID,
+      studentProfileId: STUDENT_C_ID,
+      qrToken: TOKEN_C,
+      adjustedScannedAt: new Date(EVENT_START_MS + 120_000).toISOString(),
+      clockOffsetMs: 0,
+      scanKind: 'check_in',
+      provisionalStatus: 'present',
+      verifiedOffline: true,
+      displayName: 'Elena Reyes',
+    });
+
+    const uploadedIds: string[] = [];
+    const isolatedResult = await flushPendingScansForEvent({
+      store,
+      eventId: EVENT_ONSITE_ID,
+      batchSize: 1,
+      uploadBatch: async (req) => {
+        uploadedIds.push(...req.scans.map((scan) => scan.clientScanId));
+        return {
+          eventId: EVENT_ONSITE_ID,
+          acceptedCount: req.scans.length,
+          duplicateCount: 0,
+          rejectedCount: 0,
+          skewFlaggedCount: 0,
+          rejectedScans: [],
+          reconciledRecords: [],
+        };
+      },
+    });
+
+    expect(uploadedIds).toEqual([validQueuedId1, validQueuedId2]);
+    expect(isolatedResult.batchesUploaded).toBe(2);
+    expect(isolatedResult.acceptedCount).toBe(2);
+    expect(isolatedResult.remainingPendingCount).toBe(1);
+    expect(isolatedResult.invalidOffsetScans).toEqual([
+      {
+        clientScanId: invalidQueuedId,
+        clockOffsetMs: MAX_CLOCK_OFFSET_ABS_MS + 5,
+        message: `Queued scan ${invalidQueuedId} has out-of-range clockOffsetMs (${MAX_CLOCK_OFFSET_ABS_MS + 5}).`,
+      },
+    ]);
+
+    const preservedPending = await store.listPendingScans(EVENT_ONSITE_ID);
+    expect(preservedPending).toHaveLength(1);
+    expect(preservedPending[0].clientScanId).toBe(invalidQueuedId);
+    expect(preservedPending[0].qrToken).toBe(TOKEN_A);
+
+    // Unaccounted batch counts or unrecognized rejected IDs must abort and keep rows pending.
+    const countMismatchScanId = makeUuid(714);
+    await store.enqueueScan({
+      clientScanId: countMismatchScanId,
+      eventId: EVENT_ONSITE_ID,
+      studentProfileId: STUDENT_C_ID,
+      qrToken: TOKEN_C,
+      adjustedScannedAt: new Date(EVENT_START_MS + 180_000).toISOString(),
+      clockOffsetMs: 0,
+      scanKind: 'check_in',
+      provisionalStatus: 'present',
+      verifiedOffline: true,
+      displayName: 'Elena Reyes',
+    });
+
+    await expect(
+      flushPendingScansForEvent({
+        store,
+        eventId: EVENT_ONSITE_ID,
+        uploadBatch: async () => ({
+          eventId: EVENT_ONSITE_ID,
+          acceptedCount: 0,
+          duplicateCount: 0,
+          rejectedCount: 0,
+          skewFlaggedCount: 0,
+          rejectedScans: [],
+          reconciledRecords: [],
+        }),
+      })
+    ).rejects.toThrow(/did not account for every scan/);
+
+    await expect(
+      flushPendingScansForEvent({
+        store,
+        eventId: EVENT_ONSITE_ID,
+        uploadBatch: async () => ({
+          eventId: EVENT_ONSITE_ID,
+          acceptedCount: 0,
+          duplicateCount: 0,
+          rejectedCount: 1,
+          skewFlaggedCount: 0,
+          rejectedScans: [
+            {
+              clientScanId: makeUuid(999),
+              reason: 'token_mismatch',
+              message: 'Foreign scan ID',
+            },
+          ],
+          reconciledRecords: [],
+        }),
+      })
+    ).rejects.toThrow(/duplicate or unrecognized rejected scan IDs/);
+
+    expect(await store.countPendingScans(EVENT_ONSITE_ID)).toBe(2);
   });
 });
 
@@ -1422,7 +1718,12 @@ describe('Events service (src/services/events.ts)', () => {
     };
     const bootstrap = makeBootstrapResponse();
     let capacityFull = false;
-    const queries: Array<{ columns: string; eqCol?: string; eqVal?: unknown; limit?: number }> = [];
+    const queries: Array<{
+      columns: string;
+      filters: Array<{ col: string; val: unknown }>;
+      orderedBeforeLimit?: boolean;
+      limit?: number;
+    }> = [];
 
     const client: EventsSupabaseClient = {
       auth: {
@@ -1439,13 +1740,19 @@ describe('Events service (src/services/events.ts)', () => {
           select(columns = '') {
             const tracker: {
               columns: string;
-              eqCol?: string;
-              eqVal?: unknown;
+              filters: Array<{ col: string; val: unknown }>;
+              orderedBeforeLimit?: boolean;
               limit?: number;
-            } = { columns };
+            } = { columns, filters: [] };
             queries.push(tracker);
             const terminal = {
+              eq(col: string, val: unknown) {
+                expect(tracker.orderedBeforeLimit).toBeUndefined();
+                tracker.filters.push({ col, val });
+                return terminal;
+              },
               order() {
+                tracker.orderedBeforeLimit = true;
                 return terminal;
               },
               async limit(count: number) {
@@ -1464,11 +1771,11 @@ describe('Events service (src/services/events.ts)', () => {
             };
             return {
               eq(col, val) {
-                tracker.eqCol = col;
-                tracker.eqVal = val;
+                tracker.filters.push({ col, val });
                 return terminal;
               },
               order() {
+                tracker.orderedBeforeLimit = true;
                 return terminal;
               },
             };
@@ -1527,14 +1834,29 @@ describe('Events service (src/services/events.ts)', () => {
     const eventRecords = await fetchEventAttendanceRecords(client, EVENT_ONSITE_ID);
     expect(eventRecords).toEqual([sampleRecord]);
     expect(queries[0].columns).not.toContain('*');
-    expect(queries[0].eqCol).toBe('event_id');
+    expect(queries[0].filters).toEqual([{ col: 'event_id', val: EVENT_ONSITE_ID }]);
     expect(queries[0].limit).toBe(1000);
 
     const myRecords = await fetchMyAttendanceRecords(client);
     expect(myRecords).toEqual([sampleRecord]);
-    expect(queries[1].eqCol).toBe('student_profile_id');
-    expect(queries[1].eqVal).toBe(STUDENT_A_ID);
+    expect(queries[1].filters).toEqual([
+      { col: 'student_profile_id', val: STUDENT_A_ID },
+    ]);
     expect(queries[1].limit).toBe(1000);
+
+    const myEventRecords = await fetchMyAttendanceRecords(
+      client,
+      STUDENT_A_ID,
+      25,
+      EVENT_ONSITE_ID
+    );
+    expect(myEventRecords).toEqual([sampleRecord]);
+    expect(queries[2].filters).toEqual([
+      { col: 'student_profile_id', val: STUDENT_A_ID },
+      { col: 'event_id', val: EVENT_ONSITE_ID },
+    ]);
+    expect(queries[2].orderedBeforeLimit).toBe(true);
+    expect(queries[2].limit).toBe(25);
   });
 
   it('validates HTTP/Zod boundaries in syncAttendanceScansBatch', async () => {
@@ -1550,15 +1872,18 @@ describe('Events service (src/services/events.ts)', () => {
       ],
     };
 
-    // Rejects secret key in client sync call.
+    // Rejects secret key in client sync call before invoking fetch.
+    const secretKeyFetchMock = jest.fn();
     await expect(
       syncAttendanceScansBatch({
         supabaseUrl: SUPABASE_URL,
         publishableKey: 'sb_secret_forbidden',
         accessToken: ACCESS_TOKEN,
         request: validRequest,
+        fetchFn: secretKeyFetchMock as unknown as typeof fetch,
       })
-    ).rejects.toThrow();
+    ).rejects.toThrow(/sb_secret_/i);
+    expect(secretKeyFetchMock).not.toHaveBeenCalled();
 
     // Propagates JSON server error cleanly.
     await expect(
@@ -1683,6 +2008,9 @@ describe('Events service (src/services/events.ts)', () => {
         return {
           select() {
             const terminal = {
+              eq() {
+                return terminal;
+              },
               order() {
                 return terminal;
               },
@@ -1811,6 +2139,9 @@ describe('Events service (src/services/events.ts)', () => {
           return {
             select() {
               const terminal = {
+                eq() {
+                  return terminal;
+                },
                 order() {
                   return terminal;
                 },

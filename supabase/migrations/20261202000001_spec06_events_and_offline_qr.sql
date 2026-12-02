@@ -197,7 +197,9 @@ SET search_path = public
 AS $$
 DECLARE
   v_match text[];
+  v_origin text;
   v_object_name text;
+  v_configured_origin text;
 BEGIN
   IF NEW.flyer_url IS NOT NULL
      AND (
@@ -212,14 +214,42 @@ BEGIN
 
     v_match := regexp_match(
       NEW.flyer_url,
-      '^https?://[^/]+/storage/v1/object/public/org-media/(orgs/'
+      '^(https?://[^/]+)/storage/v1/object/public/org-media/(orgs/'
         || NEW.organization_id::text
         || '/flyer/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.webp)$',
       'i'
     );
-    v_object_name := v_match[1];
+    v_origin := lower(v_match[1]);
+    v_object_name := v_match[2];
 
-    IF v_object_name IS NULL OR NOT EXISTS (
+    IF v_origin IS NULL OR v_object_name IS NULL THEN
+      RAISE EXCEPTION 'Event flyer_url must reference an existing org-media WebP flyer for the host organization'
+        USING ERRCODE = '23514';
+    END IF;
+
+    v_configured_origin := NULLIF(
+      regexp_replace(
+        lower(btrim(COALESCE(current_setting('app.supabase_public_url', true), ''))),
+        '/+$',
+        ''
+      ),
+      ''
+    );
+
+    IF v_configured_origin IS NOT NULL THEN
+      IF v_origin IS DISTINCT FROM v_configured_origin THEN
+        RAISE EXCEPTION 'Event flyer_url origin must match configured Supabase public origin'
+          USING ERRCODE = '23514';
+      END IF;
+    ELSIF NOT (
+      v_origin ~ '^https://[a-z0-9-]+\.supabase\.co$'
+      OR v_origin ~ '^https?://(127\.0\.0\.1|localhost)(:[0-9]+)?$'
+    ) THEN
+      RAISE EXCEPTION 'Event flyer_url must use a trusted Supabase Storage origin'
+        USING ERRCODE = '23514';
+    END IF;
+
+    IF NOT EXISTS (
       SELECT 1
       FROM storage.objects
       WHERE bucket_id = 'org-media'
@@ -673,6 +703,82 @@ $$;
 REVOKE ALL ON FUNCTION public.cancel_event_registration(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.cancel_event_registration(uuid) TO authenticated;
 
+CREATE OR REPLACE FUNCTION public.soft_delete_event(
+  p_event_id uuid
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_event public.events%ROWTYPE;
+  v_deleted_at timestamptz;
+BEGIN
+  IF v_uid IS NULL OR NOT public.is_active_profile() THEN
+    RAISE EXCEPTION 'Active authenticated profile required'
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT e.*
+    INTO v_event
+  FROM public.events e
+  JOIN public.organizations o
+    ON o.id = e.organization_id
+   AND o.deleted_at IS NULL
+  WHERE e.id = p_event_id
+  FOR UPDATE OF e;
+
+  IF NOT FOUND THEN
+    IF NOT public.is_admin() AND NOT EXISTS (
+      SELECT 1
+      FROM public.org_memberships m
+      JOIN public.organizations o ON o.id = m.organization_id
+      WHERE m.profile_id = v_uid
+        AND m.role = 'officer'
+        AND m.status = 'approved'
+        AND o.deleted_at IS NULL
+    ) THEN
+      RAISE EXCEPTION 'Only Department Admins or approved host organization officers may soft-delete events'
+        USING ERRCODE = '42501';
+    END IF;
+
+    RAISE EXCEPTION 'Event not found or soft-deleted'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  IF NOT (public.is_admin() OR public.is_org_officer(v_event.organization_id)) THEN
+    RAISE EXCEPTION 'Only Department Admins or approved host organization officers may soft-delete events'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF v_event.deleted_at IS NOT NULL THEN
+    RAISE EXCEPTION 'Event not found or soft-deleted'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  UPDATE public.events
+  SET deleted_at = now()
+  WHERE id = v_event.id
+    AND deleted_at IS NULL
+  RETURNING deleted_at INTO v_deleted_at;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Event not found or soft-deleted'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  RETURN jsonb_build_object(
+    'id', v_event.id,
+    'deleted_at', v_deleted_at
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.soft_delete_event(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.soft_delete_event(uuid) TO authenticated;
+
 CREATE OR REPLACE FUNCTION public.get_event_attendance_bootstrap(
   p_event_id uuid
 )
@@ -1051,6 +1157,11 @@ BEGIN
 
   IF v_event.modality <> 'onsite' THEN
     RAISE EXCEPTION 'Attendance sync is only supported for onsite events'
+      USING ERRCODE = '22023';
+  END IF;
+
+  IF v_event.status IN ('draft', 'archived') THEN
+    RAISE EXCEPTION 'Attendance sync is not allowed for draft or archived events'
       USING ERRCODE = '22023';
   END IF;
 

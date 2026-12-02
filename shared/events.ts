@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import {
+  MAX_CLOCK_OFFSET_ABS_MS,
+  MAX_ONLINE_MEETING_URL_LENGTH,
   MAX_SYNC_SCANS_PER_BATCH,
   parseAllowedOnlineMeetingUrl,
   type AttendanceStatus,
@@ -35,7 +37,10 @@ export const OnlineMeetingUrlSchema = z
   .string()
   .trim()
   .min(1, 'Online meeting URL is required.')
-  .max(2048, 'Online meeting URL must be at most 2048 characters.')
+  .max(
+    MAX_ONLINE_MEETING_URL_LENGTH,
+    `Online meeting URL must be at most ${MAX_ONLINE_MEETING_URL_LENGTH} characters.`
+  )
   .superRefine((value, ctx) => {
     const parsed = parseAllowedOnlineMeetingUrl(value);
     if (!parsed.ok) {
@@ -303,8 +308,8 @@ export const SyncAttendanceScanInputSchema = z
     clockOffsetMs: z
       .number()
       .int('clockOffsetMs must be a whole integer.')
-      .min(-31_536_000_000)
-      .max(31_536_000_000),
+      .min(-MAX_CLOCK_OFFSET_ABS_MS)
+      .max(MAX_CLOCK_OFFSET_ABS_MS),
   })
   .strict();
 export type SyncAttendanceScanInput = z.infer<typeof SyncAttendanceScanInputSchema>;

@@ -1,9 +1,11 @@
 import {
   isSuspiciousClockSkew,
+  MAX_CLOCK_OFFSET_ABS_MS,
   MAX_SYNC_BODY_BYTES,
   MAX_SYNC_SCANS_PER_BATCH,
   parseOpaqueQrToken,
   type EventModality,
+  type EventStatus,
 } from '../_shared/attendance-engine';
 import {
   authenticateEdgeRequest,
@@ -33,7 +35,6 @@ export {
 export const VAULT_SECRET_CACHE_TTL_MS = 60_000;
 
 const MIN_SECRET_BYTES = 16;
-const MAX_CLOCK_OFFSET_ABS_MS = 31_536_000_000;
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO_OFFSET_REGEX =
@@ -48,6 +49,7 @@ export interface EventSyncAuthContext {
   eventExists: boolean;
   eventActive: boolean;
   eventModality: EventModality | null;
+  eventStatus?: EventStatus | null;
   isHostOrgOfficer: boolean;
 }
 
@@ -170,6 +172,14 @@ function isValidIsoTimestamp(value: unknown): value is string {
   const second = match[6] ? Number.parseInt(match[6], 10) : 0;
   if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) {
     return false;
+  }
+  const offset = match[7];
+  if (offset !== 'Z') {
+    const offsetHours = Number.parseInt(offset.slice(1, 3), 10);
+    const offsetMinutes = Number.parseInt(offset.slice(4, 6), 10);
+    if (offsetHours > 15 || offsetMinutes > 59) {
+      return false;
+    }
   }
   const date = new Date(Date.UTC(year, month - 1, day));
   if (
@@ -454,6 +464,13 @@ export async function handleSyncAttendanceScansRequest(
     );
   }
 
+  if (authCtx.eventStatus === 'draft' || authCtx.eventStatus === 'archived') {
+    return json(
+      { error: 'Attendance sync is not allowed for draft or archived events.' },
+      400
+    );
+  }
+
   let qrSecret: string | null;
   try {
     qrSecret = await deps.loadQrSecret();
@@ -514,7 +531,7 @@ export async function handleSyncAttendanceScansRequest(
       client_scan_id: scan.clientScanId,
       student_profile_id: parsedToken.profileId,
       qr_token: parsedToken.normalizedToken,
-      adjusted_scanned_at: scan.adjustedScannedAt,
+      adjusted_scanned_at: new Date(adjustedMs).toISOString(),
       clock_offset_ms: scan.clockOffsetMs,
       skew_flagged: skewFlagged,
     });

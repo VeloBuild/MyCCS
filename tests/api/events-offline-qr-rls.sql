@@ -173,6 +173,7 @@ BEGIN
     'public.get_event_meeting_url(uuid)',
     'public.register_for_event(uuid)',
     'public.cancel_event_registration(uuid)',
+    'public.soft_delete_event(uuid)',
     'public.get_event_attendance_bootstrap(uuid)',
     'public.finalize_event_auto_checkout(uuid)'
   ]
@@ -243,6 +244,7 @@ DECLARE
   v_reg_1 jsonb;
   v_reg_dup jsonb;
   v_cancel_res jsonb;
+  v_soft_delete_res jsonb;
   v_bootstrap jsonb;
   v_roster_entry jsonb;
   v_sync_res jsonb;
@@ -326,6 +328,7 @@ BEGIN
   ON CONFLICT DO NOTHING;
 
   -- Switch to Host Officer 1 and verify schema constraints, flyer guard, and event creation.
+  PERFORM set_config('app.supabase_public_url', '', true);
   PERFORM set_config('request.jwt.claim.sub', v_host_officer_1::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
   SET LOCAL ROLE authenticated;
@@ -395,6 +398,45 @@ BEGIN
     RAISE EXCEPTION 'guard_events_flyer_url must reject nonexistent storage.objects flyer';
   END IF;
 
+  -- Reject untrusted third-party origin even when storage.objects path exists locally.
+  BEGIN
+    INSERT INTO public.events (organization_id, title, flyer_url, modality, starts_at, ends_at, status)
+    VALUES (
+      v_host_org_id,
+      'Untrusted Origin Flyer',
+      'https://evil.example/storage/v1/object/public/org-media/' || v_flyer_path,
+      'onsite',
+      v_starts_at,
+      v_ends_at,
+      'published'
+    );
+    v_blocked := false;
+  EXCEPTION WHEN check_violation THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'guard_events_flyer_url must reject untrusted origin with 23514';
+  END IF;
+
+  BEGIN
+    INSERT INTO public.events (organization_id, title, flyer_url, modality, starts_at, ends_at, status)
+    VALUES (
+      v_host_org_id,
+      'Spoofed Supabase Origin Flyer',
+      'https://evil.supabase.co.attacker.tld/storage/v1/object/public/org-media/' || v_flyer_path,
+      'onsite',
+      v_starts_at,
+      v_ends_at,
+      'published'
+    );
+    v_blocked := false;
+  EXCEPTION WHEN check_violation THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'guard_events_flyer_url must reject spoofed supabase.co suffix with 23514';
+  END IF;
+
   -- Reject creating events under soft-deleted org.
   BEGIN
     INSERT INTO public.events (organization_id, title, modality, starts_at, ends_at, status)
@@ -430,6 +472,33 @@ BEGIN
     'published'
   )
   RETURNING id INTO v_onsite_event_id;
+
+  -- Also verify local Supabase origin (127.0.0.1:54321) succeeds when no app.supabase_public_url override is set.
+  UPDATE public.events
+  SET flyer_url = 'http://127.0.0.1:54321/storage/v1/object/public/org-media/' || v_flyer_path
+  WHERE id = v_onsite_event_id;
+
+  -- When app.supabase_public_url is configured, require exact case-insensitive origin match (trailing slash ignored).
+  PERFORM set_config('app.supabase_public_url', 'https://cdn.lpunetwork.edu.ph/', true);
+  BEGIN
+    UPDATE public.events
+    SET flyer_url = v_flyer_url
+    WHERE id = v_onsite_event_id;
+    v_blocked := false;
+  EXCEPTION WHEN check_violation THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'guard_events_flyer_url must reject mismatched origin when app.supabase_public_url is set';
+  END IF;
+
+  UPDATE public.events
+  SET flyer_url = 'HTTPS://CDN.LPUNETWORK.EDU.PH/storage/v1/object/public/org-media/' || v_flyer_path
+  WHERE id = v_onsite_event_id;
+  PERFORM set_config('app.supabase_public_url', '', true);
+  UPDATE public.events
+  SET flyer_url = v_flyer_url
+  WHERE id = v_onsite_event_id;
 
   -- Valid online event (Zoom subdomain).
   INSERT INTO public.events (
@@ -544,6 +613,16 @@ BEGIN
     RAISE EXCEPTION 'Other org officer must be rejected from finalize_event_auto_checkout with 42501';
   END IF;
 
+  BEGIN
+    PERFORM public.soft_delete_event(v_draft_event_id);
+    v_blocked := false;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'Other org officer must be rejected from soft_delete_event with 42501';
+  END IF;
+
   -- Student A: verify column-level meeting_url protection, draft isolation, registration capacity, and online URL unlock.
   PERFORM set_config('request.jwt.claim.sub', v_student_a::text, true);
 
@@ -584,7 +663,7 @@ BEGIN
     RAISE EXCEPTION 'Unregistered student must fail get_event_meeting_url with 42501';
   END IF;
 
-  -- Student A cannot call get_event_attendance_bootstrap.
+  -- Student A cannot call get_event_attendance_bootstrap or soft_delete_event.
   BEGIN
     PERFORM public.get_event_attendance_bootstrap(v_onsite_event_id);
     v_blocked := false;
@@ -593,6 +672,16 @@ BEGIN
   END;
   IF NOT v_blocked THEN
     RAISE EXCEPTION 'Student must fail get_event_attendance_bootstrap with 42501';
+  END IF;
+
+  BEGIN
+    PERFORM public.soft_delete_event(v_draft_event_id);
+    v_blocked := false;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'Student must fail soft_delete_event with 42501';
   END IF;
 
   -- Student A registers for capacity-1 onsite event idempotently, plus online event.
@@ -712,10 +801,42 @@ BEGIN
     RAISE EXCEPTION 'Expected token_mismatch and inactive_or_missing_profile rejections, got %', v_sync_res -> 'rejectedScans';
   END IF;
 
-  -- Officer 2 syncs out-of-order scans:
-  -- v_scan_2 (+7m, within 300s cooldown of +5m -> dropped)
-  -- v_scan_3 (+20m -> check-out = +20m)
-  -- v_scan_1 duplicate retry
+  -- Officer 2 first syncs the +7m cooldown scan (v_scan_2) alone and confirms it does NOT check Student A out.
+  v_sync_res := public.sync_attendance_scans_batch(
+    v_onsite_event_id,
+    v_host_officer_2,
+    jsonb_build_array(
+      jsonb_build_object(
+        'client_scan_id', v_scan_2,
+        'student_profile_id', v_student_a,
+        'qr_token', v_qr_a,
+        'adjusted_scanned_at', v_starts_at + interval '7 minutes',
+        'clock_offset_ms', 0,
+        'skew_flagged', false
+      )
+    ),
+    v_starts_at + interval '30 minutes'
+  );
+
+  IF (v_sync_res ->> 'acceptedCount')::int IS DISTINCT FROM 1
+     OR (v_sync_res ->> 'duplicateCount')::int IS DISTINCT FROM 0
+     OR (v_sync_res ->> 'skewFlaggedCount')::int IS DISTINCT FROM 0
+     OR jsonb_array_length(v_sync_res -> 'rejectedScans') IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION 'Unexpected Officer 2 cooldown-only sync result: %', v_sync_res;
+  END IF;
+
+  SELECT * INTO v_record
+  FROM public.attendance_records
+  WHERE event_id = v_onsite_event_id
+    AND student_profile_id = v_student_a;
+  IF v_record.status IS DISTINCT FROM 'present'
+     OR v_record.checked_in_at IS DISTINCT FROM (v_starts_at + interval '5 minutes')
+     OR v_record.checked_out_at IS NOT NULL
+     OR v_record.checkout_source IS NOT NULL THEN
+    RAISE EXCEPTION 'In-cooldown +7m scan must not check Student A out, got %', v_record;
+  END IF;
+
+  -- Officer 2 next syncs the remaining +20m check-out scan (v_scan_3) and v_scan_1 duplicate retry.
   v_sync_res := public.sync_attendance_scans_batch(
     v_onsite_event_id,
     v_host_officer_2,
@@ -725,14 +846,6 @@ BEGIN
         'student_profile_id', v_student_a,
         'qr_token', v_qr_a,
         'adjusted_scanned_at', v_starts_at + interval '20 minutes',
-        'clock_offset_ms', 0,
-        'skew_flagged', false
-      ),
-      jsonb_build_object(
-        'client_scan_id', v_scan_2,
-        'student_profile_id', v_student_a,
-        'qr_token', v_qr_a,
-        'adjusted_scanned_at', v_starts_at + interval '7 minutes',
         'clock_offset_ms', 0,
         'skew_flagged', false
       ),
@@ -748,10 +861,20 @@ BEGIN
     v_starts_at + interval '30 minutes'
   );
 
-  IF (v_sync_res ->> 'acceptedCount')::int IS DISTINCT FROM 2
+  IF (v_sync_res ->> 'acceptedCount')::int IS DISTINCT FROM 1
      OR (v_sync_res ->> 'duplicateCount')::int IS DISTINCT FROM 1
-     OR (v_sync_res ->> 'skewFlaggedCount')::int IS DISTINCT FROM 0 THEN
-    RAISE EXCEPTION 'Unexpected Officer 2 sync result: %', v_sync_res;
+     OR (v_sync_res ->> 'skewFlaggedCount')::int IS DISTINCT FROM 0
+     OR jsonb_array_length(v_sync_res -> 'rejectedScans') IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION 'Unexpected Officer 2 check-out/duplicate sync result: %', v_sync_res;
+  END IF;
+
+  SELECT * INTO v_record
+  FROM public.attendance_records
+  WHERE event_id = v_onsite_event_id
+    AND student_profile_id = v_student_a;
+  IF v_record.checked_out_at IS DISTINCT FROM (v_starts_at + interval '20 minutes')
+     OR v_record.checkout_source IS DISTINCT FROM 'scan' THEN
+    RAISE EXCEPTION 'Expected +20m check-out scan to set checked_out_at, got %', v_record;
   END IF;
 
   -- Officer 1 later syncs a slightly later check-out scan (+26m) to verify latest post-cooldown wins.
@@ -953,6 +1076,31 @@ BEGIN
     RAISE EXCEPTION 'Cross-event conflict batch failed to isolate or commit sibling scan';
   END IF;
 
+  -- Draft events must reject attendance sync with 22023.
+  BEGIN
+    PERFORM public.sync_attendance_scans_batch(
+      v_draft_event_id,
+      v_host_officer_1,
+      jsonb_build_array(
+        jsonb_build_object(
+          'client_scan_id', 'e6300000-0000-4000-8000-000000000099'::uuid,
+          'student_profile_id', v_student_a,
+          'qr_token', v_qr_a,
+          'adjusted_scanned_at', v_starts_at + interval '2 days 5 minutes',
+          'clock_offset_ms', 0,
+          'skew_flagged', false
+        )
+      ),
+      v_starts_at + interval '2 days 10 minutes'
+    );
+    v_blocked := false;
+  EXCEPTION WHEN invalid_parameter_value THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'sync_attendance_scans_batch must reject draft events with 22023';
+  END IF;
+
   -- Verify student RLS isolation on attendance_scans and attendance_records.
   RESET ROLE;
   PERFORM set_config('request.jwt.claim.sub', v_student_a::text, true);
@@ -979,6 +1127,47 @@ BEGIN
   v_finalize_res := public.finalize_event_auto_checkout(v_onsite_event_id);
   IF (v_finalize_res ->> 'autoCheckedOutCount')::int IS DISTINCT FROM 0 THEN
     RAISE EXCEPTION 'Expected 0 remaining open check-ins to auto-checkout, got %', v_finalize_res;
+  END IF;
+
+  -- Authorized host officer soft-deletes the draft event via soft_delete_event RPC and hides it from reads.
+  v_soft_delete_res := public.soft_delete_event(v_draft_event_id);
+  IF (v_soft_delete_res ->> 'id')::uuid IS DISTINCT FROM v_draft_event_id
+     OR (v_soft_delete_res ->> 'deleted_at') IS NULL THEN
+    RAISE EXCEPTION 'soft_delete_event returned unexpected payload: %', v_soft_delete_res;
+  END IF;
+
+  SELECT count(*) INTO v_count FROM public.events WHERE id = v_draft_event_id;
+  IF v_count <> 0 THEN
+    RAISE EXCEPTION 'Soft-deleted event must disappear from direct public.events SELECT, saw %', v_count;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(public.list_visible_events(v_host_org_id)) AS elem
+    WHERE (elem ->> 'id')::uuid = v_draft_event_id
+  ) THEN
+    RAISE EXCEPTION 'Soft-deleted event must disappear from list_visible_events()';
+  END IF;
+
+  BEGIN
+    PERFORM public.soft_delete_event(v_draft_event_id);
+    v_blocked := false;
+  EXCEPTION WHEN no_data_found THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'Repeating soft_delete_event on already-deleted event must raise P0002';
+  END IF;
+
+  PERFORM set_config('request.jwt.claim.sub', v_other_officer::text, true);
+  BEGIN
+    PERFORM public.soft_delete_event(v_draft_event_id);
+    v_blocked := false;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'Non-host officer calling soft_delete_event on already-deleted event must still fail with 42501';
   END IF;
 
   -- Verify anon role cannot query tables or execute authenticated RPCs.
