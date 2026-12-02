@@ -263,6 +263,7 @@ export function MyCcsHubScreen({
     eventActionMessage,
     selectedEventAttendance,
     attendanceLoading,
+    detailPendingCount,
     scannerCache,
     scannerRosterCount,
     scannerPendingCount,
@@ -835,6 +836,7 @@ export function MyCcsHubScreen({
               lastSyncSummary={lastSyncSummary}
               busy={scannerBusy}
               errorMessage={scannerError}
+              syncOnly={scannerEvent?.status === 'completed'}
               onBack={() =>
                 setRoute({
                   tab: 'events',
@@ -872,6 +874,7 @@ export function MyCcsHubScreen({
             onUploadFlyer={handleUploadFlyer}
             onRetryMeetingUrl={handleRetryMeetingUrl}
             scannerStorageAvailable={Boolean(offlineAttendanceStore)}
+            detailPendingCount={detailPendingCount}
             onFinalizeAutoCheckout={handleFinalizeAutoCheckout}
           />
         );

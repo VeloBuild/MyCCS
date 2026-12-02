@@ -1,17 +1,17 @@
 # Graph Report - MyCCS  (2026-12-02)
 
 ## Corpus Check
-- 194 files · ~284,445 words
+- 194 files · ~287,886 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 23 file(s) not represented in the graph (top: (none) 13, .example 2, .lock 2)
 
 ## Summary
-- 1941 nodes · 4070 edges · 131 communities (109 shown, 22 thin omitted)
-- Extraction: 95% EXTRACTED · 5% INFERRED · 0% AMBIGUOUS · INFERRED: 199 edges (avg confidence: 0.92)
+- 1944 nodes · 4083 edges · 126 communities (104 shown, 22 thin omitted)
+- Extraction: 95% EXTRACTED · 5% INFERRED · 0% AMBIGUOUS · INFERRED: 200 edges (avg confidence: 0.92)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `7485bd5a`
+- Built from commit: `cc2b0b1b`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -26,7 +26,7 @@
 - Requirements
 - Expo App Icon & Splash Assets
 - ADDED Requirements
-- AuthIdentityScreen.tsx
+- auth-identity.test.ts
 - TypeScript Strict Config
 - MyCCS Plugin Metadata
 - Env Command Guard Hook
@@ -46,7 +46,7 @@
 - web-admin/package.json
 - OrgDetailView.tsx
 - Requirement: Admin-Only Institutional Login and Route Guard (`FR-AUTH-01`, `FR-AUTH-02`, `FR-CERT-02`)
-- Design: Standalone Web Admin Portal Scaffold (`spec-03-web-admin-scaffold`)
+- ADDED Requirements
 - compilerOptions
 - Design: Department About, Announcements Feed, Org Pages & Image Compression (`spec-04-dept-and-org-pages`)
 - adminAuth.ts
@@ -59,7 +59,7 @@
 - scripts
 - web-admin-gmetrix.spec.ts
 - gmetrix-csv-push.test.ts
-- Surfaces Touched
+- web-admin-scaffold.test.ts
 - dependencies
 - Surface Brief: MyCCS Mobile Journey Prototype (Student + Org Officer)
 - student/README.md
@@ -94,21 +94,20 @@
 - Requirement: Server-side institutional email domain restriction
 - metro.config.js
 - Milestones & Per-Spec Checklist
-- vite.config.ts
-- dependencies
-- devDependencies
+- useEventsAndAttendance.ts
+- DepartmentAboutView.tsx
+- sync-attendance-scans/index.ts
 - gmetrixAdmin.ts
-- main.tsx
-- scripts
+- Tasks: Standalone Web Admin Portal Scaffold (`spec-03-web-admin-scaffold`)
+- Surfaces Touched
 - import-gmetrix-keys/index.ts
 - src/App.tsx
-- services/auth.ts
+- shared/auth.ts
 - offlineAttendanceDb.ts
 - services/events.ts
 - OfflineAttendanceStore
-- identity-crypto.ts
+- gmetrix-crypto.ts
 - offline-attendance-sqlite.test.ts
-- shared/auth.ts
 - my-certification-keys/core.ts
 - events-attendance-backend.test.ts
 - Requirements
@@ -128,21 +127,17 @@
 - sync-attendance-scans/core.ts
 - EventsAndAttendanceView.tsx
 - CertificationsAndKeysView.tsx
-- SqliteDatabaseDriver
 - pushNotifications.ts
 - useKeysAndAlerts.ts
 - secure-store.verify.ts
-- fetchMyNotifications
 - mobile-gmetrix-keys.test.ts
 - imports
 - OfflineAttendanceTransaction
 - precompressImageForUpload
-- SqliteBindValue
-- Design: Events & Offline-First Permanent QR Attendance (`spec-06-events-and-offline-qr`)
 
 ## God Nodes (most connected - your core abstractions)
-1. `MyCcsHubScreen()` - 38 edges
-2. `OfflineAttendanceStore` - 37 edges
+1. `OfflineAttendanceStore` - 39 edges
+2. `MyCcsHubScreen()` - 38 edges
 3. `useEventsAndAttendance()` - 34 edges
 4. `Surfaces Touched` - 30 edges
 5. `Implementation Bug Log` - 24 edges
@@ -167,7 +162,7 @@
 ## Import Cycles
 - None detected.
 
-## Communities (131 total, 22 thin omitted)
+## Communities (126 total, 22 thin omitted)
 
 ### Community 0 - "Root AGENTS.md Guide"
 Cohesion: 0.16
@@ -186,12 +181,12 @@ Cohesion: 0.10
 Nodes (20): backgroundColor, backgroundImage, foregroundImage, monochromeImage, adaptiveIcon, predictiveBackGestureEnabled, expo, android (+12 more)
 
 ### Community 4 - "core-schema.ts"
-Cohesion: 0.10
-Nodes (33): 1. Shared Core Schema Contracts & RBAC Helpers (`shared/`), AnnouncementCreateInputSchema, AnnouncementSchema, AnnouncementUpdateInput, AnnouncementUpdateInputSchema, canManageDepartmentInfo(), canManageOrganization(), canPublishAnnouncement() (+25 more)
+Cohesion: 0.11
+Nodes (32): 1. Shared Core Schema Contracts & RBAC Helpers (`shared/`), AnnouncementCreateInputSchema, AnnouncementSchema, AnnouncementUpdateInput, AnnouncementUpdateInputSchema, canManageDepartmentInfo(), canManageOrganization(), canPublishAnnouncement() (+24 more)
 
 ### Community 5 - "deptOrg.ts"
-Cohesion: 0.11
-Nodes (28): Implementation Bug Log, DepartmentInfoCreateInputSchema, describeDecision(), OfficerQrScannerView(), MyCcsHubScreen(), adaptSupabaseClient(), createAnnouncement(), createDepartmentInfo() (+20 more)
+Cohesion: 0.12
+Nodes (23): DepartmentInfoCreateInputSchema, adaptSupabaseClient(), createAnnouncement(), createDepartmentInfo(), DEFAULT_ANNOUNCEMENTS_LIMIT, DeptOrgEqFilterChain, DeptOrgListTerminal, DeptOrgOrgAnnouncementsFilterChain (+15 more)
 
 ### Community 6 - "Proposal: Auth & Privacy-First Identity (`spec-01-auth-identity`)"
 Cohesion: 0.25
@@ -206,12 +201,12 @@ Cohesion: 0.47
 Nodes (6): Android Adaptive Icon Background (Expo Blueprint Grid), Android Adaptive Icon Foreground (Blue Expo Chevron), Android Adaptive Icon Monochrome (Gray Expo Chevron), Web Favicon (Rounded Blue Expo Chevron), Primary App Icon (Composite Expo Chevron on Blueprint), Splash Screen Icon (Concentric Rings on Black Grid)
 
 ### Community 9 - "ADDED Requirements"
-Cohesion: 0.05
-Nodes (34): Capabilities, Impact, Modified Capabilities, New Capabilities, Out of Scope, Proposal: Events & Offline-First Permanent QR Attendance (`spec-06-events-and-offline-qr`), What Changes, Why (+26 more)
+Cohesion: 0.10
+Nodes (20): ADDED Requirements, events-and-offline-qr Specification, Purpose, Requirement: Events, Registrations, Attendance Scans & Records Schema with RLS (`FR-EVT-01`, `FR-ATT-02`, `SAB §6`), Requirement: Idempotent Multi-Officer Server Reconciliation & Auto-Checkout (`FR-ATT-04`, `FR-ATT-05`, `SAB §7.1`), Requirement: Mobile Events & Officer Offline Scanner UI (`FR-EVT-01`, `FR-EVT-02`, `FR-ATT-02`, `FR-ATT-04`), Requirement: Offline SQLite Officer Permanent QR Scanning & Cooldown Guard (`FR-ATT-01`, `FR-ATT-02`, `FR-ATT-03`, `FR-ATT-04`, `ADR-004`, `ADR-006`), Requirement: Onsite & Online Events with Validated Meeting Links and Capacity Enforcement (`FR-EVT-01`, `FR-EVT-02`, `FR-EVT-03`) (+12 more)
 
-### Community 10 - "AuthIdentityScreen.tsx"
-Cohesion: 0.20
-Nodes (12): App(), @testing-library/react-native, PublicProfileDto, IdentityCard(), IdentityCardProps, styles, AuthenticatedRenderContext, AuthIdentityScreen() (+4 more)
+### Community 10 - "auth-identity.test.ts"
+Cohesion: 0.16
+Nodes (20): App(), InstitutionalEmailSchema, isInstitutionalEmail(), normalizeInstitutionalEmail(), IdentityCard(), AuthIdentityScreen(), AuthIdentityScreenProps, AuthStep (+12 more)
 
 ### Community 11 - "TypeScript Strict Config"
 Cohesion: 0.29
@@ -222,8 +217,8 @@ Cohesion: 0.50
 Nodes (3): description, name, $schema
 
 ### Community 15 - "src/lib/supabase.ts"
-Cohesion: 0.18
-Nodes (17): assertMobilePublishableKey(), chunkCountKey(), chunkItemKey(), chunkUtf8(), createMyCcsSupabaseClient(), createSecureStoreAdapter(), expoSecureStoreAdapter, getClientSupabaseConfig() (+9 more)
+Cohesion: 0.17
+Nodes (18): expo-secure-store, assertPublishableClientKey(), isSecretSupabaseKeyPrefix(), isServiceRoleJwt(), isSupabaseServiceRoleJwt(), WebAdminEnvSchema, assertMobilePublishableKey(), chunkCountKey() (+10 more)
 
 ### Community 26 - "overrides"
 Cohesion: 0.18
@@ -234,8 +229,8 @@ Cohesion: 0.20
 Nodes (10): ADDED Requirements, Purpose, Requirement: Encrypted student profile provisioning and key versioning, Requirement: Permanent opaque QR token and student ID privacy, Scenario: Key version supports staged rotation, Scenario: Permanent QR token omits all raw PII, Scenario: Public and QR DTO projections exclude raw student ID, Scenario: Tampered QR token fails verification (+2 more)
 
 ### Community 28 - "MyCcsHubScreen.tsx"
-Cohesion: 0.11
-Nodes (40): react-native, findOrganizationById(), formatManilaDate(), getMembershipForOrg(), getOrgInitials(), parseOptionalExpiryInput(), AnnouncementsFeedView(), FILTER_OPTIONS (+32 more)
+Cohesion: 0.13
+Nodes (30): Implementation Bug Log, react-native, findOrganizationById(), getMembershipForOrg(), getOrgInitials(), describeDecision(), FeedbackAppearance, OfficerQrScannerView() (+22 more)
 
 ### Community 30 - "Design: Core Schema & 3-Role RBAC RLS (`spec-02-core-schema-rls`)"
 Cohesion: 0.18
@@ -250,20 +245,20 @@ Cohesion: 0.29
 Nodes (7): ADDED Requirements, Requirement: Department Information Storage & Admin-Only Governance (`FR-DEPT-01`), Requirement: Mandatory Row Level Security & Explicit Grants (`ADR-005`), Scenario: Admin updates department information, Scenario: Anonymous caller accesses core tables, Scenario: Authenticated student reads department information, Scenario: Non-admin attempts to modify department information
 
 ### Community 33 - "web-admin/package.json"
-Cohesion: 0.17
-Nodes (11): @types/node, @types/react-dom, react, @supabase/supabase-js, @types/react, typescript, zod, name (+3 more)
+Cohesion: 0.05
+Nodes (39): @fontsource/jetbrains-mono, @fontsource/public-sans, react-dom, @types/node, @types/react-dom, vite, @vitejs/plugin-react, dependencies (+31 more)
 
 ### Community 34 - "OrgDetailView.tsx"
-Cohesion: 0.20
-Nodes (17): Announcement, AnnouncementCreateInput, DepartmentInfo, DepartmentInfoCreateInput, DepartmentInfoUpdateInput, Organization, OrganizationUpdateInput, OrgMembership (+9 more)
+Cohesion: 0.27
+Nodes (13): Announcement, AnnouncementCreateInput, Organization, OrganizationUpdateInput, OrgMembership, RbacActor, AnnouncementsFeedViewProps, OrgDetailViewProps (+5 more)
 
 ### Community 35 - "Requirement: Admin-Only Institutional Login and Route Guard (`FR-AUTH-01`, `FR-AUTH-02`, `FR-CERT-02`)"
 Cohesion: 0.10
 Nodes (20): Purpose, Requirement: Admin-Only Institutional Login and Route Guard (`FR-AUTH-01`, `FR-AUTH-02`, `FR-CERT-02`), Requirement: Cloudflare Pages Root-Directory Deployment Configuration (`ADR-009`), Requirement: Fail-Closed Edge Function CORS Allowlist (`ADR-009`, `SAB §8`), Requirement: Shared TypeScript DTOs and Zod Contracts (`ADR-009`, `FR-AUTH-01`, `FR-CERT-02`), Requirement: Standalone Web Admin SPA Excluded from Mobile Bundle (`ADR-009`), Requirements, Scenario: Admin access evaluation enforces strict admin role (+12 more)
 
-### Community 36 - "Design: Standalone Web Admin Portal Scaffold (`spec-03-web-admin-scaffold`)"
-Cohesion: 0.06
-Nodes (32): Capabilities, Impact, Modified Capabilities, New Capabilities, Out of Scope, Proposal: Standalone Web Admin Portal Scaffold (`spec-03-web-admin-scaffold`), Why, ADDED Requirements (+24 more)
+### Community 36 - "ADDED Requirements"
+Cohesion: 0.11
+Nodes (18): ADDED Requirements, Requirement: Admin-Only Institutional Login and Route Guard (`FR-AUTH-01`, `FR-AUTH-02`, `FR-CERT-02`), Requirement: Cloudflare Pages Root-Directory Deployment Configuration (`ADR-009`), Requirement: Fail-Closed Edge Function CORS Allowlist (`ADR-009`, `SAB §8`), Requirement: Shared TypeScript DTOs and Zod Contracts (`ADR-009`, `FR-AUTH-01`, `FR-CERT-02`), Requirement: Standalone Web Admin SPA Excluded from Mobile Bundle (`ADR-009`), Scenario: Admin access evaluation enforces strict admin role, Scenario: Allowlisted Web Admin origin passes CORS preflight and responses (+10 more)
 
 ### Community 37 - "compilerOptions"
 Cohesion: 0.11
@@ -274,8 +269,8 @@ Cohesion: 0.05
 Nodes (40): Context, Core Data Shapes, Database Schema, RLS, Grants & Encryption, Decisions, Design: Department About, Announcements Feed, Org Pages & Image Compression (`spec-04-dept-and-org-pages`), Goals / Non-Goals, Migration Plan, Risks / Trade-offs (+32 more)
 
 ### Community 39 - "adminAuth.ts"
-Cohesion: 0.28
-Nodes (14): formatWebAdminError(), App(), handleReturnToLogin(), handleSignIn(), handleSignOut(), syncBrowserPath(), fetchVerifiedProfile(), isInternalAdminSignOut() (+6 more)
+Cohesion: 0.25
+Nodes (16): toPublicProfileDto(), evaluateAdminAccess(), formatWebAdminError(), App(), handleReturnToLogin(), handleSignIn(), handleSignOut(), syncBrowserPath() (+8 more)
 
 ### Community 40 - "Design System: MyCCS"
 Cohesion: 0.09
@@ -290,8 +285,8 @@ Cohesion: 0.17
 Nodes (11): Accessibility & Inclusion, Brand Commitments, Capabilities and Constraints, Evidence on Hand, Operating Context, Platform, Positioning, Product (+3 more)
 
 ### Community 43 - "mediaUpload.ts"
-Cohesion: 0.17
-Nodes (19): CompressImageRequestMeta, CompressImageRequestMetaSchema, CompressImageResponseSchema, MediaKindSchema, assertHttpBaseUrl(), defaultReadPreparedBlob(), FetchLike, isWebRuntime() (+11 more)
+Cohesion: 0.16
+Nodes (21): CompressImageRequestMeta, CompressImageRequestMetaSchema, CompressImageResponseSchema, MediaKindSchema, assertHttpBaseUrl(), defaultReadPreparedBlob(), FetchLike, isWebRuntime() (+13 more)
 
 ### Community 44 - "dept-org-pages.test.ts"
 Cohesion: 0.11
@@ -313,17 +308,17 @@ Nodes (21): @playwright/test, ADMIN_PERSONA, { Buffer: NodeBuffer }, CapturedImp
 Cohesion: 0.13
 Nodes (15): CommitGMetrixKeyBatchInput, ExpoPushMessage, MAX_BODY_BYTES, GMETRIX_MY_KEYS_DEEP_LINK, makeJsonImportRequest(), makeMultipartImportRequest(), makeMyKeysRequest(), makeTestJwt() (+7 more)
 
-### Community 49 - "Surfaces Touched"
-Cohesion: 0.15
-Nodes (24): Surfaces Touched, appendVaryOrigin(), CorsResolution, DenoEnvGlobal, get(), getAllowedOriginsFromEnv(), handleCorsPreflight(), parseAllowedOrigins() (+16 more)
+### Community 49 - "web-admin-scaffold.test.ts"
+Cohesion: 0.16
+Nodes (19): AdminProfileDtoSchema, WebAdminRouteSchema, appendVaryOrigin(), CorsResolution, DenoEnvGlobal, get(), getAllowedOriginsFromEnv(), handleCorsPreflight() (+11 more)
 
 ### Community 50 - "dependencies"
 Cohesion: 0.22
 Nodes (9): dependencies, expo, expo-image-manipulator, expo-secure-store, expo-status-bar, react, react-native, @supabase/supabase-js (+1 more)
 
 ### Community 53 - "core.ts"
-Cohesion: 0.19
-Nodes (14): CompressImageAuthContext, detectImageMimeFromMagicBytes(), FormDataLike, handleCompressImageRequest(), isAllowedInputMime(), isBlobLike(), isMediaKind(), MAX_BODY_BYTES (+6 more)
+Cohesion: 0.18
+Nodes (15): CompressImageAuthContext, detectImageMimeFromMagicBytes(), FormDataLike, handleCompressImageRequest(), isAllowedInputMime(), isBlobLike(), isMediaKind(), MAX_BODY_BYTES (+7 more)
 
 ### Community 54 - "MyCCS Web Admin (`web-admin/`)"
 Cohesion: 0.33
@@ -342,12 +337,12 @@ Cohesion: 0.10
 Nodes (19): dept-and-org-pages Specification, Purpose, Requirement: Department About Screen & Admin Governance (`FR-DEPT-01`), Requirement: Expiration-Aware Department & Organization Announcements Feed (`FR-DEPT-02`), Requirement: On-Device Image Pre-Compression (`SAB §7.3`, `ADR-007`), Requirement: Server-Side `compress-image` Edge Function & EXIF-Stripped WebP Pipeline (`FR-ORG-02`, `SAB §7.3`, `ADR-007`), Requirement: Two-Tier Organization Directory & Simplified Read-Only Org Page (`FR-ORG-01`, `FR-ORG-02`), Requirements (+11 more)
 
 ### Community 58 - "compress-image/index.ts"
-Cohesion: 0.21
-Nodes (14): buildPublicStorageObjectUrl(), classifyPersistenceFailure(), CompressImageDeps, CompressImageRuntimeEnv, loadWasmBytes(), resolveRuntimeEnv, CachedRuntime, ensureImageMagickInitialized() (+6 more)
+Cohesion: 0.23
+Nodes (12): buildPublicStorageObjectUrl(), classifyPersistenceFailure(), CompressImageRuntimeEnv, loadWasmBytes(), resolveRuntimeEnv, CachedRuntime, ensureImageMagickInitialized(), getOrCreateRuntime() (+4 more)
 
 ### Community 60 - "dept-org.ts"
 Cohesion: 0.18
-Nodes (21): Surfaces Touched, 1. Shared Media & Department/Org Contracts (`shared/`), AnnouncementFilter, buildOrganizationTree(), compareAnnouncementsNewestFirst(), compareIsoTimestamps(), compareOrgsByName(), DepartmentContactEntry (+13 more)
+Nodes (24): Surfaces Touched, 1. Shared Media & Department/Org Contracts (`shared/`), AnnouncementFilter, buildOrganizationTree(), compareAnnouncementsNewestFirst(), compareIsoTimestamps(), compareOrgsByName(), DepartmentContactEntry (+16 more)
 
 ### Community 61 - "Proposal: Core Schema & 3-Role RBAC RLS (`spec-02-core-schema-rls`)"
 Cohesion: 0.25
@@ -358,16 +353,16 @@ Cohesion: 0.29
 Nodes (7): Context, Decisions, Design: Auth & Privacy-First Identity (`spec-01-auth-identity`), Goals / Non-Goals, Migration Plan, Risks / Trade-offs, Surfaces Touched
 
 ### Community 63 - "web-admin.ts"
-Cohesion: 0.17
-Nodes (14): PublicProfileDtoSchema, assertPublishableClientKey(), isSecretSupabaseKeyPrefix(), isServiceRoleJwt(), isSupabaseServiceRoleJwt(), AdminAccessEvaluation, BlockedAdminRole, normalizePathname() (+6 more)
+Cohesion: 0.24
+Nodes (7): AdminAccessEvaluation, BlockedAdminRole, WebAdminEnv, WebAdminRoute, WebAdminRouteResolution, AccessDeniedView(), AccessDeniedViewProps
 
 ### Community 64 - "web-admin-scaffold.test.ts"
-Cohesion: 0.12
-Nodes (22): Context, Core Data Shapes, Database Schema, RLS, Grants & Encryption, Decisions, Design: Standalone Web Admin Portal Scaffold (`spec-03-web-admin-scaffold`), Goals / Non-Goals, Migration Plan, Risks / Trade-offs (+14 more)
+Cohesion: 0.11
+Nodes (21): Context, Core Data Shapes, Database Schema, RLS, Grants & Encryption, Decisions, Design: Standalone Web Admin Portal Scaffold (`spec-03-web-admin-scaffold`), Goals / Non-Goals, Migration Plan, Risks / Trade-offs (+13 more)
 
 ### Community 65 - "import-gmetrix-keys/core.ts"
 Cohesion: 0.07
-Nodes (55): IsoTimestampSchema, NotificationTypeSchema, RejectedRow, RejectedRowReasonSchema, RejectedRowSchema, CertificationRecord, ChainableRpcQuery, CommitGMetrixKeyBatchResult (+47 more)
+Nodes (44): CertificationRecord, ChainableRpcQuery, CommitGMetrixKeyBatchResult, CommitGMetrixKeyEntry, EXPO_PUSH_MAX_CONCURRENCY, FormDataLike, GMetrixCryptoSecrets, handleImportGMetrixKeysRequest() (+36 more)
 
 ### Community 66 - "Tasks: Auth & Privacy-First Identity (`spec-01-auth-identity`)"
 Cohesion: 0.33
@@ -406,8 +401,8 @@ Cohesion: 0.50
 Nodes (4): Requirement: Scoped Announcements with Expiration & Soft Delete (`FR-DEPT-02`, `FR-ORG-02`), Scenario: Officer attempts to publish a department-wide or cross-org announcement, Scenario: Officer publishes an announcement for their assigned organization, Scenario: Student reads active global and joined-organization announcements
 
 ### Community 78 - "certifications.ts"
-Cohesion: 0.12
-Nodes (13): CertificationSchema, DecryptedCertificationKeySchema, NotificationSchema, assertHttpBaseUrl(), CertificationKeyViewedRowSchema, CertificationsListTerminal, FetchLike, fetchMyDecryptedCertificationKeys() (+5 more)
+Cohesion: 0.11
+Nodes (20): CertificationSchema, DecryptedCertificationKeySchema, NotificationSchema, assertHttpBaseUrl(), CertificationKeyViewedRowSchema, CertificationsListTerminal, CertificationsSelectEqChain, CertificationsTableBuilder (+12 more)
 
 ### Community 79 - "Requirement: Deterministic institutional email blind-index lookup"
 Cohesion: 0.67
@@ -433,97 +428,93 @@ Nodes (6): config, { getDefaultConfig }, path, webAdminAbsolutePattern, webAdmin
 Cohesion: 0.25
 Nodes (8): Milestone 1 — Foundation, Auth & Security (Sprint 1), Milestone 2 — Org Hub, Media & GMetrix Distribution (Sprint 2), Milestone 3 — Events, Offline Attendance & Conditional Forms (Sprint 3), Milestone 4 — Hardening, QA & Production Cutover (Sprint 4), Milestones & Per-Spec Checklist, MyCCS OpenSpec SDD Roadmap, Spec Checklist & Bug Tracker, Ponytail Implementation Rules (Apply to Every Spec), Ponytail Shortcut Ledger
 
-### Community 86 - "vite.config.ts"
-Cohesion: 0.29
-Nodes (5): vite, @vitejs/plugin-react, rootDir, sharedDir, supabaseSharedDir
+### Community 86 - "useEventsAndAttendance.ts"
+Cohesion: 0.27
+Nodes (17): AttendanceRecord, EventCreateInput, EventUpdateInput, VisibleEvent, CompressImageResponse, EventFormViewProps, EventsAndAttendanceViewProps, OfficerQrScannerViewProps (+9 more)
 
-### Community 87 - "dependencies"
-Cohesion: 0.29
-Nodes (7): dependencies, @fontsource/jetbrains-mono, @fontsource/public-sans, react, react-dom, @supabase/supabase-js, zod
+### Community 87 - "DepartmentAboutView.tsx"
+Cohesion: 0.22
+Nodes (16): DepartmentInfo, DepartmentInfoCreateInput, DepartmentInfoUpdateInput, DepartmentLeadershipEntry, areLeadershipEntriesEqual(), DepartmentAboutView(), DepartmentAboutViewProps, DepartmentEditForm() (+8 more)
 
-### Community 88 - "devDependencies"
-Cohesion: 0.29
-Nodes (7): devDependencies, @types/node, @types/react, @types/react-dom, typescript, vite, @vitejs/plugin-react
+### Community 88 - "sync-attendance-scans/index.ts"
+Cohesion: 0.20
+Nodes (14): EventModality, EventStatus, createQrSecretResolver(), createSyncRpcDatabaseAdapter(), EventSyncAuthContext, RpcCallerLike, SyncAttendanceScansDeps, CachedRuntime (+6 more)
 
 ### Community 89 - "gmetrixAdmin.ts"
-Cohesion: 0.10
-Nodes (31): AdminDirectoryEntrySchema, CertificationCreateInput, CertificationCreateInputSchema, CertificationKeyBatch, CertificationKeyBatchSchema, ImportGMetrixKeysResponse, ImportGMetrixKeysResponseSchema, PromoteFacultyResult (+23 more)
+Cohesion: 0.08
+Nodes (43): AdminDirectoryEntrySchema, CertificationCreateInput, CertificationCreateInputSchema, CertificationKeyBatch, CertificationKeyBatchSchema, ExpoPushTokenSchema, ImportGMetrixKeysResponse, ImportGMetrixKeysResponseSchema (+35 more)
 
-### Community 90 - "main.tsx"
-Cohesion: 0.33
-Nodes (4): @fontsource/jetbrains-mono, @fontsource/public-sans, react-dom, rootElement
+### Community 90 - "Tasks: Standalone Web Admin Portal Scaffold (`spec-03-web-admin-scaffold`)"
+Cohesion: 0.20
+Nodes (7): Purpose, Specification: Standalone Web Admin Portal Scaffold (`web-admin-scaffold`), 2. Mobile Bundle Exclusion & Root Tooling Isolation, 3. Standalone Vite + React SPA, Admin Login & Route Guard (`web-admin/`), 4. Playwright E2E Smoke Tests, CI Integration & Audits (`tests/e2e/`, `.github/`), Tasks: Standalone Web Admin Portal Scaffold (`spec-03-web-admin-scaffold`), Workflow follow-up
 
-### Community 91 - "scripts"
+### Community 91 - "Surfaces Touched"
 Cohesion: 0.40
-Nodes (5): scripts, build, dev, preview, typecheck
+Nodes (11): Surfaces Touched, 1. Shared Event Contracts & Pure Attendance Engine (`shared/`), applyAutoCheckout(), classifyCheckInStatus(), computeAdjustedScannedAt(), computeClockOffsetMs(), computeEventQrTokenDigest(), evaluateLocalScan() (+3 more)
 
 ### Community 92 - "import-gmetrix-keys/index.ts"
-Cohesion: 0.19
-Nodes (13): CallerProfileRecord, createImportSecretsResolver(), createRpcDatabaseAdapter(), DEFAULT_PUSH_BUDGET_MS, ExpoPushTicket, ImportGMetrixKeysDeps, parseExpoPushTickets(), RpcCallerLike (+5 more)
+Cohesion: 0.15
+Nodes (16): CallerProfileRecord, createImportSecretsResolver(), createRpcDatabaseAdapter(), DEFAULT_PUSH_BUDGET_MS, ExpoPushTicket, ImportGMetrixKeysDeps, parseExpoPushTickets(), RpcCallerLike (+8 more)
 
 ### Community 93 - "src/App.tsx"
-Cohesion: 0.20
-Nodes (12): AdminProfileDto, AdminDashboardShell(), handleTabKeyDown(), selectTab(), AdminDashboardShellProps, AdminWorkspaceTab, GMetrixImportPanelProps, LoginView() (+4 more)
+Cohesion: 0.24
+Nodes (9): AdminProfileDto, AdminDashboardShellProps, AdminWorkspaceTab, GMetrixImportPanelProps, LoginView(), LoginViewProps, getWebAdminSupabaseClient(), getWebAdminSupabaseConfig() (+1 more)
 
-### Community 94 - "services/auth.ts"
-Cohesion: 0.14
-Nodes (18): SignInRequest, SignupRequest, SignupRequestSchema, toPublicProfileDto(), UserRole, VerifyOtpRequest, VerifyOtpRequestSchema, AuthIdentityScreenProps (+10 more)
+### Community 94 - "shared/auth.ts"
+Cohesion: 0.11
+Nodes (24): INSTITUTIONAL_EMAIL_DOMAIN, OtpCodeSchema, ProfileProjectionInput, PublicProfileDto, PublicProfileDtoSchema, RoleSchema, SignInRequest, SignInRequestSchema (+16 more)
 
 ### Community 95 - "offlineAttendanceDb.ts"
-Cohesion: 0.06
-Nodes (37): RejectedAttendanceScanReason, ApplySyncBatchOutcomeResult, CachedEventAttendanceConfigSchema, COUNT_ALL_PENDING_SQL, COUNT_PENDING_BY_EVENT_SQL, DEFAULT_OFFLINE_ATTENDANCE_DB_NAME, INSERT_SCAN_SQL, LocalAttendanceScanInsert (+29 more)
+Cohesion: 0.05
+Nodes (40): RejectedAttendanceScan, ApplySyncBatchOutcomeParams, ApplySyncBatchOutcomeResult, buildUpsertEventRosterSql(), CachedEventAttendanceConfigInput, CachedEventAttendanceConfigSchema, COUNT_ALL_PENDING_SQL, COUNT_PENDING_BY_EVENT_SQL (+32 more)
 
 ### Community 96 - "services/events.ts"
 Cohesion: 0.16
 Nodes (10): createEvent(), EventsListTerminal, EventsSelectChain, EventsSingleTerminal, EventsTableBuilder, fetchEventAttendanceRecords(), fetchMyAttendanceRecords(), getSession() (+2 more)
 
 ### Community 97 - "OfflineAttendanceStore"
-Cohesion: 0.19
-Nodes (8): readScannerHistory(), mapAttendanceScanRow(), mapEventCacheRow(), normalizeUuid(), OfflineAttendanceStore, FlushPendingScansParams, ScanStudentQrOfflineParams, SyncEventBootstrapParams
+Cohesion: 0.06
+Nodes (29): Core Data Shapes, Database Schema, RLS, Grants & Privacy, Decisions, Design: Events & Offline-First Permanent QR Attendance (`spec-06-events-and-offline-qr`), Goals / Non-Goals, Migration Plan, Risks / Trade-offs, Capabilities (+21 more)
 
-### Community 98 - "identity-crypto.ts"
-Cohesion: 0.17
-Nodes (19): computeEmailBlindIndex(), DecryptedPiiPayload, decryptPii(), EncryptedPiiPayload, encryptPii(), generateOpaqueQrToken(), rotateEncryptedPii(), textEncoder (+11 more)
+### Community 98 - "gmetrix-crypto.ts"
+Cohesion: 0.12
+Nodes (35): QrTokenSchema, computeEmailBlindIndex(), DecryptedPiiPayload, decryptPii(), EncryptedPiiPayload, encryptPii(), generateOpaqueQrToken(), rotateEncryptedPii() (+27 more)
 
 ### Community 99 - "offline-attendance-sqlite.test.ts"
 Cohesion: 0.09
-Nodes (24): getErrorMessage(), useEventsAndAttendance(), adaptEventsSupabaseClient(), assertHttpBaseUrl(), cancelEventRegistration(), fetchEventAttendanceBootstrap(), fetchEventMeetingUrl(), fetchVisibleEvents() (+16 more)
-
-### Community 100 - "shared/auth.ts"
-Cohesion: 0.16
-Nodes (16): INSTITUTIONAL_EMAIL_DOMAIN, InstitutionalEmailSchema, isInstitutionalEmail(), normalizeInstitutionalEmail(), OtpCodeSchema, ProfileProjectionInput, QrTokenSchema, RoleSchema (+8 more)
+Nodes (20): getErrorMessage(), useEventsAndAttendance(), adaptEventsSupabaseClient(), cancelEventRegistration(), fetchEventMeetingUrl(), fetchVisibleEvents(), finalizeEventAutoCheckout(), registerForEvent() (+12 more)
 
 ### Community 101 - "my-certification-keys/core.ts"
-Cohesion: 0.09
-Nodes (41): CallerActiveProfile, createMyKeysRingResolver(), DecryptedCertificationKeyDto, EncryptedCertificationKeyRow, extractCertificationMeta(), handleMyCertificationKeysRequest(), JoinedCertification, loadAllPaginatedCertificationKeyRows() (+33 more)
+Cohesion: 0.10
+Nodes (34): Surfaces Touched, CallerActiveProfile, createMyKeysRingResolver(), DecryptedCertificationKeyDto, EncryptedCertificationKeyRow, extractCertificationMeta(), JoinedCertification, loadAllPaginatedCertificationKeyRows() (+26 more)
 
 ### Community 102 - "events-attendance-backend.test.ts"
 Cohesion: 0.12
-Nodes (14): EventRosterEntrySchema, makeSyncRequest(), makeTestJwt(), makeValidToken(), nodeCrypto, nodeFs, nodePath, PostmanItem (+6 more)
+Nodes (16): OnlineMeetingUrlSchema, isAllowedOnlineMeetingHostname(), parseAllowedOnlineMeetingUrl(), makeSyncRequest(), makeTestJwt(), makeValidToken(), nodeCrypto, nodeFs (+8 more)
 
 ### Community 103 - "Requirements"
 Cohesion: 0.12
 Nodes (16): gmetrix-csv-and-push Specification, Purpose, Requirement: Authenticated Mobile Certification Directory, My Keys & In-App Alerts (`FR-CERT-01`, `FR-CERT-05`), Requirement: Blind-Index Matching, Idempotent Partial Commit & Sanitized Fallback CSV (`FR-CERT-02`, `FR-CERT-03`, `FR-CERT-04`), Requirement: Certification, Encrypted Key, Notification & Push Token Schema with RLS (`FR-CERT-01`, `ADR-008`, `SAB §6`), Requirement: Content-Free Expo Push Notifications (`FR-CERT-05`, `SAB §7.2`), Requirement: Web Admin GMetrix Distribution & Faculty-to-Admin Promotion UI (`FR-CERT-02`, `FR-CERT-04`, `FR-AUTH-02`, `ADR-009`), Requirements (+8 more)
 
 ### Community 104 - "_shared/attendance-engine.ts"
-Cohesion: 0.12
-Nodes (39): Surfaces Touched, 1. Shared Event Contracts & Pure Attendance Engine (`shared/`), ALLOWED_ONLINE_MEETING_HOSTS, applyAutoCheckout(), CachedRosterDigestEntry, CheckoutSource, classifyCheckInStatus(), computeAdjustedScannedAt() (+31 more)
+Cohesion: 0.14
+Nodes (22): ALLOWED_ONLINE_MEETING_HOSTS, CachedRosterDigestEntry, CheckoutSource, constantTimeEqualStrings(), encodeUtf8Bytes(), EvaluateLocalScanInput, EventAttendanceRules, LocalScanDecision (+14 more)
 
 ### Community 105 - "services/events.ts"
 Cohesion: 0.06
-Nodes (45): AttendanceRecordSchema, AttendanceStatusSchema, AutoCheckoutMinsSchema, canManageEvent(), canScanEventAttendance(), CheckoutSourceSchema, CooldownSecsSchema, Event (+37 more)
+Nodes (47): AttendanceRecordSchema, AttendanceStatusSchema, AutoCheckoutMinsSchema, canManageEvent(), canScanEventAttendance(), CheckoutSourceSchema, CooldownSecsSchema, Event (+39 more)
 
 ### Community 106 - "MyCCS Repository Rules (rules.md)"
 Cohesion: 0.24
 Nodes (10): Verified @lpunetwork.edu.ph Email+Password+6-Digit OTP Auth, Server-Side before-user-created @lpunetwork.edu.ph Auth Hook, Software Architecture Baseline (SCRUM-9), Resend Custom SMTP (6-Digit Verification OTP), Supabase Backend (PostgreSQL 17, Auth, Storage, Deno 2), Atomic Commit Rule (Client + Supabase), MyCCS Repository Rules (rules.md), Sensitive File Guard (+2 more)
 
 ### Community 107 - "offlineAttendanceSync.ts"
-Cohesion: 0.21
-Nodes (12): SyncAttendanceScanInput, SyncAttendanceScansResponse, SyncAttendanceScansResponseSchema, CryptoLike, flushPendingScansForEvent(), InvalidOffsetScanSummary, isValidClockOffsetMs(), OfflineScanDecision (+4 more)
+Cohesion: 0.15
+Nodes (16): SyncAttendanceScanInput, SyncAttendanceScansResponse, SyncAttendanceScansResponseSchema, EventsSupabaseClient, fetchEventAttendanceBootstrap(), CryptoLike, flushPendingScansForEvent(), InvalidOffsetScanSummary (+8 more)
 
 ### Community 108 - "mobile-events-ui.test.ts"
-Cohesion: 0.08
-Nodes (38): RbacActor, AttendanceRecord, EventBootstrapResponse, EventCreateInput, EventUpdateInput, VisibleEvent, CompressImageResponse, EventFormViewProps (+30 more)
+Cohesion: 0.09
+Nodes (18): EventBootstrapResponse, DeptOrgSupabaseClient, SqliteBindValue, createMockEventsClient(), createNodeSqliteDriver(), createSqliteStore(), { DatabaseSync }, FiberLike (+10 more)
 
 ### Community 109 - "Standalone Vite+React SPA web-admin/ on Cloudflare Pages"
 Cohesion: 0.20
@@ -542,8 +533,8 @@ Cohesion: 0.10
 Nodes (20): events-and-offline-qr Specification, Purpose, Requirement: Events, Registrations, Attendance Scans & Records Schema with RLS (`FR-EVT-01`, `FR-ATT-02`, `SAB §6`), Requirement: Idempotent Multi-Officer Server Reconciliation & Auto-Checkout (`FR-ATT-04`, `FR-ATT-05`, `SAB §7.1`), Requirement: Mobile Events & Officer Offline Scanner UI (`FR-EVT-01`, `FR-EVT-02`, `FR-ATT-02`, `FR-ATT-04`), Requirement: Offline SQLite Officer Permanent QR Scanning & Cooldown Guard (`FR-ATT-01`, `FR-ATT-02`, `FR-ATT-03`, `FR-ATT-04`, `ADR-004`, `ADR-006`), Requirement: Onsite & Online Events with Validated Meeting Links and Capacity Enforcement (`FR-EVT-01`, `FR-EVT-02`, `FR-EVT-03`), Requirement: Pre-Event Clock Offset Sync & Privacy-Minimized Display Roster (`FR-ATT-01`, `FR-ATT-03`, `ADR-006`, `ADR-007`) (+12 more)
 
 ### Community 113 - "formatWebAdminError"
-Cohesion: 0.43
-Nodes (6): AdminDirectoryEntry, FacultyPromotionPanel(), handlePromoteSubmit(), FacultyPromotionPanelProps, listAdminProfiles(), promoteFacultyByEmail()
+Cohesion: 0.29
+Nodes (9): AdminDirectoryEntry, AdminDashboardShell(), handleTabKeyDown(), selectTab(), FacultyPromotionPanel(), handlePromoteSubmit(), FacultyPromotionPanelProps, listAdminProfiles() (+1 more)
 
 ### Community 114 - "imports"
 Cohesion: 0.29
@@ -554,40 +545,32 @@ Cohesion: 0.33
 Nodes (5): imports, ../_shared/cors, ../_shared/edge-auth, ../_shared/gmetrix-crypto, @supabase/supabase-js
 
 ### Community 117 - "sync-attendance-scans/core.ts"
-Cohesion: 0.09
-Nodes (29): CommitAttendanceScanBatchInput, CommitAttendanceScanBatchResult, createQrSecretResolver(), createSyncRpcDatabaseAdapter(), hasOnlyKeys(), isPlainObject(), isValidIsoTimestamp(), isValidSecret() (+21 more)
+Cohesion: 0.10
+Nodes (24): MAX_CLOCK_OFFSET_ABS_MS, MAX_SYNC_BODY_BYTES, MAX_SYNC_SCANS_PER_BATCH, parseOpaqueQrToken(), signHmacHex(), CommitAttendanceScanBatchInput, CommitAttendanceScanBatchResult, handleSyncAttendanceScansRequest() (+16 more)
 
 ### Community 118 - "EventsAndAttendanceView.tsx"
-Cohesion: 0.20
-Nodes (15): EventUpdateInputSchema, EVENT_STATUSES, EventFormView(), EventsAndAttendanceView(), EventsViewRoute, formatManilaDateTime(), getCapacityLabel(), getOrgName() (+7 more)
+Cohesion: 0.22
+Nodes (14): EVENT_STATUSES, EventFormView(), EventsAndAttendanceView(), EventsViewRoute, formatManilaDateTime(), getCapacityLabel(), getOrgName(), getStatusBadgeStyle() (+6 more)
 
 ### Community 119 - "CertificationsAndKeysView.tsx"
-Cohesion: 0.18
-Nodes (16): Certification, DecryptedCertificationKey, maskCertificationKey(), Notification, NotificationType, parseNotificationDeepLink(), CertificationsAndKeysView(), CertificationsAndKeysViewProps (+8 more)
-
-### Community 120 - "SqliteDatabaseDriver"
-Cohesion: 0.16
-Nodes (5): RejectedAttendanceScan, ApplySyncBatchOutcomeParams, buildUpsertEventRosterSql(), normalizeUtcIso(), SqliteDatabaseDriver
+Cohesion: 0.27
+Nodes (9): maskCertificationKey(), NotificationType, parseNotificationDeepLink(), CertificationsAndKeysView(), formatNotificationTypeLabel(), KeysSectionId, MONO_FONT_FAMILY, SECTION_TABS (+1 more)
 
 ### Community 121 - "pushNotifications.ts"
-Cohesion: 0.17
-Nodes (10): Decisions, ExpoPushTokenSchema, PushPlatform, PushPlatformSchema, NotificationDeepLinkRoute, PushTokenDriver, registerDevicePushToken(), RegisteredPushToken (+2 more)
+Cohesion: 0.15
+Nodes (14): DecryptedCertificationKey, PushPlatform, UseKeysAndAlertsParams, MyCcsHubScreenProps, CertificationsSupabaseClient, LinkingLike, NotificationDeepLinkRoute, PushTokenDriver (+6 more)
 
 ### Community 122 - "useKeysAndAlerts.ts"
-Cohesion: 0.25
-Nodes (10): isKeysRoute(), mergeReadNotificationOverrides(), mergeViewedKeyOverrides(), useKeysAndAlerts(), adaptCertificationsSupabaseClient(), adaptPushTokensRpcClient(), LinkingLike, resolveDeepLinkToHubRoute() (+2 more)
+Cohesion: 0.24
+Nodes (16): Context, isKeysRoute(), mergeReadNotificationOverrides(), mergeViewedKeyOverrides(), useKeysAndAlerts(), getClientSupabaseConfig(), getSupabaseClient(), isSupabaseConfigured() (+8 more)
 
 ### Community 123 - "secure-store.verify.ts"
 Cohesion: 0.18
 Nodes (6): encoder, Op, SimulatedCrash, summarizeSessionValue(), utf8Bytes(), SECURE_STORE_CHUNK_BYTES
 
-### Community 124 - "fetchMyNotifications"
-Cohesion: 0.30
-Nodes (7): CertificationsSelectEqChain, CertificationsTableBuilder, CertificationsUpdateChain, fetchActiveCertifications(), fetchMyNotifications(), markCertificationKeyViewed(), markNotificationRead()
-
 ### Community 125 - "mobile-gmetrix-keys.test.ts"
-Cohesion: 0.17
-Nodes (7): DEFAULT_NOTIFICATIONS_LIMIT, MAX_NOTIFICATIONS_LIMIT, SAMPLE_CERTIFICATIONS, SAMPLE_KEYS, SAMPLE_NOTIFICATIONS, STUDENT_PROFILE, SUPABASE_ENV_KEYS
+Cohesion: 0.14
+Nodes (13): Certification, Notification, CertificationsAndKeysViewProps, UseKeysAndAlertsResult, CertificationsQueryResult, DEFAULT_NOTIFICATIONS_LIMIT, MAX_NOTIFICATIONS_LIMIT, MockCertDbState (+5 more)
 
 ### Community 126 - "imports"
 Cohesion: 0.29
@@ -597,23 +580,15 @@ Nodes (6): imports, ../_shared/attendance-engine, ../_shared/cors, ../_shared/ed
 Cohesion: 0.25
 Nodes (4): ImageManipulatorContextLike, ImageManipulatorDriver, ManipulatedImageRef, precompressImageForUpload()
 
-### Community 129 - "SqliteBindValue"
-Cohesion: 0.33
-Nodes (3): SqliteBindValue, NodeSqliteStatement, NodeSqliteStatement
-
-### Community 130 - "Design: Events & Offline-First Permanent QR Attendance (`spec-06-events-and-offline-qr`)"
-Cohesion: 0.29
-Nodes (7): Context, Core Data Shapes, Database Schema, RLS, Grants & Privacy, Design: Events & Offline-First Permanent QR Attendance (`spec-06-events-and-offline-qr`), Goals / Non-Goals, Migration Plan, Risks / Trade-offs
-
 ## Knowledge Gaps
 - **34 isolated node(s):** `@supabase/supabase-js`, `react`, `zod`, `@types/jest`, `@types/react` (+29 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 842 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 840 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **22 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Implementation Bug Log` connect `deptOrg.ts` to `OfflineAttendanceStore`, `import-gmetrix-keys/core.ts`, `offline-attendance-sqlite.test.ts`, `my-certification-keys/core.ts`, `adminAuth.ts`, `AuthIdentityScreen.tsx`, `Surfaces Touched`, `Milestones & Per-Spec Checklist`, `EventsAndAttendanceView.tsx`, `gmetrixAdmin.ts`, `useKeysAndAlerts.ts`, `MyCcsHubScreen.tsx`, `src/App.tsx`?**
+- **Why does `Implementation Bug Log` connect `MyCcsHubScreen.tsx` to `OfflineAttendanceStore`, `offline-attendance-sqlite.test.ts`, `deptOrg.ts`, `my-certification-keys/core.ts`, `adminAuth.ts`, `import-gmetrix-keys/index.ts`, `formatWebAdminError`, `core.ts`, `EventsAndAttendanceView.tsx`, `Milestones & Per-Spec Checklist`, `gmetrixAdmin.ts`, `useKeysAndAlerts.ts`, `dept-org.ts`, `shared/auth.ts`?**
   _High betweenness centrality (0.054) - this node is a cross-community bridge._
 - **Are the 10 inferred relationships involving `MyCcsHubScreen()` (e.g. with `Decisions` and `Surfaces Touched`) actually correct?**
   _`MyCcsHubScreen()` has 10 INFERRED edges - model-reasoned connections that need verification._
@@ -621,8 +596,8 @@ _Questions this graph is uniquely positioned to answer:_
   _34 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `package.json` be split into smaller, more focused modules?**
   _Cohesion score 0.10526315789473684 - nodes in this community are weakly interconnected._
-- **Why does `MyCCS OpenSpec SDD Roadmap, Spec Checklist & Bug Tracker` connect `Milestones & Per-Spec Checklist` to `MyCCS Repository Rules (rules.md)`, `deptOrg.ts`?**
-  _High betweenness centrality (0.045) - this node is a cross-community bridge._
+- **Why does `MobileHubRoute` connect `dept-org.ts` to `OfflineAttendanceStore`, `my-certification-keys/core.ts`, `Design: Department About, Announcements Feed, Org Pages & Image Compression (`spec-04-dept-and-org-pages`)`, `events-attendance-backend.test.ts`, `Design: GMetrix CSV Key Distribution, Push Alerts & Faculty Promotion (`spec-05-gmetrix-csv-and-push`)`, `mobile-events-ui.test.ts`, `useEventsAndAttendance.ts`, `pushNotifications.ts`, `useKeysAndAlerts.ts`, `Surfaces Touched`, `MyCcsHubScreen.tsx`?**
+  _High betweenness centrality (0.049) - this node is a cross-community bridge._
 - **Are the 4 inferred relationships involving `useEventsAndAttendance()` (e.g. with `Implementation Bug Log` and `.countPendingScans()`) actually correct?**
   _`useEventsAndAttendance()` has 4 INFERRED edges - model-reasoned connections that need verification._
 - **Should `Governance, CI/CD & Agent Guides` be split into smaller, more focused modules?**

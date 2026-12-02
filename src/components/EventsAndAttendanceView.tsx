@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Linking,
   Pressable,
@@ -72,6 +72,7 @@ export interface EventsAndAttendanceViewProps {
   ) => Promise<CompressImageResponse>;
   onRetryMeetingUrl?: (eventId: string) => Promise<void> | void;
   scannerStorageAvailable?: boolean;
+  detailPendingCount?: number;
   onFinalizeAutoCheckout: (eventId: string) => Promise<void> | void;
 }
 
@@ -256,7 +257,13 @@ function EventFormView({
   const [uploadingFlyer, setUploadingFlyer] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const organizationIdRef = useRef(organizationId);
-  organizationIdRef.current = organizationId;
+
+  useEffect(() => {
+    if (initialEvent?.organization_id) {
+      organizationIdRef.current = initialEvent.organization_id;
+      setOrganizationId(initialEvent.organization_id);
+    }
+  }, [initialEvent?.organization_id]);
 
   const handleSelectOrganization = (nextOrgId: string) => {
     if (nextOrgId === organizationId) {
@@ -710,6 +717,7 @@ export function EventsAndAttendanceView({
   onUploadFlyer,
   onRetryMeetingUrl,
   scannerStorageAvailable = true,
+  detailPendingCount = 0,
   onFinalizeAutoCheckout,
 }: EventsAndAttendanceViewProps) {
   const [modalityFilter, setModalityFilter] = useState<ModalityFilter>('all');
@@ -814,6 +822,12 @@ export function EventsAndAttendanceView({
 
     const canManage = canManageEvent(actor, event, 'update');
     const canScan = canScanEventAttendance(actor, event);
+    const canOpenSyncOnly =
+      canManage &&
+      event.modality === 'onsite' &&
+      event.status === 'completed' &&
+      !canScan &&
+      detailPendingCount > 0;
     const isFull =
       event.capacity !== null && event.registration_count >= event.capacity;
     const isOpen = event.status === 'published' || event.status === 'ongoing';
@@ -1022,17 +1036,23 @@ export function EventsAndAttendanceView({
               </Pressable>
             ) : null}
 
-            {canScan ? (
+            {canScan || canOpenSyncOnly ? (
               scannerStorageAvailable ? (
                 <Pressable
                   style={styles.primaryButton}
                   onPress={() =>
                     onNavigate({ kind: 'scanner', eventId: event.id })
                   }
-                  testID="event-open-scanner-button"
+                  testID={
+                    canScan
+                      ? 'event-open-scanner-button'
+                      : 'event-open-sync-only-button'
+                  }
                 >
                   <Text style={styles.primaryButtonText}>
-                    Open Offline QR Scanner
+                    {canScan
+                      ? 'Open Offline QR Scanner'
+                      : `Sync Pending Scans (${detailPendingCount})`}
                   </Text>
                 </Pressable>
               ) : (

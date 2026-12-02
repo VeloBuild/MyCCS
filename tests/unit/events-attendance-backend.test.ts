@@ -1690,6 +1690,9 @@ describe('spec-06 static SQL, config, Edge Function boundary, seed, and Postman 
 
     expect(migrationSql).toMatch(/GRANT SELECT \(\s*id,\s*organization_id,/s);
     expect(migrationSql).toContain('CREATE OR REPLACE FUNCTION public.guard_events_mutation()');
+    expect(migrationSql).toContain(
+      'CREATE OR REPLACE FUNCTION public.is_trusted_storage_origin(p_origin text)'
+    );
     expect(migrationSql).toContain('CREATE OR REPLACE FUNCTION public.guard_events_flyer_url()');
     expect(migrationSql).toContain('CREATE OR REPLACE FUNCTION public.list_visible_events(');
     expect(migrationSql).toContain('CREATE OR REPLACE FUNCTION public.get_event_meeting_url(');
@@ -1702,8 +1705,17 @@ describe('spec-06 static SQL, config, Edge Function boundary, seed, and Postman 
     expect(migrationSql).toContain(
       'GRANT EXECUTE ON FUNCTION public.soft_delete_event(uuid) TO authenticated;'
     );
-    expect(migrationSql).toContain("current_setting('app.supabase_public_url', true)");
-    expect(migrationSql).toContain('^https://[a-z0-9-]+\\.supabase\\.co$');
+    expect(migrationSql).toContain(
+      'REVOKE ALL ON FUNCTION public.is_trusted_storage_origin(text) FROM PUBLIC, anon;'
+    );
+    expect(migrationSql).toContain(
+      'GRANT EXECUTE ON FUNCTION public.is_trusted_storage_origin(text) TO authenticated, service_role;'
+    );
+    expect(migrationSql).toContain("name = 'myccs_supabase_public_url'");
+    expect(migrationSql).toContain("name = 'myccs_allow_loopback_storage_origin'");
+    expect(migrationSql).not.toContain("current_setting('app.supabase_public_url'");
+    expect(migrationSql).not.toContain("current_setting('app.allow_loopback_storage_origin'");
+    expect(migrationSql).not.toContain('\\.supabase\\.co$');
     expect(migrationSql).toContain("v_event.status IN ('draft', 'archived')");
     expect(migrationSql).toContain(
       'CREATE OR REPLACE FUNCTION public.get_event_attendance_bootstrap('
@@ -1758,6 +1770,14 @@ describe('spec-06 static SQL, config, Edge Function boundary, seed, and Postman 
       '../_shared/attendance-engine.ts'
     );
 
+    const rootSeedSql = nodeFs.readFileSync(
+      nodePath.join(REPO_ROOT, 'supabase', 'seed.sql'),
+      'utf8'
+    );
+    expect(rootSeedSql).toContain("'myccs_supabase_public_url'");
+    expect(rootSeedSql).toContain("'http://127.0.0.1:54321'");
+    expect(seedSql).toContain("'myccs_supabase_public_url'");
+    expect(seedSql).toContain("'http://127.0.0.1:54321'");
     expect(seedSql).toContain('INSERT INTO public.events');
     expect(seedSql).toContain('https://meet.google.com/myccs-dev-guild-sync');
     const pkg = JSON.parse(packageJsonRaw) as { scripts: { 'db:test': string } };
@@ -1770,7 +1790,11 @@ describe('spec-06 static SQL, config, Edge Function boundary, seed, and Postman 
     for (const marker of [
       'has_column_privilege',
       'guard_events_mutation',
+      'is_trusted_storage_origin',
       'guard_events_flyer_url',
+      'myccs_supabase_public_url',
+      'myccs_allow_loopback_storage_origin',
+      'https://media.myccs.edu.ph',
       'register_for_event',
       'soft_delete_event',
       'get_event_attendance_bootstrap',
@@ -1782,6 +1806,8 @@ describe('spec-06 static SQL, config, Edge Function boundary, seed, and Postman 
       'client_scan_id_conflict',
       'skewFlaggedCount',
       'https://evil.example/storage/v1/object/public/org-media/',
+      'https://other-project.supabase.co/storage/v1/object/public/org-media/',
+      'https://myccs-prod.supabase.co',
       'http://127.0.0.1:54321/storage/v1/object/public/org-media/',
       'SET LOCAL ROLE service_role',
       'SET LOCAL ROLE authenticated',

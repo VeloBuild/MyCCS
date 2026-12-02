@@ -966,9 +966,9 @@
     "semantic_hash": ""
   },
   "src/screens/MyCcsHubScreen.tsx": {
-    "mtime": 1796204101.2996807,
-    "seen": 1796204685.9425294,
-    "ast_hash": "6a892f670c18d636fa2effdcf200ca4b",
+    "mtime": 1796208607.7741678,
+    "seen": 1796209039.8176053,
+    "ast_hash": "d86c051d081b16ad59982fb45e2c485e",
     "semantic_hash": ""
   },
   "src/services/deptOrg.ts": {
@@ -1260,21 +1260,21 @@
     "semantic_hash": ""
   },
   "src/components/EventsAndAttendanceView.tsx": {
-    "mtime": 1796204373.2180593,
-    "seen": 1796204685.941233,
-    "ast_hash": "e280e153651f959bf7ebfa794228c09d",
+    "mtime": 1796208582.4667497,
+    "seen": 1796209039.8162887,
+    "ast_hash": "7dc7f028f12d7719a87dff7107ef2c54",
     "semantic_hash": ""
   },
   "src/components/OfficerQrScannerView.tsx": {
-    "mtime": 1796204097.167896,
-    "seen": 1796204685.9414413,
-    "ast_hash": "650f0bd1ad8edba25714568c845785b3",
+    "mtime": 1796208602.830342,
+    "seen": 1796209039.8165016,
+    "ast_hash": "f56c9c03afa197948598456a2af8ac51",
     "semantic_hash": ""
   },
   "src/hooks/useEventsAndAttendance.ts": {
-    "mtime": 1796204048.5009503,
-    "seen": 1796204685.9418883,
-    "ast_hash": "321639cc75e3cb6b973c436c2b64fcd0",
+    "mtime": 1796208575.9257393,
+    "seen": 1796209039.816923,
+    "ast_hash": "4cf290c0d7bd586cef399fe998ca36cf",
     "semantic_hash": ""
   },
   "src/services/events.ts": {
@@ -1284,15 +1284,15 @@
     "semantic_hash": ""
   },
   "src/services/offlineAttendanceDb.ts": {
-    "mtime": 1796203924.2164028,
-    "seen": 1796204685.9433837,
-    "ast_hash": "5862ddba931948894eb3018fe80fffc8",
+    "mtime": 1796208527.7085478,
+    "seen": 1796209039.8187015,
+    "ast_hash": "8a14c30e9fca432499f988a71f801fc5",
     "semantic_hash": ""
   },
   "src/services/offlineAttendanceSync.ts": {
-    "mtime": 1796204560.0509703,
-    "seen": 1796204685.9433866,
-    "ast_hash": "b86a01206631f2c85e9592f7d09d3daf",
+    "mtime": 1796208530.796117,
+    "seen": 1796209039.8187044,
+    "ast_hash": "c010e28907366be6a90d9ee6ed95546f",
     "semantic_hash": ""
   },
   "supabase/functions/_shared/attendance-engine.ts": {
@@ -1326,21 +1326,21 @@
     "semantic_hash": ""
   },
   "tests/unit/events-attendance-backend.test.ts": {
-    "mtime": 1796203285.7299848,
-    "seen": 1796204685.949572,
-    "ast_hash": "32aa61ec771d89a50891adafca52322d",
+    "mtime": 1796208669.4845123,
+    "seen": 1796209039.825289,
+    "ast_hash": "394c56f16e4cc74ce36b981084e7ae46",
     "semantic_hash": ""
   },
   "tests/unit/mobile-events-ui.test.ts": {
-    "mtime": 1796204623.0411074,
-    "seen": 1796204685.949846,
-    "ast_hash": "b502a378d375b1c5a7f08de6b24123c4",
+    "mtime": 1796208820.4971056,
+    "seen": 1796209039.8254976,
+    "ast_hash": "629d44575ade54dd268ec3054563442d",
     "semantic_hash": ""
   },
   "tests/unit/offline-attendance-sqlite.test.ts": {
-    "mtime": 1796204218.6143322,
-    "seen": 1796204685.9500637,
-    "ast_hash": "9e447ebe747b2b4d148c7381a7d21ca7",
+    "mtime": 1796208634.8537488,
+    "seen": 1796209039.8257043,
+    "ast_hash": "ad760e151945bfd79122fa7c0bb1a2eb",
     "semantic_hash": ""
   },
   "openspec/changes/archive/2026-12-02-spec-06-events-and-offline-qr/.openspec.yaml": {

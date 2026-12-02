@@ -1205,6 +1205,17 @@ describe('Offline SQLite attendance store & sync orchestrator (real node:sqlite)
 
     await store.enqueueScan(baseScan);
 
+    const exactPendingReplay = await store.enqueueScan({
+      ...baseScan,
+      qrToken: `  ${TOKEN_A}  `,
+    });
+    expect(exactPendingReplay.syncState).toBe('pending');
+    expect(exactPendingReplay.qrToken).toBe(TOKEN_A);
+
+    await expect(
+      store.enqueueScan({ ...baseScan, qrToken: TOKEN_B })
+    ).rejects.toThrow(/qrToken/);
+
     await expect(
       store.enqueueScan({ ...baseScan, studentProfileId: STUDENT_B_ID })
     ).rejects.toThrow(/studentProfileId/);
@@ -1343,7 +1354,7 @@ describe('Offline SQLite attendance store & sync orchestrator (real node:sqlite)
       decision: {
         outcome: 'clock_offset_invalid',
         reason:
-          'Cached device clock offset is out of range. Correct your device clock and re-sync the pre-event cache.',
+          'Cached device clock offset is invalid or needs recalibration. Correct your device clock and re-sync the pre-event cache.',
       },
       queuedScan: null,
       pendingCount: 0,
@@ -1479,6 +1490,294 @@ describe('Offline SQLite attendance store & sync orchestrator (real node:sqlite)
     ).rejects.toThrow(/duplicate or unrecognized rejected scan IDs/);
 
     expect(await store.countPendingScans(EVENT_ONSITE_ID)).toBe(2);
+  });
+
+  it('ignores pending scans with invalid clockOffsetMs for cooldown while counting valid pending and synced scans', async () => {
+    const bootstrap = makeBootstrapResponse();
+    await syncEventBootstrapToOfflineCache({
+      client: createBootstrapClient(bootstrap),
+      store,
+      eventId: EVENT_ONSITE_ID,
+      nowMs: () => Date.parse(bootstrap.serverNow),
+    });
+
+    const invalidPosScanAt = new Date(EVENT_START_MS + 60_000).toISOString();
+    await store.enqueueScan({
+      clientScanId: makeUuid(801),
+      eventId: EVENT_ONSITE_ID,
+      studentProfileId: STUDENT_A_ID,
+      qrToken: TOKEN_A,
+      adjustedScannedAt: invalidPosScanAt,
+      clockOffsetMs: MAX_CLOCK_OFFSET_ABS_MS + 1,
+      scanKind: 'check_in',
+      provisionalStatus: 'present',
+      verifiedOffline: true,
+      displayName: 'Juan Dela Cruz',
+    });
+
+    await store.enqueueScan({
+      clientScanId: makeUuid(802),
+      eventId: EVENT_ONSITE_ID,
+      studentProfileId: STUDENT_B_ID,
+      qrToken: TOKEN_B,
+      adjustedScannedAt: new Date(EVENT_START_MS + 90_000).toISOString(),
+      clockOffsetMs: -(MAX_CLOCK_OFFSET_ABS_MS + 1),
+      scanKind: 'check_in',
+      provisionalStatus: 'present',
+      verifiedOffline: true,
+      displayName: 'Maria Santos',
+    });
+
+    expect(
+      await store.getLastAcceptedScanAt(EVENT_ONSITE_ID, STUDENT_A_ID)
+    ).toBeNull();
+    expect(
+      await store.getLastAcceptedScanAt(EVENT_ONSITE_ID, STUDENT_B_ID)
+    ).toBeNull();
+
+    // Valid scan within cooldown window of the invalid-offset pending row still succeeds.
+    const validPendingScan = await scanStudentQrOffline({
+      store,
+      eventId: EVENT_ONSITE_ID,
+      rawQrToken: TOKEN_A,
+      nowMs: () => EVENT_START_MS + 120_000,
+      generateScanId: () => makeUuid(803),
+    });
+    expect(validPendingScan.decision.outcome).toBe('accepted_check_in');
+    expect(validPendingScan.pendingCount).toBe(3);
+
+    const validPendingAt = new Date(EVENT_START_MS + 120_000).toISOString();
+    expect(
+      await store.getLastAcceptedScanAt(EVENT_ONSITE_ID, STUDENT_A_ID)
+    ).toBe(validPendingAt);
+
+    // Rescan within cooldown of the valid pending scan is suppressed.
+    const suppressedByPending = await scanStudentQrOffline({
+      store,
+      eventId: EVENT_ONSITE_ID,
+      rawQrToken: TOKEN_A,
+      nowMs: () => EVENT_START_MS + 150_000,
+      generateScanId: () => makeUuid(804),
+    });
+    expect(suppressedByPending.decision.outcome).toBe('cooldown_suppressed');
+
+    // Syncing the valid scan keeps it counted toward cooldown.
+    await store.applySyncBatchOutcome(EVENT_ONSITE_ID, {
+      acknowledgedClientScanIds: [makeUuid(803)],
+      rejections: [],
+      syncedAtIso: EVENT_START_ISO,
+    });
+    expect(
+      await store.getLastAcceptedScanAt(EVENT_ONSITE_ID, STUDENT_A_ID)
+    ).toBe(validPendingAt);
+    const suppressedBySynced = await scanStudentQrOffline({
+      store,
+      eventId: EVENT_ONSITE_ID,
+      rawQrToken: TOKEN_A,
+      nowMs: () => EVENT_START_MS + 180_000,
+      generateScanId: () => makeUuid(805),
+    });
+    expect(suppressedBySynced.decision.outcome).toBe('cooldown_suppressed');
+
+    // Exact MAX_CLOCK_OFFSET_ABS_MS boundary on pending scan is valid and counted.
+    const boundaryAt = new Date(EVENT_START_MS + 200_000).toISOString();
+    await store.enqueueScan({
+      clientScanId: makeUuid(806),
+      eventId: EVENT_ONSITE_ID,
+      studentProfileId: STUDENT_B_ID,
+      qrToken: TOKEN_B,
+      adjustedScannedAt: boundaryAt,
+      clockOffsetMs: -MAX_CLOCK_OFFSET_ABS_MS,
+      scanKind: 'check_in',
+      provisionalStatus: 'present',
+      verifiedOffline: true,
+      displayName: 'Maria Santos',
+    });
+    expect(
+      await store.getLastAcceptedScanAt(EVENT_ONSITE_ID, STUDENT_B_ID)
+    ).toBe(boundaryAt);
+  });
+
+  it('invalidates prior calibration on out-of-range bootstrap offset, preserves scans/offset, ignores network failures, and re-enables on valid bootstrap', async () => {
+    const bootstrap = makeBootstrapResponse();
+    const serverMs = Date.parse(bootstrap.serverNow);
+    await syncEventBootstrapToOfflineCache({
+      client: createBootstrapClient(bootstrap),
+      store,
+      eventId: EVENT_ONSITE_ID,
+      nowMs: () => serverMs - 12_000,
+    });
+
+    const initialCache = await store.getEventCache(EVENT_ONSITE_ID);
+    expect(initialCache?.calibrationValid).toBe(true);
+    expect(initialCache?.clockOffsetMs).toBe(12_000);
+
+    const scan1 = await scanStudentQrOffline({
+      store,
+      eventId: EVENT_ONSITE_ID,
+      rawQrToken: TOKEN_A,
+      nowMs: () => EVENT_START_MS,
+      generateScanId: () => makeUuid(901),
+    });
+    expect(scan1.decision.outcome).toBe('accepted_check_in');
+
+    // Network/RPC failure must NOT invalidate previously valid calibration.
+    const networkFailClient: EventsSupabaseClient = {
+      from() {
+        throw new Error('Unexpected from()');
+      },
+      async rpc() {
+        return { data: null, error: { message: 'Network request failed' } };
+      },
+    };
+    await expect(
+      syncEventBootstrapToOfflineCache({
+        client: networkFailClient,
+        store,
+        eventId: EVENT_ONSITE_ID,
+        nowMs: () => serverMs - (MAX_CLOCK_OFFSET_ABS_MS + 5_000),
+      })
+    ).rejects.toThrow('Network request failed');
+    expect((await store.getEventCache(EVENT_ONSITE_ID))?.calibrationValid).toBe(
+      true
+    );
+
+    const scan2 = await scanStudentQrOffline({
+      store,
+      eventId: EVENT_ONSITE_ID,
+      rawQrToken: TOKEN_B,
+      nowMs: () => EVENT_START_MS,
+      generateScanId: () => makeUuid(902),
+    });
+    expect(scan2.decision.outcome).toBe('accepted_check_in');
+    expect(await store.countPendingScans(EVENT_ONSITE_ID)).toBe(2);
+
+    // Out-of-range clock offset after RPC succeeds marks calibration invalid while preserving offset, roster, and queued scans.
+    await expect(
+      syncEventBootstrapToOfflineCache({
+        client: createBootstrapClient(bootstrap),
+        store,
+        eventId: EVENT_ONSITE_ID,
+        nowMs: () => serverMs - (MAX_CLOCK_OFFSET_ABS_MS + 5_000),
+      })
+    ).rejects.toThrow(
+      'Device clock offset exceeds allowed bounds. Correct your device date and time before syncing offline attendance.'
+    );
+
+    const invalidatedCache = await store.getEventCache(EVENT_ONSITE_ID);
+    expect(invalidatedCache?.calibrationValid).toBe(false);
+    expect(invalidatedCache?.clockOffsetMs).toBe(12_000);
+    expect((await store.getEventRosterMap(EVENT_ONSITE_ID)).size).toBe(2);
+    expect(await store.countPendingScans(EVENT_ONSITE_ID)).toBe(2);
+
+    const blockedScan = await scanStudentQrOffline({
+      store,
+      eventId: EVENT_ONSITE_ID,
+      rawQrToken: TOKEN_C,
+      nowMs: () => EVENT_START_MS,
+      generateScanId: () => makeUuid(903),
+    });
+    expect(blockedScan).toEqual({
+      decision: {
+        outcome: 'clock_offset_invalid',
+        reason:
+          'Cached device clock offset is invalid or needs recalibration. Correct your device clock and re-sync the pre-event cache.',
+      },
+      queuedScan: null,
+      pendingCount: 2,
+    });
+
+    // Valid bootstrap re-enables scanning and preserves queued scans.
+    const validResync = await syncEventBootstrapToOfflineCache({
+      client: createBootstrapClient(bootstrap),
+      store,
+      eventId: EVENT_ONSITE_ID,
+      nowMs: () => serverMs - 5_000,
+    });
+    expect(validResync.cache.calibrationValid).toBe(true);
+    expect((await store.getEventCache(EVENT_ONSITE_ID))?.calibrationValid).toBe(
+      true
+    );
+    expect((await store.getEventCache(EVENT_ONSITE_ID))?.clockOffsetMs).toBe(
+      5_000
+    );
+
+    const scan3 = await scanStudentQrOffline({
+      store,
+      eventId: EVENT_ONSITE_ID,
+      rawQrToken: TOKEN_C,
+      nowMs: () => EVENT_START_MS,
+      generateScanId: () => makeUuid(904),
+    });
+    expect(scan3.decision.outcome).toBe('accepted_check_in');
+    expect(scan3.pendingCount).toBe(3);
+  });
+
+  it('idempotently migrates a pre-existing local_event_cache table missing calibration_valid', async () => {
+    const legacyDb = new DatabaseSync(':memory:');
+    try {
+      legacyDb.exec(`
+        CREATE TABLE local_event_cache (
+          event_id TEXT PRIMARY KEY,
+          organization_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          starts_at TEXT NOT NULL,
+          ends_at TEXT NOT NULL,
+          on_time_grace_mins INTEGER NOT NULL,
+          late_window_mins INTEGER NOT NULL,
+          cooldown_secs INTEGER NOT NULL,
+          auto_checkout_mins INTEGER NOT NULL,
+          clock_offset_ms INTEGER NOT NULL,
+          server_now_at_sync TEXT NOT NULL,
+          synced_at TEXT NOT NULL
+        );
+      `);
+      legacyDb
+        .prepare(
+          `INSERT INTO local_event_cache (
+            event_id, organization_id, title, starts_at, ends_at,
+            on_time_grace_mins, late_window_mins, cooldown_secs,
+            auto_checkout_mins, clock_offset_ms, server_now_at_sync, synced_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          EVENT_ONSITE_ID,
+          ORG_ID,
+          'Legacy Cached Event',
+          EVENT_START_ISO,
+          EVENT_END_ISO,
+          15,
+          30,
+          300,
+          120,
+          0,
+          EVENT_START_ISO,
+          EVENT_START_ISO
+        );
+
+      const legacyStore = createOfflineAttendanceStore(
+        createNodeSqliteDriver(legacyDb)
+      );
+      await legacyStore.init();
+      await legacyStore.init();
+
+      const cols = (
+        legacyDb.prepare('PRAGMA table_info(local_event_cache)').all() as Array<{
+          name: string;
+        }>
+      ).map((c) => c.name);
+      expect(cols).toContain('calibration_valid');
+
+      const migratedCache = await legacyStore.getEventCache(EVENT_ONSITE_ID);
+      expect(migratedCache?.calibrationValid).toBe(true);
+
+      await legacyStore.markEventCalibrationInvalid(EVENT_ONSITE_ID);
+      expect(
+        (await legacyStore.getEventCache(EVENT_ONSITE_ID))?.calibrationValid
+      ).toBe(false);
+    } finally {
+      legacyDb.close();
+    }
   });
 });
 

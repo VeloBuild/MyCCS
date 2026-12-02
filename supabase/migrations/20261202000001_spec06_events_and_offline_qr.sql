@@ -189,6 +189,65 @@ BEFORE INSERT OR UPDATE ON public.events
 FOR EACH ROW
 EXECUTE FUNCTION public.guard_events_mutation();
 
+CREATE OR REPLACE FUNCTION public.is_trusted_storage_origin(p_origin text)
+RETURNS boolean
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_origin text;
+  v_configured_list text;
+  v_allow_loopback text;
+  v_candidate text;
+BEGIN
+  v_origin := NULLIF(
+    regexp_replace(lower(btrim(COALESCE(p_origin, ''))), '/+$', ''),
+    ''
+  );
+
+  IF v_origin IS NULL OR to_regclass('vault.decrypted_secrets') IS NULL THEN
+    RETURN false;
+  END IF;
+
+  SELECT decrypted_secret
+    INTO v_configured_list
+  FROM vault.decrypted_secrets
+  WHERE name = 'myccs_supabase_public_url'
+  LIMIT 1;
+
+  IF v_configured_list IS NOT NULL THEN
+    FOREACH v_candidate IN ARRAY regexp_split_to_array(v_configured_list, ',')
+    LOOP
+      v_candidate := NULLIF(
+        regexp_replace(lower(btrim(v_candidate)), '/+$', ''),
+        ''
+      );
+      IF v_candidate IS NOT NULL AND v_origin = v_candidate THEN
+        RETURN true;
+      END IF;
+    END LOOP;
+  END IF;
+
+  SELECT decrypted_secret
+    INTO v_allow_loopback
+  FROM vault.decrypted_secrets
+  WHERE name = 'myccs_allow_loopback_storage_origin'
+  LIMIT 1;
+
+  IF lower(btrim(COALESCE(v_allow_loopback, ''))) = 'true'
+     AND v_origin ~ '^https?://(127\.0\.0\.1|localhost)(:[0-9]+)?$' THEN
+    RETURN true;
+  END IF;
+
+  RETURN false;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.is_trusted_storage_origin(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_trusted_storage_origin(text) TO authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.guard_events_flyer_url()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -199,7 +258,6 @@ DECLARE
   v_match text[];
   v_origin text;
   v_object_name text;
-  v_configured_origin text;
 BEGIN
   IF NEW.flyer_url IS NOT NULL
      AND (
@@ -227,25 +285,8 @@ BEGIN
         USING ERRCODE = '23514';
     END IF;
 
-    v_configured_origin := NULLIF(
-      regexp_replace(
-        lower(btrim(COALESCE(current_setting('app.supabase_public_url', true), ''))),
-        '/+$',
-        ''
-      ),
-      ''
-    );
-
-    IF v_configured_origin IS NOT NULL THEN
-      IF v_origin IS DISTINCT FROM v_configured_origin THEN
-        RAISE EXCEPTION 'Event flyer_url origin must match configured Supabase public origin'
-          USING ERRCODE = '23514';
-      END IF;
-    ELSIF NOT (
-      v_origin ~ '^https://[a-z0-9-]+\.supabase\.co$'
-      OR v_origin ~ '^https?://(127\.0\.0\.1|localhost)(:[0-9]+)?$'
-    ) THEN
-      RAISE EXCEPTION 'Event flyer_url must use a trusted Supabase Storage origin'
+    IF NOT public.is_trusted_storage_origin(v_origin) THEN
+      RAISE EXCEPTION 'Event flyer_url origin must match a configured trusted Supabase storage origin'
         USING ERRCODE = '23514';
     END IF;
 

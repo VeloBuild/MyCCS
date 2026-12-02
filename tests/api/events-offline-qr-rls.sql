@@ -23,6 +23,13 @@ BEGIN
         );
       END IF;
     END LOOP;
+
+    IF NOT EXISTS (SELECT 1 FROM vault.decrypted_secrets WHERE name = 'myccs_supabase_public_url') THEN
+      PERFORM vault.create_secret(
+        'http://127.0.0.1:54321',
+        'myccs_supabase_public_url'
+      );
+    END IF;
   END IF;
 END;
 $$;
@@ -129,6 +136,28 @@ BEGIN
       RAISE EXCEPTION 'PUBLIC, anon, and authenticated must not have EXECUTE on public.%()', v_fn;
     END IF;
   END LOOP;
+
+  SELECT p.prosecdef
+    INTO v_secdef
+  FROM pg_proc p
+  JOIN pg_namespace n ON n.oid = p.pronamespace
+  WHERE n.nspname = 'public'
+    AND p.proname = 'is_trusted_storage_origin'
+    AND p.pronargs = 1;
+
+  IF v_secdef IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'public.is_trusted_storage_origin(text) must be SECURITY DEFINER (prosecdef = true), got %', v_secdef;
+  END IF;
+
+  IF has_function_privilege('public', 'public.is_trusted_storage_origin(text)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.is_trusted_storage_origin(text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'PUBLIC and anon must not have EXECUTE on public.is_trusted_storage_origin(text)';
+  END IF;
+
+  IF NOT has_function_privilege('authenticated', 'public.is_trusted_storage_origin(text)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public.is_trusted_storage_origin(text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'authenticated and service_role must have EXECUTE on public.is_trusted_storage_origin(text)';
+  END IF;
 
   SELECT count(*)
     INTO v_trigger_count
@@ -256,6 +285,9 @@ DECLARE
   v_err_msg text;
   v_meeting_url text;
   v_expected_digest_a text;
+  v_orig_public_url text;
+  v_orig_allow_loopback text;
+  v_configured_origin text;
 BEGIN
   v_pii_key := public.get_identity_secret('myccs_pii_encryption_key');
   v_blind_pepper := public.get_identity_secret('myccs_email_blind_pepper');
@@ -320,15 +352,26 @@ BEGIN
     (v_other_officer, v_other_org_id, 'officer', 'approved')
   ON CONFLICT (profile_id, organization_id) DO NOTHING;
 
+  -- Switch to Host Officer 1 and verify schema constraints, flyer guard, and event creation.
+  SELECT decrypted_secret INTO v_orig_public_url
+  FROM vault.decrypted_secrets
+  WHERE name = 'myccs_supabase_public_url'
+  LIMIT 1;
+  SELECT decrypted_secret INTO v_orig_allow_loopback
+  FROM vault.decrypted_secrets
+  WHERE name = 'myccs_allow_loopback_storage_origin'
+  LIMIT 1;
+  v_configured_origin := COALESCE(
+    NULLIF(regexp_replace(lower(btrim(split_part(COALESCE(v_orig_public_url, ''), ',', 1))), '/+$', ''), ''),
+    'http://127.0.0.1:54321'
+  );
   v_flyer_path := 'orgs/' || v_host_org_id::text || '/flyer/' || v_flyer_asset_id::text || '.webp';
-  v_flyer_url := 'https://example.supabase.co/storage/v1/object/public/org-media/' || v_flyer_path;
+  v_flyer_url := v_configured_origin || '/storage/v1/object/public/org-media/' || v_flyer_path;
 
   INSERT INTO storage.objects (bucket_id, name, owner, metadata)
   VALUES ('org-media', v_flyer_path, v_host_officer_1, '{"mimetype":"image/webp"}'::jsonb)
   ON CONFLICT DO NOTHING;
 
-  -- Switch to Host Officer 1 and verify schema constraints, flyer guard, and event creation.
-  PERFORM set_config('app.supabase_public_url', '', true);
   PERFORM set_config('request.jwt.claim.sub', v_host_officer_1::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
   SET LOCAL ROLE authenticated;
@@ -384,7 +427,7 @@ BEGIN
     VALUES (
       v_host_org_id,
       'Fake Flyer',
-      'https://example.supabase.co/storage/v1/object/public/org-media/orgs/' || v_host_org_id::text || '/flyer/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp',
+      v_configured_origin || '/storage/v1/object/public/org-media/orgs/' || v_host_org_id::text || '/flyer/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.webp',
       'onsite',
       v_starts_at,
       v_ends_at,
@@ -437,6 +480,27 @@ BEGIN
     RAISE EXCEPTION 'guard_events_flyer_url must reject spoofed supabase.co suffix with 23514';
   END IF;
 
+  -- Reject another Supabase project's origin paired with an existing local storage.objects row
+  -- when myccs_supabase_public_url = 'http://127.0.0.1:54321'.
+  BEGIN
+    INSERT INTO public.events (organization_id, title, flyer_url, modality, starts_at, ends_at, status)
+    VALUES (
+      v_host_org_id,
+      'Cross-Project Supabase Origin Flyer',
+      'https://other-project.supabase.co/storage/v1/object/public/org-media/' || v_flyer_path,
+      'onsite',
+      v_starts_at,
+      v_ends_at,
+      'published'
+    );
+    v_blocked := false;
+  EXCEPTION WHEN check_violation THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'guard_events_flyer_url must reject other-project.supabase.co when myccs_supabase_public_url is configured';
+  END IF;
+
   -- Reject creating events under soft-deleted org.
   BEGIN
     INSERT INTO public.events (organization_id, title, modality, starts_at, ends_at, status)
@@ -473,29 +537,82 @@ BEGIN
   )
   RETURNING id INTO v_onsite_event_id;
 
-  -- Also verify local Supabase origin (127.0.0.1:54321) succeeds when no app.supabase_public_url override is set.
+  -- Verify local Supabase origin (127.0.0.1:54321) succeeds via Vault secret myccs_supabase_public_url.
   UPDATE public.events
-  SET flyer_url = 'http://127.0.0.1:54321/storage/v1/object/public/org-media/' || v_flyer_path
+  SET flyer_url = v_flyer_url
   WHERE id = v_onsite_event_id;
 
-  -- When app.supabase_public_url is configured, require exact case-insensitive origin match (trailing slash ignored).
-  PERFORM set_config('app.supabase_public_url', 'https://cdn.lpunetwork.edu.ph/', true);
+  -- When Vault myccs_supabase_public_url configures a production origin + trusted alias,
+  -- require exact case-insensitive origin match (trailing slash ignored) and reject both
+  -- other-project.supabase.co and unconfigured loopback even if caller sets USERSET GUCs.
+  RESET ROLE;
+  DELETE FROM vault.secrets WHERE name IN ('myccs_supabase_public_url', 'myccs_allow_loopback_storage_origin');
+  PERFORM vault.create_secret(
+    'https://myccs-prod.supabase.co/, https://media.myccs.edu.ph/',
+    'myccs_supabase_public_url'
+  );
+  PERFORM set_config('request.jwt.claim.sub', v_host_officer_1::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+  SET LOCAL ROLE authenticated;
+
+  PERFORM set_config('app.supabase_public_url', 'https://other-project.supabase.co', true);
+  PERFORM set_config('app.allow_loopback_storage_origin', 'true', true);
   BEGIN
     UPDATE public.events
-    SET flyer_url = v_flyer_url
+    SET flyer_url = 'https://other-project.supabase.co/storage/v1/object/public/org-media/' || v_flyer_path
     WHERE id = v_onsite_event_id;
     v_blocked := false;
   EXCEPTION WHEN check_violation THEN
     v_blocked := true;
   END;
   IF NOT v_blocked THEN
-    RAISE EXCEPTION 'guard_events_flyer_url must reject mismatched origin when app.supabase_public_url is set';
+    RAISE EXCEPTION 'guard_events_flyer_url must reject other-project.supabase.co and ignore USERSET GUCs';
+  END IF;
+
+  BEGIN
+    UPDATE public.events
+    SET flyer_url = 'http://127.0.0.1:54321/storage/v1/object/public/org-media/' || v_flyer_path
+    WHERE id = v_onsite_event_id;
+    v_blocked := false;
+  EXCEPTION WHEN check_violation THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'guard_events_flyer_url must reject unconfigured loopback when Vault myccs_allow_loopback_storage_origin is not true';
   END IF;
 
   UPDATE public.events
-  SET flyer_url = 'HTTPS://CDN.LPUNETWORK.EDU.PH/storage/v1/object/public/org-media/' || v_flyer_path
+  SET flyer_url = 'HTTPS://MYCCS-PROD.SUPABASE.CO/storage/v1/object/public/org-media/' || v_flyer_path
   WHERE id = v_onsite_event_id;
-  PERFORM set_config('app.supabase_public_url', '', true);
+
+  UPDATE public.events
+  SET flyer_url = 'https://media.myccs.edu.ph/storage/v1/object/public/org-media/' || v_flyer_path
+  WHERE id = v_onsite_event_id;
+
+  -- Loopback origin succeeds only when Vault myccs_allow_loopback_storage_origin = 'true'.
+  RESET ROLE;
+  PERFORM vault.create_secret('true', 'myccs_allow_loopback_storage_origin');
+  PERFORM set_config('request.jwt.claim.sub', v_host_officer_1::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+  SET LOCAL ROLE authenticated;
+
+  UPDATE public.events
+  SET flyer_url = 'http://localhost:54321/storage/v1/object/public/org-media/' || v_flyer_path
+  WHERE id = v_onsite_event_id;
+
+  -- Restore original Vault storage origin secrets for remainder of rolled-back test.
+  RESET ROLE;
+  DELETE FROM vault.secrets WHERE name IN ('myccs_supabase_public_url', 'myccs_allow_loopback_storage_origin');
+  IF v_orig_public_url IS NOT NULL THEN
+    PERFORM vault.create_secret(v_orig_public_url, 'myccs_supabase_public_url');
+  END IF;
+  IF v_orig_allow_loopback IS NOT NULL THEN
+    PERFORM vault.create_secret(v_orig_allow_loopback, 'myccs_allow_loopback_storage_origin');
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', v_host_officer_1::text, true);
+  PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+  SET LOCAL ROLE authenticated;
+
   UPDATE public.events
   SET flyer_url = v_flyer_url
   WHERE id = v_onsite_event_id;

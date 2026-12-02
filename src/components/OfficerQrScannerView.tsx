@@ -37,6 +37,7 @@ export interface OfficerQrScannerViewProps {
   lastSyncSummary: FlushPendingScansResult | null;
   busy: boolean;
   errorMessage: string | null;
+  syncOnly?: boolean;
   onBack: () => void;
   onBootstrap: () => Promise<void> | void;
   onScan: (rawQrToken: string) => Promise<boolean | void> | boolean | void;
@@ -132,6 +133,7 @@ export function OfficerQrScannerView({
   lastSyncSummary,
   busy,
   errorMessage,
+  syncOnly = false,
   onBack,
   onBootstrap,
   onScan,
@@ -139,9 +141,10 @@ export function OfficerQrScannerView({
   renderCameraSlot,
 }: OfficerQrScannerViewProps) {
   const [qrInput, setQrInput] = useState('');
+  const isSyncOnly = syncOnly || event?.status === 'completed';
 
   const submitToken = async (token: string) => {
-    if (busy) {
+    if (busy || isSyncOnly) {
       return;
     }
     const trimmed = token.trim();
@@ -150,7 +153,7 @@ export function OfficerQrScannerView({
     }
     const handled = await onScan(trimmed);
     if (handled !== false) {
-      setQrInput('');
+      setQrInput((current) => (current.trim() === trimmed ? '' : current));
     }
   };
 
@@ -229,16 +232,18 @@ export function OfficerQrScannerView({
           </Text>
         </View>
 
-        <Pressable
-          style={[styles.primaryButton, busy && styles.buttonDisabled]}
-          onPress={() => void onBootstrap()}
-          disabled={busy}
-          testID="scanner-bootstrap-button"
-        >
-          <Text style={styles.primaryButtonText}>
-            {busy ? 'Working...' : 'Sync Pre-Event Cache'}
-          </Text>
-        </Pressable>
+        {!isSyncOnly ? (
+          <Pressable
+            style={[styles.primaryButton, busy && styles.buttonDisabled]}
+            onPress={() => void onBootstrap()}
+            disabled={busy}
+            testID="scanner-bootstrap-button"
+          >
+            <Text style={styles.primaryButtonText}>
+              {busy ? 'Working...' : 'Sync Pre-Event Cache'}
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
 
       {feedback ? (
@@ -256,40 +261,50 @@ export function OfficerQrScannerView({
             <Text style={styles.feedbackSubline}>{feedback.subline}</Text>
           ) : null}
         </View>
-      ) : (
+      ) : !isSyncOnly ? (
         <View style={styles.card} testID="scanner-feedback-card">
           <Text style={styles.mutedText}>
             Ready to scan permanent student QR tokens (v1.&lt;profile_id&gt;.&lt;hmac&gt;).
           </Text>
         </View>
-      )}
+      ) : null}
 
       <View style={styles.card}>
-        <Text style={styles.sectionHeading}>Scan Student QR</Text>
-        {renderCameraSlot
-          ? renderCameraSlot((token) => void submitToken(token))
-          : null}
+        <Text style={styles.sectionHeading}>
+          {isSyncOnly ? 'QR Scanning Closed' : 'Scan Student QR'}
+        </Text>
+        {isSyncOnly ? (
+          <Text style={styles.mutedText} testID="scanner-sync-only-note">
+            Event completed — new QR scanning is disabled. Sync pending offline scans below.
+          </Text>
+        ) : (
+          <>
+            {renderCameraSlot
+              ? renderCameraSlot((token) => void submitToken(token))
+              : null}
 
-        <View style={styles.scanRow}>
-          <TextInput
-            style={styles.scanInput}
-            value={qrInput}
-            onChangeText={setQrInput}
-            placeholder="v1.<profile_id>.<hmac>"
-            placeholderTextColor={CCS_CREST_COLORS.inkMuted}
-            autoCapitalize="none"
-            autoCorrect={false}
-            testID="scanner-qr-input"
-          />
-          <Pressable
-            style={[styles.primaryButton, busy && styles.buttonDisabled]}
-            onPress={() => void submitToken(qrInput)}
-            disabled={busy}
-            testID="scanner-submit-button"
-          >
-            <Text style={styles.primaryButtonText}>Scan QR</Text>
-          </Pressable>
-        </View>
+            <View style={styles.scanRow}>
+              <TextInput
+                style={styles.scanInput}
+                value={qrInput}
+                onChangeText={setQrInput}
+                placeholder="v1.<profile_id>.<hmac>"
+                placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                autoCapitalize="none"
+                autoCorrect={false}
+                testID="scanner-qr-input"
+              />
+              <Pressable
+                style={[styles.primaryButton, busy && styles.buttonDisabled]}
+                onPress={() => void submitToken(qrInput)}
+                disabled={busy}
+                testID="scanner-submit-button"
+              >
+                <Text style={styles.primaryButtonText}>Scan QR</Text>
+              </Pressable>
+            </View>
+          </>
+        )}
       </View>
 
       <View style={styles.card}>
@@ -319,6 +334,14 @@ export function OfficerQrScannerView({
             <Text style={styles.metricText}>
               {`Accepted: ${lastSyncSummary.acceptedCount} | Duplicate: ${lastSyncSummary.duplicateCount} | Rejected: ${lastSyncSummary.rejectedCount} | Skew flagged: ${lastSyncSummary.skewFlaggedCount}`}
             </Text>
+            {lastSyncSummary.invalidOffsetScans.length > 0 ? (
+              <Text
+                style={styles.warningText}
+                testID="scanner-invalid-offset-warning"
+              >
+                {`Skipped (invalid clock offset): ${lastSyncSummary.invalidOffsetScans.length} — re-syncing again will not repair stored invalid-offset scans.`}
+              </Text>
+            ) : null}
           </View>
         ) : null}
 
@@ -549,6 +572,12 @@ const styles = StyleSheet.create({
     backgroundColor: CCS_CREST_COLORS.slateWell,
     borderRadius: CCS_CREST_RADII.md,
     padding: CCS_CREST_SPACING.sm,
+    gap: CCS_CREST_SPACING.xs,
+  },
+  warningText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: CCS_CREST_COLORS.absentCrimson,
   },
   listSection: {
     gap: CCS_CREST_SPACING.sm,

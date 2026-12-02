@@ -74,6 +74,7 @@ export interface UseEventsAndAttendanceResult {
   eventActionMessage: string | null;
   selectedEventAttendance: AttendanceRecord[];
   attendanceLoading: boolean;
+  detailPendingCount: number;
   scannerCache: CachedEventAttendanceConfig | null;
   scannerRosterCount: number;
   scannerPendingCount: number;
@@ -144,6 +145,7 @@ export function useEventsAndAttendance({
     AttendanceRecord[]
   >([]);
   const [attendanceLoading, setAttendanceLoading] = useState(false);
+  const [detailPendingCount, setDetailPendingCount] = useState(0);
 
   const [scannerCache, setScannerCache] =
     useState<CachedEventAttendanceConfig | null>(null);
@@ -175,6 +177,8 @@ export function useEventsAndAttendance({
   actorRef.current = actor;
   const eventsReqIdRef = useRef(0);
   const attendanceReqIdRef = useRef(0);
+  const detailPendingReqIdRef = useRef(0);
+  const prevDetailPendingEventIdRef = useRef<string | null>(null);
   const scannerReqIdRef = useRef(0);
   const activeScannerEventIdRef = useRef<string | null>(null);
   const scannerSnapshotEventIdRef = useRef<string | null>(null);
@@ -441,6 +445,10 @@ export function useEventsAndAttendance({
     route.tab === 'events' && route.view.kind === 'detail'
       ? route.view.eventId
       : null;
+  const activeDetailEvent = activeDetailEventId
+    ? (events.find((item) => item.id === activeDetailEventId) ?? null)
+    : null;
+  const activeDetailModality = activeDetailEvent?.modality ?? null;
   const activeScannerEventId =
     route.tab === 'events' && route.view.kind === 'scanner'
       ? route.view.eventId
@@ -485,6 +493,54 @@ export function useEventsAndAttendance({
     }
     void loadEventAttendance(activeDetailEventId);
   }, [activeDetailEventId, loadEventAttendance]);
+
+  useEffect(() => {
+    const switchedOrLeft =
+      prevDetailPendingEventIdRef.current !== activeDetailEventId;
+    prevDetailPendingEventIdRef.current = activeDetailEventId;
+    const requestId = ++detailPendingReqIdRef.current;
+
+    if (
+      !activeDetailEventId ||
+      !offlineStore ||
+      activeDetailModality === 'online'
+    ) {
+      setDetailPendingCount(0);
+      return;
+    }
+    if (switchedOrLeft) {
+      setDetailPendingCount(0);
+    }
+    if (activeDetailModality !== 'onsite') {
+      return;
+    }
+
+    const targetEventId = activeDetailEventId;
+    const normalizedTargetId = targetEventId.toLowerCase();
+    void offlineStore
+      .countPendingScans(targetEventId)
+      .then((count) => {
+        const currentRoute = routeRef.current;
+        if (
+          !mountedRef.current ||
+          detailPendingReqIdRef.current !== requestId ||
+          currentRoute.tab !== 'events' ||
+          currentRoute.view.kind !== 'detail' ||
+          currentRoute.view.eventId.toLowerCase() !== normalizedTargetId
+        ) {
+          return;
+        }
+        setDetailPendingCount(count);
+      })
+      .catch(() => {
+        if (
+          mountedRef.current &&
+          detailPendingReqIdRef.current === requestId
+        ) {
+          setDetailPendingCount(0);
+        }
+      });
+  }, [activeDetailEventId, activeDetailModality, offlineStore]);
 
   useEffect(() => {
     const prev = prevActiveScannerEventIdRef.current;
@@ -674,6 +730,14 @@ export function useEventsAndAttendance({
           const mutationReqId = ++eventsReqIdRef.current;
           if (mountedRef.current) {
             setEventsLoading(false);
+            setEvents((current) => [
+              {
+                ...created,
+                registration_count: 0,
+                is_registered: false,
+              },
+              ...current.filter((item) => item.id !== created.id),
+            ]);
           }
           let refreshed: VisibleEvent[] | null = null;
           try {
@@ -683,19 +747,11 @@ export function useEventsAndAttendance({
           }
 
           if (mountedRef.current) {
-            if (eventsReqIdRef.current === mutationReqId) {
-              if (refreshed) {
-                setEvents(refreshed);
-              } else {
-                setEvents((current) => [
-                  {
-                    ...created,
-                    registration_count: 0,
-                    is_registered: false,
-                  },
-                  ...current.filter((item) => item.id !== created.id),
-                ]);
-              }
+            if (
+              refreshed !== null &&
+              eventsReqIdRef.current === mutationReqId
+            ) {
+              setEvents(refreshed);
             }
             preserveActionMessageTargetKeyRef.current = `detail:${created.id}`;
             setEventActionMessage('Event created.');
@@ -730,6 +786,20 @@ export function useEventsAndAttendance({
           const mutationReqId = ++eventsReqIdRef.current;
           if (mountedRef.current) {
             setEventsLoading(false);
+            setEvents((current) =>
+              current.map((item) =>
+                item.id === eventId
+                  ? {
+                      ...item,
+                      ...updated,
+                      meeting_url:
+                        updated.meeting_url !== undefined
+                          ? updated.meeting_url
+                          : item.meeting_url,
+                    }
+                  : item
+              )
+            );
           }
           let refreshed: VisibleEvent[] | null = null;
           try {
@@ -739,25 +809,11 @@ export function useEventsAndAttendance({
           }
 
           if (mountedRef.current) {
-            if (eventsReqIdRef.current === mutationReqId) {
-              if (refreshed) {
-                setEvents(refreshed);
-              } else {
-                setEvents((current) =>
-                  current.map((item) =>
-                    item.id === eventId
-                      ? {
-                          ...item,
-                          ...updated,
-                          meeting_url:
-                            updated.meeting_url !== undefined
-                              ? updated.meeting_url
-                              : item.meeting_url,
-                        }
-                      : item
-                  )
-                );
-              }
+            if (
+              refreshed !== null &&
+              eventsReqIdRef.current === mutationReqId
+            ) {
+              setEvents(refreshed);
             }
             preserveActionMessageTargetKeyRef.current = `detail:${eventId}`;
             setEventActionMessage('Event updated.');
@@ -962,8 +1018,9 @@ export function useEventsAndAttendance({
         setScannerError(null);
       }
 
+      let store: OfflineAttendanceStore | null = null;
       try {
-        const store = await resolveOfflineStore();
+        store = await resolveOfflineStore();
         const uploadBatch: UploadAttendanceScanBatchFn =
           onSyncAttendanceBatch ??
           (async (request) => {
@@ -1041,6 +1098,26 @@ export function useEventsAndAttendance({
           setScannerError(
             getErrorMessage(err, 'Failed to sync pending attendance scans.')
           );
+          if (store) {
+            try {
+              const [pendingCount, [scans, rejectedScans]] = await Promise.all([
+                store.countPendingScans(eventId),
+                readScannerHistory(store, eventId),
+              ]);
+              if (
+                mountedRef.current &&
+                activeScannerEventIdRef.current === normalizedEventId
+              ) {
+                scannerSnapshotEventIdRef.current = normalizedEventId;
+                setScannerSnapshotEventId(normalizedEventId);
+                setScannerPendingCount(pendingCount);
+                setScannerScans(scans);
+                setScannerRejectedScans(rejectedScans);
+              }
+            } catch {
+              // Preserve the original sync failure message.
+            }
+          }
         }
       } finally {
         syncInFlightEventsRef.current.delete(normalizedEventId);
@@ -1109,6 +1186,7 @@ export function useEventsAndAttendance({
     eventActionMessage,
     selectedEventAttendance,
     attendanceLoading,
+    detailPendingCount,
     scannerCache: hasMatchingScannerSnapshot ? scannerCache : null,
     scannerRosterCount: hasMatchingScannerSnapshot ? scannerRosterCount : 0,
     scannerPendingCount: hasMatchingScannerSnapshot ? scannerPendingCount : 0,

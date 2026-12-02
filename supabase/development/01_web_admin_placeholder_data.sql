@@ -41,6 +41,13 @@ BEGIN
         );
       END IF;
     END LOOP;
+
+    IF NOT EXISTS (SELECT 1 FROM vault.decrypted_secrets WHERE name = 'myccs_supabase_public_url') THEN
+      PERFORM vault.create_secret(
+        'http://127.0.0.1:54321',
+        'myccs_supabase_public_url'
+      );
+    END IF;
   END IF;
 
   v_pii_key := public.get_identity_secret('myccs_pii_encryption_key');

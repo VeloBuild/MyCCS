@@ -1,6 +1,7 @@
 // shortcut: Offline SQLite persistence uses an injectable SqliteDatabaseDriver and fails closed when unconfigured without installing the native expo-sqlite plugin yet; statically import and wire expo-sqlite in spec-08-qa-security-release.
 import { z } from 'zod';
 import {
+  MAX_CLOCK_OFFSET_ABS_MS,
   MAX_SYNC_SCANS_PER_BATCH,
   type AttendanceStatus,
 } from '../../shared/attendance-engine';
@@ -62,7 +63,15 @@ export interface CachedEventAttendanceConfig {
   clockOffsetMs: number;
   serverNowAtSync: string;
   syncedAt: string;
+  calibrationValid: boolean;
 }
+
+export type CachedEventAttendanceConfigInput = Omit<
+  CachedEventAttendanceConfig,
+  'calibrationValid'
+> & {
+  calibrationValid?: boolean;
+};
 
 export interface LocalEventRosterEntry {
   displayName: string;
@@ -142,7 +151,8 @@ CREATE TABLE IF NOT EXISTS local_event_cache (
   auto_checkout_mins INTEGER NOT NULL,
   clock_offset_ms INTEGER NOT NULL,
   server_now_at_sync TEXT NOT NULL,
-  synced_at TEXT NOT NULL
+  synced_at TEXT NOT NULL,
+  calibration_valid INTEGER NOT NULL DEFAULT 1 CHECK (calibration_valid IN (0, 1))
 );
 
 CREATE TABLE IF NOT EXISTS local_event_roster (
@@ -209,6 +219,7 @@ const CachedEventAttendanceConfigSchema = z
     clockOffsetMs: z.number().int(),
     serverNowAtSync: IsoTimestampSchema,
     syncedAt: IsoTimestampSchema,
+    calibrationValid: z.boolean().default(true),
   })
   .strict();
 
@@ -241,6 +252,7 @@ interface RawEventCacheRow {
   clock_offset_ms: number;
   server_now_at_sync: string;
   synced_at: string;
+  calibration_valid: number;
 }
 
 interface RawEventRosterRow {
@@ -282,7 +294,8 @@ const SELECT_EVENT_CACHE_SQL = `
     auto_checkout_mins,
     clock_offset_ms,
     server_now_at_sync,
-    synced_at
+    synced_at,
+    calibration_valid
   FROM local_event_cache
   WHERE event_id = ?
 `.trim();
@@ -300,8 +313,9 @@ const UPSERT_EVENT_CACHE_SQL = `
     auto_checkout_mins,
     clock_offset_ms,
     server_now_at_sync,
-    synced_at
-  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    synced_at,
+    calibration_valid
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
   ON CONFLICT(event_id) DO UPDATE SET
     organization_id = excluded.organization_id,
     title = excluded.title,
@@ -313,8 +327,12 @@ const UPSERT_EVENT_CACHE_SQL = `
     auto_checkout_mins = excluded.auto_checkout_mins,
     clock_offset_ms = excluded.clock_offset_ms,
     server_now_at_sync = excluded.server_now_at_sync,
-    synced_at = excluded.synced_at
+    synced_at = excluded.synced_at,
+    calibration_valid = 1
 `.trim();
+
+const MARK_EVENT_CALIBRATION_INVALID_SQL =
+  'UPDATE local_event_cache SET calibration_valid = 0 WHERE event_id = ?';
 
 const DELETE_EVENT_ROSTER_SQL =
   'DELETE FROM local_event_roster WHERE event_id = ?';
@@ -356,7 +374,7 @@ const SELECT_LAST_ACCEPTED_SCAN_SQL = `
   FROM local_attendance_scans
   WHERE event_id = ?
     AND student_profile_id = ?
-    AND sync_state IN ('pending', 'synced')
+    AND (sync_state = 'synced' OR (sync_state = 'pending' AND clock_offset_ms BETWEEN ? AND ?))
   ORDER BY adjusted_scanned_at DESC
   LIMIT 1
 `.trim();
@@ -486,6 +504,7 @@ function mapEventCacheRow(row: RawEventCacheRow): CachedEventAttendanceConfig {
     clockOffsetMs: Number(row.clock_offset_ms),
     serverNowAtSync: String(row.server_now_at_sync),
     syncedAt: String(row.synced_at),
+    calibrationValid: Number(row.calibration_valid) === 1,
   };
 }
 
@@ -520,14 +539,27 @@ export class OfflineAttendanceStore {
 
   constructor(private readonly driver: SqliteDatabaseDriver) {}
 
+  private async initializeSchema(): Promise<void> {
+    await this.driver.execAsync(OFFLINE_ATTENDANCE_SCHEMA_SQL);
+    const columns = await this.driver.getAllAsync<{ name: string }>(
+      'PRAGMA table_info(local_event_cache)'
+    );
+    const hasCalibrationValid = columns.some(
+      (col) => String(col.name) === 'calibration_valid'
+    );
+    if (!hasCalibrationValid) {
+      await this.driver.execAsync(
+        'ALTER TABLE local_event_cache ADD COLUMN calibration_valid INTEGER NOT NULL DEFAULT 1 CHECK (calibration_valid IN (0, 1))'
+      );
+    }
+  }
+
   init(): Promise<void> {
     if (!this.initPromise) {
-      this.initPromise = this.driver
-        .execAsync(OFFLINE_ATTENDANCE_SCHEMA_SQL)
-        .catch((error) => {
-          this.initPromise = null;
-          throw error;
-        });
+      this.initPromise = this.initializeSchema().catch((error) => {
+        this.initPromise = null;
+        throw error;
+      });
     }
     return this.initPromise;
   }
@@ -579,7 +611,7 @@ export class OfflineAttendanceStore {
   }
 
   async saveEventBootstrapCache(
-    cache: CachedEventAttendanceConfig,
+    cache: CachedEventAttendanceConfigInput,
     roster: readonly EventRosterEntry[]
   ): Promise<void> {
     await this.init();
@@ -624,6 +656,16 @@ export class OfflineAttendanceStore {
           params
         );
       }
+    });
+  }
+
+  async markEventCalibrationInvalid(eventId: string): Promise<void> {
+    await this.init();
+    const normalizedEventId = normalizeUuid(eventId);
+    await this.runInTransaction(async () => {
+      await this.driver.runAsync(MARK_EVENT_CALIBRATION_INVALID_SQL, [
+        normalizedEventId,
+      ]);
     });
   }
 
@@ -700,7 +742,12 @@ export class OfflineAttendanceStore {
   ): Promise<string | null> {
     const row = await this.driver.getFirstAsync<{ adjusted_scanned_at: string }>(
       SELECT_LAST_ACCEPTED_SCAN_SQL,
-      [normalizedEventId, normalizedStudentId]
+      [
+        normalizedEventId,
+        normalizedStudentId,
+        -MAX_CLOCK_OFFSET_ABS_MS,
+        MAX_CLOCK_OFFSET_ABS_MS,
+      ]
     );
     if (!row) {
       return null;
@@ -746,6 +793,12 @@ export class OfflineAttendanceStore {
       const mismatchedFields: string[] = [];
       if (mappedExisting.studentProfileId.toLowerCase() !== studentProfileId) {
         mismatchedFields.push('studentProfileId');
+      }
+      if (
+        mappedExisting.syncState === 'pending' &&
+        mappedExisting.qrToken.trim() !== parsed.qrToken
+      ) {
+        mismatchedFields.push('qrToken');
       }
       if (normalizeUtcIso(mappedExisting.adjustedScannedAt) !== adjustedScannedAt) {
         mismatchedFields.push('adjustedScannedAt');

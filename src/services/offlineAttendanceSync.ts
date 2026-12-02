@@ -167,6 +167,7 @@ export async function syncEventBootstrapToOfflineCache(
   const serverNowMs = Date.parse(bootstrap.serverNow);
   const clockOffsetMs = computeClockOffsetMs(serverNowMs, deviceMidMs);
   if (!isValidClockOffsetMs(clockOffsetMs)) {
+    await params.store.markEventCalibrationInvalid(parsedEventId);
     throw new Error(
       'Device clock offset exceeds allowed bounds. Correct your device date and time before syncing offline attendance.'
     );
@@ -186,6 +187,7 @@ export async function syncEventBootstrapToOfflineCache(
     clockOffsetMs,
     serverNowAtSync: bootstrap.serverNow,
     syncedAt,
+    calibrationValid: true,
   };
 
   await params.store.saveEventBootstrapCache(cache, bootstrap.roster);
@@ -219,13 +221,13 @@ export async function scanStudentQrOffline(
       };
     }
 
-    if (!isValidClockOffsetMs(cache.clockOffsetMs)) {
+    if (!cache.calibrationValid || !isValidClockOffsetMs(cache.clockOffsetMs)) {
       const pendingCount = await tx.countPendingScans(cache.eventId);
       return {
         decision: {
           outcome: 'clock_offset_invalid',
           reason:
-            'Cached device clock offset is out of range. Correct your device clock and re-sync the pre-event cache.',
+            'Cached device clock offset is invalid or needs recalibration. Correct your device clock and re-sync the pre-event cache.',
         },
         queuedScan: null,
         pendingCount,
