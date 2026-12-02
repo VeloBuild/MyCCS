@@ -22,9 +22,12 @@ import type { CompressImageResponse } from '../../shared/media-upload';
 import { AnnouncementsFeedView } from '../components/AnnouncementsFeedView';
 import { CertificationsAndKeysView } from '../components/CertificationsAndKeysView';
 import { DepartmentAboutView } from '../components/DepartmentAboutView';
+import { EventsAndAttendanceView } from '../components/EventsAndAttendanceView';
 import { IdentityCard } from '../components/IdentityCard';
+import { OfficerQrScannerView } from '../components/OfficerQrScannerView';
 import { OrgDetailView } from '../components/OrgDetailView';
 import { OrgDirectoryView } from '../components/OrgDirectoryView';
+import { useEventsAndAttendance } from '../hooks/useEventsAndAttendance';
 import { useKeysAndAlerts } from '../hooks/useKeysAndAlerts';
 import {
   getClientSupabaseConfig,
@@ -42,7 +45,10 @@ import {
   updateOrganizationProfile,
   type DeptOrgSupabaseClient,
 } from '../services/deptOrg';
+import type { EventsSupabaseClient } from '../services/events';
 import { uploadCompressedOrgMedia } from '../services/mediaUpload';
+import type { OfflineAttendanceStore } from '../services/offlineAttendanceDb';
+import type { UploadAttendanceScanBatchFn } from '../services/offlineAttendanceSync';
 import {
   resolveDeepLinkToHubRoute,
   type PushTokenDriver,
@@ -72,6 +78,13 @@ export interface MyCcsHubScreenProps {
   pushTokensClient?: PushTokensRpcClient;
   initialDeepLinkUrl?: string | null;
   now?: Date;
+  eventsClient?: EventsSupabaseClient;
+  offlineAttendanceStore?: OfflineAttendanceStore;
+  onUploadEventFlyer?: (
+    organizationId: string,
+    localUri: string
+  ) => Promise<CompressImageResponse>;
+  onSyncAttendanceBatch?: UploadAttendanceScanBatchFn;
 }
 
 type HubTabId = MobileHubRoute['tab'];
@@ -80,6 +93,7 @@ const TAB_ITEMS: ReadonlyArray<{ id: HubTabId; label: string }> = [
   { id: 'feed', label: 'Feed' },
   { id: 'department', label: 'Department' },
   { id: 'orgs', label: 'Orgs' },
+  { id: 'events', label: 'Events' },
   { id: 'keys', label: 'Keys' },
   { id: 'identity', label: 'Identity' },
 ];
@@ -92,6 +106,8 @@ function getHeaderTitle(route: MobileHubRoute): string {
       return 'Department';
     case 'orgs':
       return 'Organizations';
+    case 'events':
+      return 'Events';
     case 'keys':
       return 'Keys';
     case 'identity':
@@ -154,6 +170,10 @@ export function MyCcsHubScreen({
   pushTokensClient,
   initialDeepLinkUrl,
   now,
+  eventsClient,
+  offlineAttendanceStore,
+  onUploadEventFlyer,
+  onSyncAttendanceBatch,
 }: MyCcsHubScreenProps) {
   const [route, setRoute] = useState<MobileHubRoute>(
     () => resolveDeepLinkToHubRoute(initialDeepLinkUrl) ?? { tab: 'feed' }
@@ -173,6 +193,12 @@ export function MyCcsHubScreen({
   const [refreshing, setRefreshing] = useState(false);
   const [mutating, setMutating] = useState(false);
   const [hubError, setHubError] = useState<string | null>(null);
+
+  const actor: RbacActor = {
+    profileId: profile.id,
+    role: profile.role,
+    memberships,
+  };
 
   const mountedRef = useRef(true);
   const hasLoadedRef = useRef(false);
@@ -227,6 +253,46 @@ export function MyCcsHubScreen({
     pushTokensClient,
     initialDeepLinkUrl,
     onSignOut,
+  });
+
+  const {
+    events,
+    eventsLoading,
+    eventsError,
+    eventMutating,
+    eventActionMessage,
+    selectedEventAttendance,
+    attendanceLoading,
+    detailPendingCount,
+    scannerCache,
+    scannerRosterCount,
+    scannerPendingCount,
+    scannerScans,
+    scannerRejectedScans,
+    lastScanResult,
+    scannerBusy,
+    scannerError,
+    lastSyncSummary,
+    refreshEvents,
+    handleRegisterEvent,
+    handleRetryMeetingUrl,
+    handleCancelRegistration,
+    handleCreateEvent,
+    handleUpdateEvent,
+    handleUploadFlyer,
+    handleBootstrapScanner,
+    handleOfflineScan,
+    handleSyncPendingScans,
+    handleFinalizeAutoCheckout,
+  } = useEventsAndAttendance({
+    actor,
+    route,
+    setRoute,
+    hasDeptOrgClient: Boolean(deptOrgClient),
+    eventsClient,
+    offlineStore: offlineAttendanceStore,
+    onUploadEventFlyer,
+    onSyncAttendanceBatch,
   });
 
   const resolveClient = useCallback((): DeptOrgSupabaseClient => {
@@ -302,6 +368,8 @@ export function MyCcsHubScreen({
         try {
           if (routeRef.current.tab === 'keys') {
             await loadKeysHubData();
+          } else if (routeRef.current.tab === 'events') {
+            await Promise.all([refreshEvents(), refreshNotificationsBadge()]);
           } else {
             await refreshNotificationsBadge();
           }
@@ -346,7 +414,9 @@ export function MyCcsHubScreen({
         !isInitialLoad
           ? currentRoute.tab === 'keys'
             ? loadKeysHubData()
-            : refreshNotificationsBadge()
+            : currentRoute.tab === 'events'
+              ? Promise.all([refreshEvents(), refreshNotificationsBadge()])
+              : refreshNotificationsBadge()
           : Promise.resolve(),
       ]);
       if (!mountedRef.current || refreshIdRef.current !== requestId) {
@@ -419,6 +489,7 @@ export function MyCcsHubScreen({
     loadKeysHubData,
     loadOrgAnnouncements,
     profile.id,
+    refreshEvents,
     refreshNotificationsBadge,
     resolveClient,
   ]);
@@ -441,12 +512,6 @@ export function MyCcsHubScreen({
     }
     void loadOrgAnnouncements(activeOrgId);
   }, [activeOrgId, loadOrgAnnouncements]);
-
-  const actor: RbacActor = {
-    profileId: profile.id,
-    role: profile.role,
-    memberships,
-  };
 
   const runMutation = async <T,>(work: () => Promise<T>): Promise<T> => {
     if (mutatingRef.current) {
@@ -632,6 +697,9 @@ export function MyCcsHubScreen({
       case 'orgs':
         setRoute({ tab: 'orgs', view: { kind: 'directory' } });
         break;
+      case 'events':
+        setRoute({ tab: 'events', view: { kind: 'list' } });
+        break;
       case 'keys':
         setRoute({ tab: 'keys', section: 'my_keys' });
         break;
@@ -750,6 +818,67 @@ export function MyCcsHubScreen({
           />
         );
       }
+      case 'events': {
+        if (route.view.kind === 'scanner') {
+          const scannerEventId = route.view.eventId;
+          const scannerEvent =
+            events.find((item) => item.id === scannerEventId) ?? null;
+          return (
+            <OfficerQrScannerView
+              event={scannerEvent}
+              eventId={scannerEventId}
+              cache={scannerCache}
+              rosterCount={scannerRosterCount}
+              pendingCount={scannerPendingCount}
+              scans={scannerScans}
+              rejectedScans={scannerRejectedScans}
+              lastScanResult={lastScanResult}
+              lastSyncSummary={lastSyncSummary}
+              busy={scannerBusy}
+              errorMessage={scannerError}
+              syncOnly={scannerEvent?.status === 'completed'}
+              onBack={() =>
+                setRoute({
+                  tab: 'events',
+                  view: { kind: 'detail', eventId: scannerEventId },
+                })
+              }
+              onBootstrap={() => handleBootstrapScanner(scannerEventId)}
+              onScan={(rawQrToken) =>
+                handleOfflineScan(scannerEventId, rawQrToken)
+              }
+              onSyncPending={() => handleSyncPendingScans(scannerEventId)}
+            />
+          );
+        }
+
+        return (
+          <EventsAndAttendanceView
+            view={route.view}
+            events={events}
+            organizations={organizations}
+            actor={actor}
+            loading={eventsLoading}
+            mutating={eventMutating}
+            errorMessage={eventsError}
+            actionMessage={eventActionMessage}
+            attendanceRecords={selectedEventAttendance}
+            attendanceLoading={attendanceLoading}
+            onNavigate={(view) => {
+              setRoute({ tab: 'events', view });
+            }}
+            onRegisterEvent={handleRegisterEvent}
+            onCancelRegistration={handleCancelRegistration}
+            onCreateEvent={handleCreateEvent}
+            onUpdateEvent={handleUpdateEvent}
+            onUploadFlyer={handleUploadFlyer}
+            onRetryMeetingUrl={handleRetryMeetingUrl}
+            scannerStorageAvailable={Boolean(offlineAttendanceStore)}
+            detailPendingCount={detailPendingCount}
+            onFinalizeAutoCheckout={handleFinalizeAutoCheckout}
+          />
+        );
+      }
       case 'keys':
         return (
           <CertificationsAndKeysView
@@ -823,6 +952,7 @@ export function MyCcsHubScreen({
               <View style={styles.tabLabelRow}>
                 <Text
                   style={[styles.tabLabel, isActive && styles.tabLabelActive]}
+                  numberOfLines={1}
                 >
                   {item.label}
                 </Text>
@@ -943,7 +1073,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   tabLabel: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '600',
     color: CCS_CREST_COLORS.inkMuted,
   },

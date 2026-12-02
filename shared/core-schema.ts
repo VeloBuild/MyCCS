@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import type { UserRole } from './auth';
 
-const IsoTimestampSchema = z.string().datetime({ offset: true });
+export const IsoTimestampSchema = z.string().datetime({ offset: true });
 
-const SafeHttpUrlSchema = z
+export const SafeHttpUrlSchema = z
   .string()
   .url('Must be a valid URL.')
   .refine((value) => {

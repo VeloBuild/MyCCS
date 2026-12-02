@@ -41,6 +41,13 @@ BEGIN
         );
       END IF;
     END LOOP;
+
+    IF NOT EXISTS (SELECT 1 FROM vault.decrypted_secrets WHERE name = 'myccs_supabase_public_url') THEN
+      PERFORM vault.create_secret(
+        'http://127.0.0.1:54321',
+        'myccs_supabase_public_url'
+      );
+    END IF;
   END IF;
 
   v_pii_key := public.get_identity_secret('myccs_pii_encryption_key');
@@ -324,5 +331,59 @@ BEGIN
       true
     )
   ON CONFLICT DO NOTHING;
+
+  INSERT INTO public.events (
+    id,
+    organization_id,
+    title,
+    description,
+    flyer_url,
+    modality,
+    meeting_url,
+    capacity,
+    starts_at,
+    ends_at,
+    on_time_grace_mins,
+    late_window_mins,
+    cooldown_secs,
+    auto_checkout_mins,
+    status
+  )
+  VALUES
+    (
+      'd5000000-0000-4000-8000-000000000001'::uuid,
+      v_org_sub_dev_id,
+      'CCS Mobile & Offline QR Workshop (Dev)',
+      'Hands-on onsite campus seminar covering offline-first SQLite architecture and student QR check-in.',
+      NULL,
+      'onsite',
+      NULL,
+      120,
+      now() + interval '1 day',
+      now() + interval '1 day 3 hours',
+      15,
+      30,
+      300,
+      120,
+      'published'
+    ),
+    (
+      'd5000000-0000-4000-8000-000000000002'::uuid,
+      v_org_sub_dev_id,
+      'Developers Guild Virtual Sync (Dev)',
+      'Online sprint review and tech talk hosted over Google Meet for registered CCS members.',
+      NULL,
+      'online',
+      'https://meet.google.com/myccs-dev-guild-sync',
+      250,
+      now() + interval '2 days',
+      now() + interval '2 days 2 hours',
+      15,
+      30,
+      300,
+      120,
+      'published'
+    )
+  ON CONFLICT (id) DO NOTHING;
 END;
 $$;
