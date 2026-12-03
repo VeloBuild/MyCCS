@@ -18,13 +18,16 @@ import {
 } from '../../shared/gmetrix';
 import { BellIcon, CertsIcon, ChevronIcon, KeyIcon } from './AppIcons';
 import { AnimatedPressable } from './MotionPrimitives';
+import { SegmentedControl } from './UiPrimitives';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
   CCS_CREST_MONO_FONT,
   CCS_CREST_RADII,
+  CCS_CREST_SHADOWS,
   CCS_CREST_SIZES,
   CCS_CREST_SPACING,
+  CCS_CREST_TYPOGRAPHY,
 } from '../theme/ccsCrest';
 
 export type KeysSectionId = 'my_keys' | 'directory' | 'notifications';
@@ -104,7 +107,7 @@ export function CertificationsAndKeysView({
   };
 
   const renderMyKeysSection = () => (
-    <View testID="keys-section-view-my_keys">
+    <View style={styles.sectionStack} testID="keys-section-view-my_keys">
       {keysError ? (
         <View
           style={styles.errorBanner}
@@ -116,16 +119,16 @@ export function CertificationsAndKeysView({
         </View>
       ) : null}
 
-      <View style={styles.sheet} testID="my-keys-list">
+      <View style={styles.cardStack} testID="my-keys-list">
         {loading && keys.length === 0 ? (
-          <View style={styles.emptyBlock} testID="keys-loading">
-            <ActivityIndicator size="small" color={CCS_CREST_COLORS.circuitBlue} />
+          <View style={styles.emptyCard} testID="keys-loading">
+            <ActivityIndicator size="small" color={CCS_CREST_COLORS.heroBlue} />
             <Text style={styles.mutedText}>Loading your GMetrix keys...</Text>
           </View>
         ) : keys.length === 0 ? (
-          <View style={styles.emptyBlock} testID="keys-empty">
+          <View style={styles.emptyCard} testID="keys-empty">
             <View style={styles.emptyIconCircle} accessibilityElementsHidden>
-              <KeyIcon size={22} color={CCS_CREST_COLORS.crestNavy} />
+              <KeyIcon size={22} color={CCS_CREST_COLORS.heroBlue} />
             </View>
             <Text style={styles.emptyTitle}>No GMetrix keys assigned yet</Text>
             <Text style={styles.mutedText}>
@@ -134,14 +137,14 @@ export function CertificationsAndKeysView({
             </Text>
           </View>
         ) : (
-          keys.map((key, index) => {
+          keys.map((key) => {
             const isRevealed = Boolean(revealedKeyIds[key.id]);
             const isViewed = key.viewedAt !== null;
 
             return (
               <View
                 key={key.id}
-                style={[styles.row, index > 0 && styles.rowRule]}
+                style={styles.itemCard}
                 testID={`cert-key-item-${key.id}`}
               >
                 <View style={styles.badgeRow}>
@@ -170,9 +173,20 @@ export function CertificationsAndKeysView({
 
                 <Text style={styles.itemTitle}>{key.certificationTitle}</Text>
 
-                <View style={styles.keyWell}>
+                <View
+                  style={[
+                    styles.keyWell,
+                    isRevealed && styles.keyWellRevealed,
+                  ]}
+                >
+                  <Text style={styles.keyWellMicro}>
+                    {isRevealed ? 'ACCESS KEY UNLOCKED' : 'PROTECTED KEY'}
+                  </Text>
                   <Text
-                    style={styles.keyCodeText}
+                    style={[
+                      styles.keyCodeText,
+                      isRevealed && styles.keyCodeTextRevealed,
+                    ]}
                     selectable={isRevealed}
                     testID={`cert-key-value-${key.id}`}
                   >
@@ -237,7 +251,7 @@ export function CertificationsAndKeysView({
   );
 
   const renderDirectorySection = () => (
-    <View testID="keys-section-view-directory">
+    <View style={styles.sectionStack} testID="keys-section-view-directory">
       {certificationsError ? (
         <View
           style={styles.errorBanner}
@@ -249,18 +263,18 @@ export function CertificationsAndKeysView({
         </View>
       ) : null}
 
-      <View style={styles.sheet} testID="certifications-directory-list">
+      <View style={styles.cardStack} testID="certifications-directory-list">
         {loading && certifications.length === 0 ? (
-          <View style={styles.emptyBlock} testID="certifications-loading">
-            <ActivityIndicator size="small" color={CCS_CREST_COLORS.circuitBlue} />
+          <View style={styles.emptyCard} testID="certifications-loading">
+            <ActivityIndicator size="small" color={CCS_CREST_COLORS.heroBlue} />
             <Text style={styles.mutedText}>
               Loading certification directory...
             </Text>
           </View>
         ) : certifications.length === 0 ? (
-          <View style={styles.emptyBlock} testID="certifications-empty">
+          <View style={styles.emptyCard} testID="certifications-empty">
             <View style={styles.emptyIconCircle} accessibilityElementsHidden>
-              <CertsIcon size={22} color={CCS_CREST_COLORS.crestNavy} />
+              <CertsIcon size={22} color={CCS_CREST_COLORS.heroBlue} />
             </View>
             <Text style={styles.emptyTitle}>No active certifications</Text>
             <Text style={styles.mutedText}>
@@ -269,18 +283,23 @@ export function CertificationsAndKeysView({
             </Text>
           </View>
         ) : (
-          certifications.map((cert, index) => (
+          certifications.map((cert) => (
             <View
               key={cert.id}
-              style={[styles.row, index > 0 && styles.rowRule]}
+              style={styles.itemCard}
               testID={`certification-item-${cert.id}`}
             >
-              <View style={styles.badgeRow}>
-                <View style={styles.providerBadge}>
-                  <Text style={styles.providerBadgeText}>{cert.provider}</Text>
+              <View style={styles.certHeaderRow}>
+                <View style={styles.iconTile} accessibilityElementsHidden>
+                  <CertsIcon size={18} color={CCS_CREST_COLORS.heroBlue} />
+                </View>
+                <View style={styles.certHeaderText}>
+                  <View style={styles.providerBadge}>
+                    <Text style={styles.providerBadgeText}>{cert.provider}</Text>
+                  </View>
+                  <Text style={styles.itemTitle}>{cert.title}</Text>
                 </View>
               </View>
-              <Text style={styles.itemTitle}>{cert.title}</Text>
               {cert.description.trim().length > 0 ? (
                 <Text style={styles.bodyText}>{cert.description}</Text>
               ) : null}
@@ -292,7 +311,7 @@ export function CertificationsAndKeysView({
   );
 
   const renderNotificationsSection = () => (
-    <View testID="keys-section-view-notifications">
+    <View style={styles.sectionStack} testID="keys-section-view-notifications">
       {notificationsError ? (
         <View
           style={styles.errorBanner}
@@ -304,16 +323,16 @@ export function CertificationsAndKeysView({
         </View>
       ) : null}
 
-      <View style={styles.sheet} testID="notifications-list">
+      <View style={styles.cardStack} testID="notifications-list">
         {loading && notifications.length === 0 ? (
-          <View style={styles.emptyBlock} testID="notifications-loading">
-            <ActivityIndicator size="small" color={CCS_CREST_COLORS.circuitBlue} />
+          <View style={styles.emptyCard} testID="notifications-loading">
+            <ActivityIndicator size="small" color={CCS_CREST_COLORS.heroBlue} />
             <Text style={styles.mutedText}>Loading alerts...</Text>
           </View>
         ) : notifications.length === 0 ? (
-          <View style={styles.emptyBlock} testID="notifications-empty">
+          <View style={styles.emptyCard} testID="notifications-empty">
             <View style={styles.emptyIconCircle} accessibilityElementsHidden>
-              <BellIcon size={22} color={CCS_CREST_COLORS.crestNavy} />
+              <BellIcon size={22} color={CCS_CREST_COLORS.heroBlue} />
             </View>
             <Text style={styles.emptyTitle}>No alerts yet</Text>
             <Text style={styles.mutedText}>
@@ -322,17 +341,24 @@ export function CertificationsAndKeysView({
             </Text>
           </View>
         ) : (
-          notifications.map((item, index) => {
+          notifications.map((item) => {
             const isUnread = item.read_at === null;
-            const opensMyKeys =
-              parseNotificationDeepLink(item.deep_link) !== null;
+            const parsedDeepLink = parseNotificationDeepLink(item.deep_link);
+            const deepLinkLabel =
+              parsedDeepLink === null
+                ? null
+                : parsedDeepLink.tab === 'orgs' ||
+                    item.type === 'org_application' ||
+                    item.deep_link.toLowerCase().startsWith('myccs://orgs/')
+                  ? 'Open Organization'
+                  : 'Open My Keys';
 
             return (
               <Pressable
                 key={item.id}
                 style={({ pressed }) => [
-                  styles.notificationRow,
-                  index > 0 && styles.rowRule,
+                  styles.itemCard,
+                  isUnread && styles.itemCardUnread,
                   pressed && styles.pressed,
                 ]}
                 onPress={() => void onOpenNotification(item)}
@@ -372,10 +398,10 @@ export function CertificationsAndKeysView({
                   <Text style={styles.metaText}>
                     {formatManilaDate(item.created_at)}
                   </Text>
-                  {opensMyKeys ? (
+                  {deepLinkLabel ? (
                     <View style={styles.inlineIconRow}>
-                      <Text style={styles.actionLinkText}>Open My Keys</Text>
-                      <ChevronIcon size={14} color={CCS_CREST_COLORS.circuitBlue} />
+                      <Text style={styles.actionLinkText}>{deepLinkLabel}</Text>
+                      <ChevronIcon size={14} color={CCS_CREST_COLORS.heroBlue} />
                     </View>
                   ) : null}
                 </View>
@@ -393,45 +419,26 @@ export function CertificationsAndKeysView({
       testID="certifications-and-keys-view"
     >
       <View style={styles.innerColumn}>
-      <View style={styles.subTabRow} accessibilityRole="tablist">
-        {SECTION_TABS.map((tab) => {
-          const active = section === tab.id;
-          return (
-            <Pressable
-              key={tab.id}
-              style={({ pressed }) => [
-                styles.subTab,
-                active && styles.subTabActive,
-                pressed && styles.pressed,
-              ]}
-              onPress={() => onSelectSection(tab.id)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
-              testID={`keys-section-${tab.id}`}
-            >
-              <View style={styles.subTabInner}>
-                <Text
-                  style={[styles.subTabText, active && styles.subTabTextActive]}
-                >
-                  {tab.label}
-                </Text>
-                {tab.id === 'notifications' && unreadCount > 0 ? (
-                  <View
-                    style={styles.unreadCountPill}
-                    testID="keys-alerts-unread-badge"
-                  >
-                    <Text style={styles.unreadCountText}>{unreadCount}</Text>
-                  </View>
-                ) : null}
-              </View>
-            </Pressable>
-          );
-        })}
-      </View>
+        <View style={styles.switcherCard}>
+          <SegmentedControl
+            value={section}
+            onChange={onSelectSection}
+            options={SECTION_TABS.map((tab) => ({
+              id: tab.id,
+              label: tab.label,
+              testID: `keys-section-${tab.id}`,
+              badgeCount: tab.id === 'notifications' ? unreadCount : undefined,
+              badgeTestID:
+                tab.id === 'notifications'
+                  ? 'keys-alerts-unread-badge'
+                  : undefined,
+            }))}
+          />
+        </View>
 
-      {section === 'my_keys' ? renderMyKeysSection() : null}
-      {section === 'directory' ? renderDirectorySection() : null}
-      {section === 'notifications' ? renderNotificationsSection() : null}
+        {section === 'my_keys' ? renderMyKeysSection() : null}
+        {section === 'directory' ? renderDirectorySection() : null}
+        {section === 'notifications' ? renderNotificationsSection() : null}
       </View>
     </ScrollView>
   );
@@ -439,19 +446,58 @@ export function CertificationsAndKeysView({
 
 const styles = StyleSheet.create({
   content: {
-    padding: CCS_CREST_SPACING.xl,
-    paddingBottom: CCS_CREST_SPACING.xxl,
+    paddingHorizontal: CCS_CREST_SPACING.xl,
+    paddingTop: CCS_CREST_SPACING.lg,
+    paddingBottom: CCS_CREST_SPACING.xxxl,
   },
   innerColumn: {
     width: '100%',
     maxWidth: CCS_CREST_SIZES.maxContentWidth,
     alignSelf: 'center',
+    gap: CCS_CREST_SPACING.lg,
+  },
+  switcherCard: {
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    borderRadius: CCS_CREST_RADII.xl,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.crestRule,
+    padding: CCS_CREST_SPACING.md,
+    ...CCS_CREST_SHADOWS.card,
+  },
+  sectionStack: {
+    gap: CCS_CREST_SPACING.md,
+  },
+  cardStack: {
+    gap: CCS_CREST_SPACING.md,
+  },
+  itemCard: {
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    borderRadius: CCS_CREST_RADII.xl,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.crestRule,
+    padding: CCS_CREST_SPACING.lg,
+    gap: CCS_CREST_SPACING.sm,
+    ...CCS_CREST_SHADOWS.card,
+  },
+  itemCardUnread: {
+    borderColor: CCS_CREST_COLORS.circuitBorder,
+  },
+  emptyCard: {
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    borderRadius: CCS_CREST_RADII.xl,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.crestRule,
+    paddingVertical: CCS_CREST_SPACING.xxxl,
+    paddingHorizontal: CCS_CREST_SPACING.xl,
+    alignItems: 'center',
+    gap: CCS_CREST_SPACING.xs,
+    ...CCS_CREST_SHADOWS.card,
   },
   pressed: {
     opacity: CCS_CREST_INTERACTION.pressedOpacity,
   },
   primaryButtonPressed: {
-    backgroundColor: CCS_CREST_COLORS.circuitBlue,
+    backgroundColor: CCS_CREST_COLORS.heroBlueDeep,
   },
   inlineIconRow: {
     flexDirection: 'row',
@@ -459,86 +505,44 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   emptyIconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 999,
-    backgroundColor: CCS_CREST_COLORS.slateWell,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.crestRule,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: CCS_CREST_COLORS.circuitTint,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: CCS_CREST_SPACING.xs,
   },
-  subTabRow: {
-    flexDirection: 'row',
-    borderBottomWidth: 1,
-    borderBottomColor: CCS_CREST_COLORS.crestRule,
-    marginBottom: CCS_CREST_SPACING.lg,
-  },
-  subTab: {
-    flex: 1,
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
+  iconTile: {
+    width: 42,
+    height: 42,
+    borderRadius: CCS_CREST_RADII.md,
+    backgroundColor: CCS_CREST_COLORS.circuitTint,
+    alignItems: 'center',
     justifyContent: 'center',
-    alignItems: 'center',
-    borderBottomWidth: 2.5,
-    borderBottomColor: 'transparent',
   },
-  subTabActive: {
-    borderBottomColor: CCS_CREST_COLORS.circuitBlue,
-  },
-  subTabInner: {
+  certHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: CCS_CREST_SPACING.xs,
+    gap: CCS_CREST_SPACING.md,
   },
-  subTabText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: CCS_CREST_COLORS.inkMuted,
-  },
-  subTabTextActive: {
-    color: CCS_CREST_COLORS.crestNavy,
-    fontWeight: '700',
-  },
-  unreadCountPill: {
-    backgroundColor: CCS_CREST_COLORS.laurelGoldSoft,
-    borderColor: CCS_CREST_COLORS.laurelGoldBorder,
-    borderWidth: 1,
-    borderRadius: CCS_CREST_RADII.pill,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-  },
-  unreadCountText: {
-    color: CCS_CREST_COLORS.laurelGoldInk,
-    fontSize: 11,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
+  certHeaderText: {
+    flex: 1,
+    alignItems: 'flex-start',
+    gap: 4,
   },
   errorBanner: {
     backgroundColor: CCS_CREST_COLORS.absentCrimsonSoft,
-    borderColor: CCS_CREST_COLORS.absentCrimson,
+    borderColor: CCS_CREST_COLORS.absentCrimsonBorder,
     borderWidth: 1,
     borderRadius: CCS_CREST_RADII.md,
     paddingHorizontal: CCS_CREST_SPACING.md,
     paddingVertical: CCS_CREST_SPACING.sm,
-    marginBottom: CCS_CREST_SPACING.md,
   },
   errorBannerText: {
     color: CCS_CREST_COLORS.absentCrimson,
     fontSize: 13,
     fontWeight: '600',
-  },
-  sheet: {
-    backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderRadius: CCS_CREST_RADII.lg,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.crestRule,
-    paddingHorizontal: CCS_CREST_SPACING.lg,
-  },
-  emptyBlock: {
-    paddingVertical: CCS_CREST_SPACING.xl,
-    alignItems: 'center',
-    gap: CCS_CREST_SPACING.xs,
   },
   emptyTitle: {
     fontSize: 15,
@@ -547,134 +551,124 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   mutedText: {
-    fontSize: 14,
+    fontSize: 13.5,
     color: CCS_CREST_COLORS.inkMuted,
     textAlign: 'center',
     lineHeight: 20,
   },
-  row: {
-    paddingVertical: CCS_CREST_SPACING.lg,
-  },
-  notificationRow: {
-    paddingVertical: CCS_CREST_SPACING.lg,
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
-  },
-  rowRule: {
-    borderTopWidth: 1,
-    borderTopColor: CCS_CREST_COLORS.crestRule,
-  },
   badgeRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: CCS_CREST_SPACING.sm,
-    marginBottom: CCS_CREST_SPACING.sm,
+    gap: 6,
   },
   providerBadge: {
     backgroundColor: CCS_CREST_COLORS.circuitTint,
-    borderColor: CCS_CREST_COLORS.circuitBorder,
-    borderWidth: 1,
-    borderRadius: CCS_CREST_RADII.sm,
-    paddingHorizontal: CCS_CREST_SPACING.sm,
-    paddingVertical: CCS_CREST_SPACING.xs,
+    borderRadius: CCS_CREST_RADII.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
   },
   providerBadgeText: {
-    color: CCS_CREST_COLORS.circuitBlue,
-    fontSize: 12,
-    fontWeight: '600',
+    color: CCS_CREST_COLORS.heroBlue,
+    fontSize: 11,
+    fontWeight: '700',
   },
   typeBadge: {
     backgroundColor: CCS_CREST_COLORS.slateWell,
-    borderColor: CCS_CREST_COLORS.crestRule,
-    borderWidth: 1,
-    borderRadius: CCS_CREST_RADII.sm,
-    paddingHorizontal: CCS_CREST_SPACING.sm,
-    paddingVertical: CCS_CREST_SPACING.xs,
+    borderRadius: CCS_CREST_RADII.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
   },
   typeBadgeText: {
-    color: CCS_CREST_COLORS.crestNavy,
-    fontSize: 12,
-    fontWeight: '600',
+    color: CCS_CREST_COLORS.inkSecondary,
+    fontSize: 11,
+    fontWeight: '700',
   },
   statusBadge: {
-    borderWidth: 1,
-    borderRadius: CCS_CREST_RADII.sm,
-    paddingHorizontal: CCS_CREST_SPACING.sm,
-    paddingVertical: CCS_CREST_SPACING.xs,
+    borderRadius: CCS_CREST_RADII.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
   },
   statusBadgeText: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 11,
+    fontWeight: '700',
   },
   viewedBadge: {
     backgroundColor: CCS_CREST_COLORS.presentEmeraldSoft,
-    borderColor: CCS_CREST_COLORS.presentEmerald,
   },
   viewedBadgeText: {
     color: CCS_CREST_COLORS.presentEmerald,
   },
   newBadge: {
     backgroundColor: CCS_CREST_COLORS.laurelGoldSoft,
-    borderColor: CCS_CREST_COLORS.laurelGoldBorder,
   },
   newBadgeText: {
     color: CCS_CREST_COLORS.laurelGoldInk,
   },
   unreadBadge: {
     backgroundColor: CCS_CREST_COLORS.laurelGoldSoft,
-    borderColor: CCS_CREST_COLORS.laurelGoldBorder,
   },
   unreadBadgeText: {
     color: CCS_CREST_COLORS.laurelGoldInk,
   },
   readBadge: {
     backgroundColor: CCS_CREST_COLORS.slateWell,
-    borderColor: CCS_CREST_COLORS.crestRule,
   },
   readBadgeText: {
     color: CCS_CREST_COLORS.inkMuted,
   },
   itemTitle: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
     color: CCS_CREST_COLORS.inkPrimary,
-    marginBottom: CCS_CREST_SPACING.xs,
   },
   bodyText: {
-    fontSize: 14,
-    lineHeight: 21,
+    ...CCS_CREST_TYPOGRAPHY.body,
     color: CCS_CREST_COLORS.inkSecondary,
-    marginBottom: CCS_CREST_SPACING.sm,
   },
   keyWell: {
-    backgroundColor: CCS_CREST_COLORS.slateWell,
+    backgroundColor: CCS_CREST_COLORS.inputBg,
     borderColor: CCS_CREST_COLORS.crestRule,
     borderWidth: 1,
     borderRadius: CCS_CREST_RADII.md,
     paddingHorizontal: CCS_CREST_SPACING.md,
     paddingVertical: CCS_CREST_SPACING.md,
-    marginTop: CCS_CREST_SPACING.xs,
-    marginBottom: CCS_CREST_SPACING.md,
+    gap: 4,
+  },
+  keyWellRevealed: {
+    backgroundColor: CCS_CREST_COLORS.circuitTint,
+    borderColor: CCS_CREST_COLORS.circuitBorder,
+  },
+  keyWellMicro: {
+    ...CCS_CREST_TYPOGRAPHY.microLabel,
+    fontSize: 10,
+    color: CCS_CREST_COLORS.inkMuted,
   },
   keyCodeText: {
     fontFamily: MONO_FONT_FAMILY,
-    fontSize: 13,
-    fontWeight: '600',
-    letterSpacing: 0.5,
+    fontSize: 14,
+    fontWeight: '700',
+    letterSpacing: 0.8,
     color: CCS_CREST_COLORS.inkPrimary,
     fontVariant: ['tabular-nums'],
+  },
+  keyCodeTextRevealed: {
+    color: CCS_CREST_COLORS.crestNavy,
   },
   keyFooterRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: CCS_CREST_SPACING.md,
+    borderTopWidth: 1,
+    borderTopColor: CCS_CREST_COLORS.crestRule,
+    paddingTop: CCS_CREST_SPACING.md,
   },
   metaColumn: {
     flex: 1,
     gap: 2,
   },
   metaText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '600',
     color: CCS_CREST_COLORS.inkMuted,
   },
@@ -683,19 +677,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: CCS_CREST_SPACING.md,
+    borderTopWidth: 1,
+    borderTopColor: CCS_CREST_COLORS.crestRule,
+    paddingTop: CCS_CREST_SPACING.sm,
   },
   actionLinkText: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '700',
-    color: CCS_CREST_COLORS.circuitBlue,
+    color: CCS_CREST_COLORS.heroBlue,
   },
   primaryButton: {
-    backgroundColor: CCS_CREST_COLORS.crestNavy,
-    borderRadius: CCS_CREST_RADII.pill,
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    backgroundColor: CCS_CREST_COLORS.heroBlue,
+    borderRadius: CCS_CREST_RADII.md,
+    minHeight: 44,
     paddingHorizontal: CCS_CREST_SPACING.lg,
     justifyContent: 'center',
     alignItems: 'center',
+    ...CCS_CREST_SHADOWS.primaryButton,
   },
   primaryButtonText: {
     color: CCS_CREST_COLORS.paperWhite,
@@ -706,8 +704,8 @@ const styles = StyleSheet.create({
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderColor: CCS_CREST_COLORS.crestRuleStrong,
     borderWidth: 1,
-    borderRadius: CCS_CREST_RADII.pill,
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    borderRadius: CCS_CREST_RADII.md,
+    minHeight: 44,
     paddingHorizontal: CCS_CREST_SPACING.lg,
     justifyContent: 'center',
     alignItems: 'center',

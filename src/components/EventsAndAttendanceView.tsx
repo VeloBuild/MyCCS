@@ -13,6 +13,7 @@ import {
   type Organization,
   type RbacActor,
 } from '../../shared/core-schema';
+import { formatManilaDateTime } from '../../shared/dept-org';
 import {
   canManageEvent,
   canScanEventAttendance,
@@ -26,21 +27,39 @@ import {
   type EventUpdateInput,
   type VisibleEvent,
 } from '../../shared/events';
+import type {
+  EventEvaluationMetrics,
+  Form,
+  FormSchemaJson,
+  FormSubmission,
+} from '../../shared/forms';
 import type { CompressImageResponse } from '../../shared/media-upload';
 import {
   BackIcon,
   ChevronIcon,
+  ClockIcon,
   EventsIcon,
+  OrgsIcon,
   PlusIcon,
   ScanIcon,
 } from './AppIcons';
+import { ConditionalFormBuilder } from './ConditionalFormBuilder';
+import { ConditionalFormRenderer } from './ConditionalFormRenderer';
+import { EventEvaluationMetricsPanel } from './EventEvaluationMetricsPanel';
 import { AnimatedPressable } from './MotionPrimitives';
+import {
+  PeakSuccessBanner,
+  SearchField,
+  SegmentedControl,
+} from './UiPrimitives';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
   CCS_CREST_RADII,
+  CCS_CREST_SHADOWS,
   CCS_CREST_SIZES,
   CCS_CREST_SPACING,
+  CCS_CREST_TYPOGRAPHY,
 } from '../theme/ccsCrest';
 
 export type EventsViewRoute =
@@ -49,6 +68,27 @@ export type EventsViewRoute =
   | { kind: 'create' }
   | { kind: 'edit'; eventId: string }
   | { kind: 'scanner'; eventId: string };
+
+export interface EventEvaluationFormsBinding {
+  form: Form | null;
+  mySubmission: FormSubmission | null;
+  metrics: EventEvaluationMetrics | null;
+  loading: boolean;
+  mutating: boolean;
+  errorMessage: string | null;
+  actionMessage: string | null;
+  fieldErrors: Record<string, string>;
+  onSaveForm: (input: {
+    title: string;
+    schema_json: FormSchemaJson;
+    is_active: boolean;
+  }) => Promise<boolean> | Promise<void> | void;
+  onSubmitEvaluation: (
+    rawAnswers: Record<string, unknown>
+  ) => Promise<boolean> | Promise<void> | void;
+  onRefreshMetrics: () => Promise<void> | void;
+  onClearMessages: () => void;
+}
 
 export interface EventsAndAttendanceViewProps {
   view:
@@ -83,6 +123,7 @@ export interface EventsAndAttendanceViewProps {
   scannerStorageAvailable?: boolean;
   detailPendingCount?: number;
   onFinalizeAutoCheckout: (eventId: string) => Promise<void> | void;
+  evaluationForms?: EventEvaluationFormsBinding;
 }
 
 type ModalityFilter = 'all' | EventModality;
@@ -104,13 +145,36 @@ const EVENT_STATUSES: ReadonlyArray<EventStatus> = [
 const MANILA_OFFSET_MS = 8 * 60 * 60 * 1000;
 const STRICT_INT_REGEX = /^\d+$/;
 
-function formatManilaDateTime(iso: string): string {
+const MONTH_ABBRS = [
+  'JAN',
+  'FEB',
+  'MAR',
+  'APR',
+  'MAY',
+  'JUN',
+  'JUL',
+  'AUG',
+  'SEP',
+  'OCT',
+  'NOV',
+  'DEC',
+] as const;
+
+function getEventDateParts(iso: string): {
+  month: string;
+  day: string;
+  time: string;
+} {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) {
-    return iso;
+    return { month: 'TBD', day: '--', time: '' };
   }
-  const shifted = new Date(ms + MANILA_OFFSET_MS).toISOString();
-  return `${shifted.slice(0, 10)} ${shifted.slice(11, 16)} PHT`;
+  const shifted = new Date(ms + MANILA_OFFSET_MS);
+  const month = MONTH_ABBRS[shifted.getUTCMonth()] ?? 'TBD';
+  const day = String(shifted.getUTCDate()).padStart(2, '0');
+  const hh = String(shifted.getUTCHours()).padStart(2, '0');
+  const mm = String(shifted.getUTCMinutes()).padStart(2, '0');
+  return { month, day, time: `${hh}:${mm} PHT` };
 }
 
 function parseStrictIntField(raw: string, label: string): number {
@@ -728,9 +792,20 @@ export function EventsAndAttendanceView({
   scannerStorageAvailable = true,
   detailPendingCount = 0,
   onFinalizeAutoCheckout,
+  evaluationForms,
 }: EventsAndAttendanceViewProps) {
   const [modalityFilter, setModalityFilter] = useState<ModalityFilter>('all');
+  const [registeredOnly, setRegisteredOnly] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const [linkError, setLinkError] = useState<string | null>(null);
+  const [evalPanel, setEvalPanel] = useState<'none' | 'builder' | 'metrics'>(
+    'none'
+  );
+  const detailEventId = view.kind === 'detail' ? view.eventId : null;
+
+  useEffect(() => {
+    setEvalPanel('none');
+  }, [detailEventId]);
 
   const manageableOrgs = useMemo(
     () => resolveManageableOrganizations(organizations, actor),
@@ -746,11 +821,25 @@ export function EventsAndAttendanceView({
         )));
 
   const filteredEvents = useMemo(() => {
-    if (modalityFilter === 'all') {
-      return events;
-    }
-    return events.filter((event) => event.modality === modalityFilter);
-  }, [events, modalityFilter]);
+    const q = searchQuery.trim().toLowerCase();
+    return events.filter((event) => {
+      if (modalityFilter !== 'all' && event.modality !== modalityFilter) {
+        return false;
+      }
+      if (registeredOnly && !event.is_registered) {
+        return false;
+      }
+      if (q.length > 0) {
+        const orgName = getOrgName(organizations, event.organization_id).toLowerCase();
+        return (
+          event.title.toLowerCase().includes(q) ||
+          event.description.toLowerCase().includes(q) ||
+          orgName.includes(q)
+        );
+      }
+      return true;
+    });
+  }, [events, modalityFilter, registeredOnly, searchQuery, organizations]);
 
   if (view.kind === 'create') {
     return (
@@ -858,6 +947,30 @@ export function EventsAndAttendanceView({
       }
     };
 
+    const remainingSpots =
+      event.capacity !== null
+        ? Math.max(0, event.capacity - event.registration_count)
+        : null;
+
+    const handleToggleEvalPanel = (target: 'builder' | 'metrics') => {
+      evaluationForms?.onClearMessages();
+      setEvalPanel((current) => (current === target ? 'none' : target));
+    };
+
+    const eventEvalForm =
+      evaluationForms?.form?.event_id === event.id
+        ? evaluationForms.form
+        : null;
+    const eventEvalSubmission =
+      eventEvalForm &&
+      evaluationForms?.mySubmission?.form_id === eventEvalForm.id
+        ? evaluationForms.mySubmission
+        : null;
+    const eventEvalMetrics =
+      evaluationForms?.metrics?.eventId === event.id
+        ? evaluationForms.metrics
+        : null;
+
     return (
       <ScrollView
         contentContainerStyle={styles.content}
@@ -865,296 +978,471 @@ export function EventsAndAttendanceView({
         testID="event-detail-view"
       >
         <View style={styles.innerColumn}>
-        <View style={styles.headerRow}>
-          <AnimatedPressable
-            style={({ pressed }) => [
-              styles.secondaryButton,
-              pressed && styles.pressed,
-            ]}
-            onPress={() => onNavigate({ kind: 'list' })}
-            accessibilityRole="button"
-            testID="event-detail-back-button"
-          >
-            <View style={styles.buttonInlineRow}>
-              <BackIcon size={15} color={CCS_CREST_COLORS.crestNavy} />
-              <Text style={styles.secondaryButtonText}>Back</Text>
-            </View>
-          </AnimatedPressable>
-        </View>
-
-        {errorMessage || linkError ? (
-          <View
-            style={styles.errorBanner}
-            accessibilityRole="alert"
-            accessibilityLiveRegion="polite"
-            testID="events-error-banner"
-          >
-            <Text style={styles.errorBannerText}>
-              {errorMessage ?? linkError}
-            </Text>
+          <View style={styles.detailNavRow}>
+            <AnimatedPressable
+              style={({ pressed }) => [
+                styles.circleBackButton,
+                pressed && styles.pressed,
+              ]}
+              onPress={() => onNavigate({ kind: 'list' })}
+              accessibilityRole="button"
+              accessibilityLabel="Back to events"
+              testID="event-detail-back-button"
+            >
+              <BackIcon size={18} color={CCS_CREST_COLORS.inkPrimary} />
+            </AnimatedPressable>
+            <Text style={styles.detailNavTitle}>Event Details</Text>
+            <View style={styles.circleSpacer} />
           </View>
-        ) : null}
 
-        {actionMessage ? (
-          <View
-            style={styles.successBanner}
-            accessibilityRole="alert"
-            accessibilityLiveRegion="polite"
-            testID="events-action-banner"
-          >
-            <Text style={styles.successBannerText}>{actionMessage}</Text>
-          </View>
-        ) : null}
-
-        <View style={styles.card}>
-          <View style={styles.badgeRow}>
-            <View style={styles.circuitBadge}>
-              <Text style={styles.circuitBadgeText}>
-                {event.modality === 'online' ? 'Online' : 'Onsite'}
+          {errorMessage || linkError ? (
+            <View
+              style={styles.errorBanner}
+              accessibilityRole="alert"
+              accessibilityLiveRegion="polite"
+              testID="events-error-banner"
+            >
+              <Text style={styles.errorBannerText}>
+                {errorMessage ?? linkError}
               </Text>
             </View>
-            <View style={[styles.statusBadge, statusBadge.badge]}>
-              <Text style={[styles.statusBadgeText, statusBadge.text]}>
-                {event.status}
-              </Text>
-            </View>
-            {event.is_registered ? (
-              <View
-                style={styles.emeraldBadge}
-                testID={`event-registered-badge-${event.id}`}
-              >
-                <Text style={styles.emeraldBadgeText}>Registered</Text>
-              </View>
-            ) : null}
-          </View>
-
-          <Text style={styles.detailTitle}>{event.title}</Text>
-          <Text style={styles.metaText}>
-            {getOrgName(organizations, event.organization_id)}
-          </Text>
-          {event.description.trim().length > 0 ? (
-            <Text style={styles.bodyText}>{event.description}</Text>
           ) : null}
 
-          <View style={styles.metaWell}>
-            <Text style={styles.metaLine}>
-              {`Starts: ${formatManilaDateTime(event.starts_at)}`}
-            </Text>
-            <Text style={styles.metaLine}>
-              {`Ends: ${formatManilaDateTime(event.ends_at)}`}
-            </Text>
-            <Text style={styles.metaLine}>{getCapacityLabel(event)}</Text>
-          </View>
+          {actionMessage ? (
+            <PeakSuccessBanner
+              title={event.is_registered ? "You're In!" : 'Updated'}
+              message={actionMessage}
+              testID="events-action-banner"
+            />
+          ) : null}
 
-          {event.modality === 'online' ? (
-            <View style={styles.infoBox} testID="event-online-section">
-              <Text style={styles.sectionHeading}>Online Meeting</Text>
-              {event.meeting_url ? (
-                <>
-                  <Text style={styles.meetingUrlText} testID="event-meeting-url">
-                    {event.meeting_url}
+          <View style={styles.card}>
+            <View style={styles.detailHeroBanner}>
+              <View style={styles.badgeRow}>
+                <View style={styles.circuitBadge}>
+                  <Text style={styles.circuitBadgeText}>
+                    {event.modality === 'online' ? 'Online' : 'Onsite'}
                   </Text>
-                  <Pressable
-                    style={styles.primaryButton}
-                    onPress={() => void handleJoinMeeting()}
-                    testID="event-join-meeting-button"
+                </View>
+                <View style={[styles.statusBadge, statusBadge.badge]}>
+                  <Text style={[styles.statusBadgeText, statusBadge.text]}>
+                    {event.status}
+                  </Text>
+                </View>
+                {event.is_registered ? (
+                  <View
+                    style={styles.emeraldBadge}
+                    testID={`event-registered-badge-${event.id}`}
                   >
-                    <Text style={styles.primaryButtonText}>
-                      Join Online Meeting
+                    <Text style={styles.emeraldBadgeText}>Registered</Text>
+                  </View>
+                ) : null}
+              </View>
+              <Text style={styles.detailTitle}>{event.title}</Text>
+              <Text style={styles.metaText}>
+                {getOrgName(organizations, event.organization_id)}
+              </Text>
+            </View>
+
+            {event.description.trim().length > 0 ? (
+              <Text style={styles.bodyText}>{event.description}</Text>
+            ) : null}
+
+            <View style={styles.infoTileGrid}>
+              <View style={styles.infoTile}>
+                <View style={styles.infoIconTile} accessibilityElementsHidden>
+                  <ClockIcon size={17} color={CCS_CREST_COLORS.heroBlue} />
+                </View>
+                <View style={styles.infoTileText}>
+                  <Text style={styles.tileMicroLabel}>SCHEDULE</Text>
+                  <Text style={styles.tilePrimaryText}>
+                    {`Starts: ${formatManilaDateTime(event.starts_at)}`}
+                  </Text>
+                  <Text style={styles.tileSubText}>
+                    {`Ends: ${formatManilaDateTime(event.ends_at)}`}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.infoTile}>
+                <View style={styles.infoIconTile} accessibilityElementsHidden>
+                  <OrgsIcon size={17} color={CCS_CREST_COLORS.heroBlue} />
+                </View>
+                <View style={styles.infoTileText}>
+                  <Text style={styles.tileMicroLabel}>CAPACITY</Text>
+                  <Text style={styles.tilePrimaryText}>
+                    {getCapacityLabel(event)}
+                  </Text>
+                  <Text style={styles.tileSubText}>
+                    {remainingSpots !== null
+                      ? `${remainingSpots} ${remainingSpots === 1 ? 'spot' : 'spots'} left`
+                      : 'Open capacity'}
+                  </Text>
+                </View>
+              </View>
+            </View>
+
+            {event.modality === 'online' ? (
+              <View style={styles.infoBox} testID="event-online-section">
+                <Text style={styles.sectionHeading}>Online Meeting</Text>
+                {event.meeting_url ? (
+                  <>
+                    <Text style={styles.meetingUrlText} testID="event-meeting-url">
+                      {event.meeting_url}
                     </Text>
-                  </Pressable>
-                </>
-              ) : event.is_registered ? (
-                <>
+                    <AnimatedPressable
+                      style={({ pressed }) => [
+                        styles.primaryButton,
+                        pressed && styles.primaryButtonPressed,
+                      ]}
+                      onPress={() => void handleJoinMeeting()}
+                      testID="event-join-meeting-button"
+                    >
+                      <Text style={styles.primaryButtonText}>
+                        Join Online Meeting
+                      </Text>
+                    </AnimatedPressable>
+                  </>
+                ) : event.is_registered ? (
+                  <>
+                    <Text
+                      style={styles.mutedText}
+                      testID="event-meeting-locked-message"
+                    >
+                      Meeting link is unavailable right now.
+                    </Text>
+                    {onRetryMeetingUrl ? (
+                      <Pressable
+                        style={[
+                          styles.secondaryButton,
+                          mutating && styles.buttonDisabled,
+                        ]}
+                        onPress={() => void onRetryMeetingUrl(event.id)}
+                        disabled={mutating}
+                        testID="retry-meeting-url-button"
+                      >
+                        <Text style={styles.secondaryButtonText}>
+                          {mutating ? 'Loading...' : 'Retry Meeting Link'}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </>
+                ) : (
                   <Text
                     style={styles.mutedText}
                     testID="event-meeting-locked-message"
                   >
-                    Meeting link is unavailable right now.
+                    Register for this event to unlock the validated meeting link.
                   </Text>
-                  {onRetryMeetingUrl ? (
+                )}
+              </View>
+            ) : (
+              <View style={styles.infoBox} testID="event-onsite-section">
+                <Text style={styles.sectionHeading}>Onsite Attendance Rules</Text>
+                <Text style={styles.metaLine}>
+                  {`On-time grace: ${event.on_time_grace_mins} min | Late window: ${event.late_window_mins} min`}
+                </Text>
+                <Text style={styles.metaLine}>
+                  {`Cooldown: ${event.cooldown_secs} s | Auto-checkout: ${event.auto_checkout_mins} min`}
+                </Text>
+              </View>
+            )}
+          </View>
+
+          <View style={styles.actionDockCard}>
+            <View style={styles.actionsColumn}>
+              {event.is_registered ? (
+                <Pressable
+                  style={[
+                    styles.secondaryButton,
+                    mutating && styles.buttonDisabled,
+                  ]}
+                  onPress={() => void onCancelRegistration(event.id)}
+                  disabled={mutating}
+                  testID="event-cancel-registration-button"
+                >
+                  <Text style={styles.secondaryButtonText}>
+                    {mutating ? 'Updating...' : 'Cancel Registration'}
+                  </Text>
+                </Pressable>
+              ) : (
+                <>
+                  <AnimatedPressable
+                    style={({ pressed }) => [
+                      styles.primaryButton,
+                      pressed && styles.primaryButtonPressed,
+                      (mutating || isFull || !isOpen) && styles.buttonDisabled,
+                    ]}
+                    onPress={() => void onRegisterEvent(event.id)}
+                    disabled={mutating || isFull || !isOpen}
+                    testID="event-register-button"
+                  >
+                    <Text style={styles.primaryButtonText}>
+                      {mutating ? 'Registering...' : 'Register'}
+                    </Text>
+                  </AnimatedPressable>
+                  {isFull ? (
+                    <Text style={styles.warningText} testID="event-full-notice">
+                      Event is at full capacity.
+                    </Text>
+                  ) : !isOpen ? (
+                    <Text style={styles.mutedText}>
+                      Registration is closed for this event.
+                    </Text>
+                  ) : null}
+                </>
+              )}
+
+              {canScan || canOpenSyncOnly ? (
+                scannerStorageAvailable ? (
+                  <AnimatedPressable
+                    style={({ pressed }) => [
+                      styles.primaryButton,
+                      pressed && styles.primaryButtonPressed,
+                    ]}
+                    onPress={() =>
+                      onNavigate({ kind: 'scanner', eventId: event.id })
+                    }
+                    accessibilityRole="button"
+                    testID={
+                      canScan
+                        ? 'event-open-scanner-button'
+                        : 'event-open-sync-only-button'
+                    }
+                  >
+                    <View style={styles.buttonInlineRow}>
+                      <ScanIcon size={16} color={CCS_CREST_COLORS.paperWhite} />
+                      <Text style={styles.primaryButtonText}>
+                        {canScan
+                          ? 'Open Offline QR Scanner'
+                          : `Sync Pending Scans (${detailPendingCount})`}
+                      </Text>
+                    </View>
+                  </AnimatedPressable>
+                ) : (
+                  <Text
+                    style={styles.mutedText}
+                    testID="scanner-storage-unavailable-note"
+                  >
+                    Offline QR scanner is unavailable until local SQLite storage is configured.
+                  </Text>
+                )
+              ) : null}
+
+              {canManage ? (
+                <View style={styles.manageActionRow}>
+                  <Pressable
+                    style={[styles.secondaryButton, styles.actionFlex]}
+                    onPress={() =>
+                      onNavigate({ kind: 'edit', eventId: event.id })
+                    }
+                    disabled={mutating}
+                    testID="event-edit-button"
+                  >
+                    <Text style={styles.secondaryButtonText}>Edit Event</Text>
+                  </Pressable>
+                  {event.modality === 'onsite' ? (
                     <Pressable
                       style={[
                         styles.secondaryButton,
+                        styles.actionFlex,
                         mutating && styles.buttonDisabled,
                       ]}
-                      onPress={() => void onRetryMeetingUrl(event.id)}
+                      onPress={() => void onFinalizeAutoCheckout(event.id)}
                       disabled={mutating}
-                      testID="retry-meeting-url-button"
+                      testID="event-auto-checkout-button"
                     >
                       <Text style={styles.secondaryButtonText}>
-                        {mutating ? 'Loading...' : 'Retry Meeting Link'}
+                        Run Auto-Checkout
                       </Text>
                     </Pressable>
                   ) : null}
-                </>
+                </View>
+              ) : null}
+
+              {canManage && evaluationForms ? (
+                <View style={styles.manageActionRow}>
+                  <Pressable
+                    style={[
+                      styles.secondaryButton,
+                      styles.actionFlex,
+                      evaluationForms.mutating && styles.buttonDisabled,
+                    ]}
+                    onPress={() => handleToggleEvalPanel('builder')}
+                    disabled={evaluationForms.mutating}
+                    accessibilityRole="button"
+                    accessibilityLabel="Configure post-event evaluation form"
+                    accessibilityState={{ disabled: evaluationForms.mutating }}
+                    testID="event-eval-form-button"
+                  >
+                    <Text style={styles.secondaryButtonText}>
+                      Evaluation Form
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    style={[styles.secondaryButton, styles.actionFlex]}
+                    onPress={() => handleToggleEvalPanel('metrics')}
+                    accessibilityRole="button"
+                    accessibilityLabel="View host evaluation metrics"
+                    testID="event-eval-metrics-button"
+                  >
+                    <Text style={styles.secondaryButtonText}>
+                      {eventEvalMetrics && eventEvalMetrics.totalResponses > 0
+                        ? `Metrics (${eventEvalMetrics.totalResponses})`
+                        : 'Evaluation Metrics'}
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+            </View>
+          </View>
+
+          {canManage && evaluationForms && evalPanel === 'builder' ? (
+            <View style={styles.card} testID="event-eval-builder-section">
+              {evaluationForms.loading && eventEvalForm === null ? (
+                <Text style={styles.mutedText}>Loading evaluation form...</Text>
               ) : (
-                <Text
-                  style={styles.mutedText}
-                  testID="event-meeting-locked-message"
-                >
-                  Register for this event to unlock the validated meeting link.
-                </Text>
+                <ConditionalFormBuilder
+                  key={eventEvalForm?.id ?? `new-event-form-${event.id}`}
+                  formType="post_event"
+                  initialForm={eventEvalForm}
+                  saving={evaluationForms.mutating}
+                  errorMessage={evaluationForms.errorMessage}
+                  actionMessage={evaluationForms.actionMessage}
+                  onSave={async (input) => {
+                    await evaluationForms.onSaveForm(input);
+                  }}
+                  onCancel={() => {
+                    evaluationForms.onClearMessages();
+                    setEvalPanel('none');
+                  }}
+                />
               )}
             </View>
-          ) : (
-            <View style={styles.infoBox} testID="event-onsite-section">
-              <Text style={styles.sectionHeading}>Onsite Attendance Rules</Text>
-              <Text style={styles.metaLine}>
-                {`On-time grace: ${event.on_time_grace_mins} min | Late window: ${event.late_window_mins} min`}
-              </Text>
-              <Text style={styles.metaLine}>
-                {`Cooldown: ${event.cooldown_secs} s | Auto-checkout: ${event.auto_checkout_mins} min`}
-              </Text>
+          ) : null}
+
+          {canManage && evaluationForms && evalPanel === 'metrics' ? (
+            <View style={styles.card} testID="event-eval-metrics-section">
+              <EventEvaluationMetricsPanel
+                metrics={eventEvalMetrics}
+                loading={evaluationForms.loading}
+                errorMessage={evaluationForms.errorMessage}
+                onRefresh={evaluationForms.onRefreshMetrics}
+              />
             </View>
-          )}
+          ) : null}
 
-          <View style={styles.actionsColumn}>
-            {event.is_registered ? (
-              <Pressable
-                style={[
-                  styles.secondaryButton,
-                  mutating && styles.buttonDisabled,
-                ]}
-                onPress={() => void onCancelRegistration(event.id)}
-                disabled={mutating}
-                testID="event-cancel-registration-button"
-              >
-                <Text style={styles.secondaryButtonText}>
-                  {mutating ? 'Updating...' : 'Cancel Registration'}
-                </Text>
-              </Pressable>
-            ) : (
-              <>
-                <Pressable
-                  style={[
-                    styles.primaryButton,
-                    (mutating || isFull || !isOpen) && styles.buttonDisabled,
-                  ]}
-                  onPress={() => void onRegisterEvent(event.id)}
-                  disabled={mutating || isFull || !isOpen}
-                  testID="event-register-button"
-                >
-                  <Text style={styles.primaryButtonText}>
-                    {mutating ? 'Registering...' : 'Register'}
+          {evaluationForms &&
+          eventEvalForm &&
+          eventEvalForm.is_active &&
+          (!evaluationForms.mySubmission ||
+            evaluationForms.mySubmission.form_id === eventEvalForm.id) &&
+          (eventEvalSubmission !== null ||
+            (event.status !== 'archived' &&
+              (event.modality === 'onsite'
+                ? attendanceRecords.some(
+                    (r) =>
+                      r.student_profile_id === actor.profileId &&
+                      (r.status === 'present' || r.status === 'late')
+                  )
+                : event.is_registered &&
+                  (event.status === 'ongoing' ||
+                    event.status === 'completed' ||
+                    (event.status === 'published' &&
+                      Date.now() >= Date.parse(event.starts_at)))))) ? (
+            <View style={styles.card} testID="event-evaluation-student-section">
+              {eventEvalSubmission ? (
+                <>
+                  <Text style={styles.sectionHeading}>
+                    Evaluation Submitted
                   </Text>
-                </Pressable>
-                {isFull ? (
-                  <Text style={styles.warningText} testID="event-full-notice">
-                    Event is at full capacity.
-                  </Text>
-                ) : !isOpen ? (
                   <Text style={styles.mutedText}>
-                    Registration is closed for this event.
+                    Thank you for submitting your feedback for this event.
                   </Text>
-                ) : null}
-              </>
-            )}
-
-            {canManage ? (
-              <Pressable
-                style={styles.secondaryButton}
-                onPress={() =>
-                  onNavigate({ kind: 'edit', eventId: event.id })
-                }
-                disabled={mutating}
-                testID="event-edit-button"
-              >
-                <Text style={styles.secondaryButtonText}>Edit Event</Text>
-              </Pressable>
-            ) : null}
-
-            {canScan || canOpenSyncOnly ? (
-              scannerStorageAvailable ? (
-                <AnimatedPressable
-                  style={({ pressed }) => [
-                    styles.primaryButton,
-                    pressed && styles.primaryButtonPressed,
-                  ]}
-                  onPress={() =>
-                    onNavigate({ kind: 'scanner', eventId: event.id })
-                  }
-                  accessibilityRole="button"
-                  testID={
-                    canScan
-                      ? 'event-open-scanner-button'
-                      : 'event-open-sync-only-button'
-                  }
-                >
-                  <View style={styles.buttonInlineRow}>
-                    <ScanIcon size={16} color={CCS_CREST_COLORS.paperWhite} />
-                    <Text style={styles.primaryButtonText}>
-                      {canScan
-                        ? 'Open Offline QR Scanner'
-                        : `Sync Pending Scans (${detailPendingCount})`}
-                    </Text>
-                  </View>
-                </AnimatedPressable>
+                  <ConditionalFormRenderer
+                    key={`submitted-${eventEvalForm.id}`}
+                    title={eventEvalForm.title}
+                    schema={eventEvalForm.schema_json}
+                    initialAnswers={eventEvalSubmission.answers_json}
+                    submitting={false}
+                    submitLabel="Submitted"
+                    readOnly
+                    onSubmit={() => {}}
+                  />
+                </>
               ) : (
-                <Text
-                  style={styles.mutedText}
-                  testID="scanner-storage-unavailable-note"
-                >
-                  Offline QR scanner is unavailable until local SQLite storage is configured.
-                </Text>
-              )
-            ) : null}
+                <ConditionalFormRenderer
+                  key={`eval-${eventEvalForm.id}`}
+                  title={eventEvalForm.title}
+                  schema={eventEvalForm.schema_json}
+                  submitting={evaluationForms.mutating}
+                  submitLabel="Submit Evaluation"
+                  fieldErrors={evaluationForms.fieldErrors}
+                  errorMessage={evaluationForms.errorMessage}
+                  actionMessage={evaluationForms.actionMessage}
+                  onSubmit={evaluationForms.onSubmitEvaluation}
+                />
+              )}
+            </View>
+          ) : null}
 
-            {canManage && event.modality === 'onsite' ? (
-              <Pressable
-                style={[
-                  styles.secondaryButton,
-                  mutating && styles.buttonDisabled,
-                ]}
-                onPress={() => void onFinalizeAutoCheckout(event.id)}
-                disabled={mutating}
-                testID="event-auto-checkout-button"
-              >
-                <Text style={styles.secondaryButtonText}>
-                  Run Auto-Checkout
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
-        </View>
-
-        {event.modality === 'onsite' || attendanceRecords.length > 0 ? (
-          <View style={styles.card} testID="event-attendance-list">
-            <Text style={styles.sectionHeading}>Attendance Summary</Text>
-            {attendanceLoading ? (
-              <Text style={styles.mutedText}>Loading attendance...</Text>
-            ) : attendanceRecords.length === 0 ? (
-              <Text style={styles.mutedText}>No attendance records yet.</Text>
-            ) : (
-              attendanceRecords.map((record, idx) => (
-                <View
-                  key={record.id}
-                  style={[styles.recordRow, idx > 0 && styles.rowRule]}
-                  testID={`attendance-record-${record.id}`}
-                >
-                  <View style={styles.recordHeader}>
-                    <Text style={styles.recordStatus}>
-                      {record.status.toUpperCase()}
-                    </Text>
-                    <Text style={styles.metaText}>
-                      {record.checkout_source
-                        ? `Checkout: ${record.checkout_source}`
-                        : 'Open check-in'}
-                    </Text>
-                  </View>
-                  <Text style={styles.metaLine}>
-                    {`In: ${formatManilaDateTime(record.checked_in_at)}`}
-                  </Text>
-                  {record.checked_out_at ? (
+          {event.modality === 'onsite' || attendanceRecords.length > 0 ? (
+            <View style={styles.card} testID="event-attendance-list">
+              <Text style={styles.sectionHeading}>Attendance Summary</Text>
+              {attendanceLoading ? (
+                <Text style={styles.mutedText}>Loading attendance...</Text>
+              ) : attendanceRecords.length === 0 ? (
+                <Text style={styles.mutedText}>No attendance records yet.</Text>
+              ) : (
+                attendanceRecords.map((record, idx) => (
+                  <View
+                    key={record.id}
+                    style={[styles.recordRow, idx > 0 && styles.rowRule]}
+                    testID={`attendance-record-${record.id}`}
+                  >
+                    <View style={styles.recordHeader}>
+                      <View
+                        style={[
+                          styles.statusBadge,
+                          record.status === 'present'
+                            ? styles.emeraldBadge
+                            : record.status === 'late'
+                              ? styles.goldBadge
+                              : styles.mutedBadge,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.statusBadgeText,
+                            record.status === 'present'
+                              ? styles.emeraldBadgeText
+                              : record.status === 'late'
+                                ? styles.goldBadgeText
+                                : styles.mutedBadgeText,
+                          ]}
+                        >
+                          {record.status.toUpperCase()}
+                        </Text>
+                      </View>
+                      <Text style={styles.metaText}>
+                        {record.checkout_source
+                          ? `Checkout: ${record.checkout_source}`
+                          : 'Open check-in'}
+                      </Text>
+                    </View>
                     <Text style={styles.metaLine}>
-                      {`Out: ${formatManilaDateTime(record.checked_out_at)}`}
+                      {`In: ${formatManilaDateTime(record.checked_in_at)}`}
                     </Text>
-                  ) : null}
-                </View>
-              ))
-            )}
-          </View>
-        ) : null}
+                    {record.checked_out_at ? (
+                      <Text style={styles.metaLine}>
+                        {`Out: ${formatManilaDateTime(record.checked_out_at)}`}
+                      </Text>
+                    ) : null}
+                  </View>
+                ))
+              )}
+            </View>
+          ) : null}
         </View>
       </ScrollView>
     );
@@ -1167,146 +1455,186 @@ export function EventsAndAttendanceView({
       testID="events-list-view"
     >
       <View style={styles.innerColumn}>
-      <View style={styles.filterTabBar} accessibilityRole="tablist">
-        {MODALITY_FILTERS.map((filter) => {
-          const active = modalityFilter === filter.id;
-          return (
+        <View style={styles.filterCard}>
+          <SegmentedControl
+            value={modalityFilter}
+            onChange={setModalityFilter}
+            options={MODALITY_FILTERS.map((f) => ({
+              id: f.id,
+              label: f.label,
+              testID: `events-filter-${f.id}`,
+            }))}
+          />
+          <SearchField
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search events or host orgs..."
+            testID="events-search-input"
+          />
+          <View style={styles.quickFilterRow}>
             <Pressable
-              key={filter.id}
               style={({ pressed }) => [
-                styles.filterTab,
-                active && styles.filterTabActive,
+                styles.quickChip,
+                !registeredOnly && styles.quickChipActive,
                 pressed && styles.pressed,
               ]}
-              onPress={() => setModalityFilter(filter.id)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
-              testID={`events-filter-${filter.id}`}
+              onPress={() => setRegisteredOnly(false)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: !registeredOnly }}
             >
               <Text
                 style={[
-                  styles.filterTabText,
-                  active && styles.filterTabTextActive,
+                  styles.quickChipText,
+                  !registeredOnly && styles.quickChipTextActive,
                 ]}
               >
-                {filter.label}
+                All Events
               </Text>
             </Pressable>
-          );
-        })}
-      </View>
-
-      {canCreateEvents ? (
-        <View style={styles.toolbarRow}>
-          <AnimatedPressable
-            style={({ pressed }) => [
-              styles.primaryButton,
-              pressed && styles.primaryButtonPressed,
-            ]}
-            onPress={() => onNavigate({ kind: 'create' })}
-            accessibilityRole="button"
-            testID="events-new-button"
-          >
-            <View style={styles.buttonInlineRow}>
-              <PlusIcon size={15} color={CCS_CREST_COLORS.paperWhite} />
-              <Text style={styles.primaryButtonText}>+ New Event</Text>
-            </View>
-          </AnimatedPressable>
-        </View>
-      ) : null}
-
-      {errorMessage ? (
-        <View
-          style={styles.errorBanner}
-          accessibilityRole="alert"
-          accessibilityLiveRegion="polite"
-          testID="events-error-banner"
-        >
-          <Text style={styles.errorBannerText}>{errorMessage}</Text>
-        </View>
-      ) : null}
-
-      {actionMessage ? (
-        <View
-          style={styles.successBanner}
-          accessibilityRole="alert"
-          accessibilityLiveRegion="polite"
-          testID="events-action-banner"
-        >
-          <Text style={styles.successBannerText}>{actionMessage}</Text>
-        </View>
-      ) : null}
-
-      {loading && events.length === 0 ? (
-        <View style={styles.card} testID="events-loading">
-          <Text style={styles.mutedText}>Loading events...</Text>
-        </View>
-      ) : filteredEvents.length === 0 ? (
-        <View style={styles.card} testID="events-empty">
-          <Text style={styles.emptyTitle}>No events match this filter</Text>
-          <Text style={styles.mutedText}>
-            Department and student organization events will appear here when
-            published.
-          </Text>
-        </View>
-      ) : (
-        <View style={styles.sheet}>
-          {filteredEvents.map((event, index) => {
-            const statusBadge = getStatusBadgeStyle(event.status);
-            return (
-              <Pressable
-                key={event.id}
-                style={({ pressed }) => [
-                  styles.eventLedgerRow,
-                  index > 0 && styles.rowRule,
-                  pressed && styles.pressed,
+            <Pressable
+              style={({ pressed }) => [
+                styles.quickChip,
+                registeredOnly && styles.quickChipActive,
+                pressed && styles.pressed,
+              ]}
+              onPress={() => setRegisteredOnly(true)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: registeredOnly }}
+            >
+              <Text
+                style={[
+                  styles.quickChipText,
+                  registeredOnly && styles.quickChipTextActive,
                 ]}
-                onPress={() =>
-                  onNavigate({ kind: 'detail', eventId: event.id })
-                }
-                accessibilityRole="button"
-                testID={`event-card-${event.id}`}
               >
-                <View style={styles.badgeRow}>
-                  <View style={styles.circuitBadge}>
-                    <Text style={styles.circuitBadgeText}>
-                      {event.modality === 'online' ? 'Online' : 'Onsite'}
-                    </Text>
-                  </View>
-                  <View style={[styles.statusBadge, statusBadge.badge]}>
-                    <Text style={[styles.statusBadgeText, statusBadge.text]}>
-                      {event.status}
-                    </Text>
-                  </View>
-                  {event.is_registered ? (
-                    <View
-                      style={styles.emeraldBadge}
-                      testID={`event-registered-badge-${event.id}`}
-                    >
-                      <Text style={styles.emeraldBadgeText}>Registered</Text>
-                    </View>
-                  ) : null}
-                </View>
-
-                <View style={styles.eventTitleRow}>
-                  <Text style={styles.cardTitle}>{event.title}</Text>
-                  <ChevronIcon size={16} color={CCS_CREST_COLORS.inkMuted} />
-                </View>
-                <Text style={styles.metaText}>
-                  {getOrgName(organizations, event.organization_id)}
-                </Text>
-                <View style={styles.metaIconRow}>
-                  <EventsIcon size={13} color={CCS_CREST_COLORS.inkMuted} />
-                  <Text style={styles.metaLine}>
-                    {formatManilaDateTime(event.starts_at)}
-                  </Text>
-                </View>
-                <Text style={styles.metaLine}>{getCapacityLabel(event)}</Text>
-              </Pressable>
-            );
-          })}
+                Registered
+              </Text>
+            </Pressable>
+          </View>
+          {canCreateEvents ? (
+            <AnimatedPressable
+              style={({ pressed }) => [
+                styles.primaryButton,
+                pressed && styles.primaryButtonPressed,
+              ]}
+              onPress={() => onNavigate({ kind: 'create' })}
+              accessibilityRole="button"
+              testID="events-new-button"
+            >
+              <View style={styles.buttonInlineRow}>
+                <PlusIcon size={15} color={CCS_CREST_COLORS.paperWhite} />
+                <Text style={styles.primaryButtonText}>+ New Event</Text>
+              </View>
+            </AnimatedPressable>
+          ) : null}
         </View>
-      )}
+
+        {errorMessage ? (
+          <View
+            style={styles.errorBanner}
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            testID="events-error-banner"
+          >
+            <Text style={styles.errorBannerText}>{errorMessage}</Text>
+          </View>
+        ) : null}
+
+        {actionMessage ? (
+          <PeakSuccessBanner
+            title="Event Updated"
+            message={actionMessage}
+            testID="events-action-banner"
+          />
+        ) : null}
+
+        {loading && events.length === 0 ? (
+          <View style={styles.emptyCard} testID="events-loading">
+            <Text style={styles.mutedText}>Loading events...</Text>
+          </View>
+        ) : filteredEvents.length === 0 ? (
+          <View style={styles.emptyCard} testID="events-empty">
+            <View style={styles.emptyIconCircle} accessibilityElementsHidden>
+              <EventsIcon size={22} color={CCS_CREST_COLORS.heroBlue} />
+            </View>
+            <Text style={styles.emptyTitle}>No events match this filter</Text>
+            <Text style={styles.mutedText}>
+              Department and student organization events will appear here when
+              published.
+            </Text>
+          </View>
+        ) : (
+          <View style={styles.eventCardsStack}>
+            {filteredEvents.map((event) => {
+              const statusBadge = getStatusBadgeStyle(event.status);
+              const dateParts = getEventDateParts(event.starts_at);
+              const spotsLeft =
+                event.capacity !== null
+                  ? Math.max(0, event.capacity - event.registration_count)
+                  : null;
+              return (
+                <AnimatedPressable
+                  key={event.id}
+                  scaleTo={0.985}
+                  style={({ pressed }) => [
+                    styles.eventListCard,
+                    pressed && styles.pressed,
+                  ]}
+                  onPress={() =>
+                    onNavigate({ kind: 'detail', eventId: event.id })
+                  }
+                  accessibilityRole="button"
+                  testID={`event-card-${event.id}`}
+                >
+                  <View style={styles.dateTile} accessibilityElementsHidden>
+                    <Text style={styles.dateTileMonth}>{dateParts.month}</Text>
+                    <Text style={styles.dateTileDay}>{dateParts.day}</Text>
+                  </View>
+
+                  <View style={styles.eventCardContent}>
+                    <Text style={styles.cardTitle} numberOfLines={1}>
+                      {event.title}
+                    </Text>
+                    <Text style={styles.eventSubLine} numberOfLines={1}>
+                      {`${dateParts.time} · ${getOrgName(organizations, event.organization_id)}`}
+                    </Text>
+
+                    <View style={styles.badgeRow}>
+                      {event.is_registered ? (
+                        <View
+                          style={styles.emeraldBadge}
+                          testID={`event-registered-badge-${event.id}`}
+                        >
+                          <Text style={styles.emeraldBadgeText}>Registered</Text>
+                        </View>
+                      ) : spotsLeft !== null && spotsLeft > 0 ? (
+                        <View style={styles.goldBadge}>
+                          <Text style={styles.goldBadgeText}>
+                            {`${spotsLeft} spots left`}
+                          </Text>
+                        </View>
+                      ) : null}
+                      <View style={styles.circuitBadge}>
+                        <Text style={styles.circuitBadgeText}>
+                          {event.modality === 'online' ? 'Online' : 'Onsite'}
+                        </Text>
+                      </View>
+                      <View style={[styles.statusBadge, statusBadge.badge]}>
+                        <Text style={[styles.statusBadgeText, statusBadge.text]}>
+                          {event.status}
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
+
+                  <View style={styles.chevronWrap} accessibilityElementsHidden>
+                    <ChevronIcon size={16} color={CCS_CREST_COLORS.inkMuted} />
+                  </View>
+                </AnimatedPressable>
+              );
+            })}
+          </View>
+        )}
       </View>
     </ScrollView>
   );
@@ -1314,8 +1642,9 @@ export function EventsAndAttendanceView({
 
 const styles = StyleSheet.create({
   content: {
-    padding: CCS_CREST_SPACING.xl,
-    paddingBottom: CCS_CREST_SPACING.xxl,
+    paddingHorizontal: CCS_CREST_SPACING.xl,
+    paddingTop: CCS_CREST_SPACING.lg,
+    paddingBottom: CCS_CREST_SPACING.xxxl,
   },
   innerColumn: {
     width: '100%',
@@ -1323,71 +1652,186 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     gap: CCS_CREST_SPACING.md,
   },
-  sheet: {
+  filterCard: {
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    borderRadius: CCS_CREST_RADII.xl,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.crestRule,
+    padding: CCS_CREST_SPACING.lg,
+    gap: CCS_CREST_SPACING.md,
+    ...CCS_CREST_SHADOWS.card,
+  },
+  quickFilterRow: {
+    flexDirection: 'row',
+    gap: CCS_CREST_SPACING.sm,
+  },
+  quickChip: {
+    minHeight: 36,
+    paddingHorizontal: 14,
+    borderRadius: CCS_CREST_RADII.pill,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.crestRuleStrong,
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickChipActive: {
+    backgroundColor: CCS_CREST_COLORS.circuitTint,
+    borderColor: CCS_CREST_COLORS.circuitBorder,
+  },
+  quickChipText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: CCS_CREST_COLORS.inkSecondary,
+  },
+  quickChipTextActive: {
+    color: CCS_CREST_COLORS.heroBlue,
+    fontWeight: '700',
+  },
+  eventCardsStack: {
+    gap: CCS_CREST_SPACING.md,
+  },
+  eventListCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: CCS_CREST_SPACING.md,
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderRadius: CCS_CREST_RADII.lg,
     borderWidth: 1,
     borderColor: CCS_CREST_COLORS.crestRule,
-    paddingHorizontal: CCS_CREST_SPACING.lg,
+    padding: CCS_CREST_SPACING.md,
+    ...CCS_CREST_SHADOWS.card,
   },
-  eventLedgerRow: {
-    paddingVertical: CCS_CREST_SPACING.lg,
-    gap: CCS_CREST_SPACING.xs,
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
+  dateTile: {
+    width: 56,
+    height: 58,
+    borderRadius: CCS_CREST_RADII.md,
+    backgroundColor: CCS_CREST_COLORS.circuitTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 1,
+  },
+  dateTileMonth: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+    color: CCS_CREST_COLORS.heroBlue,
+  },
+  dateTileDay: {
+    fontSize: 20,
+    fontWeight: '800',
+    lineHeight: 23,
+    color: CCS_CREST_COLORS.heroBlue,
+    fontVariant: ['tabular-nums'],
+  },
+  eventCardContent: {
+    flex: 1,
+    gap: 4,
+  },
+  eventSubLine: {
+    fontSize: 12.5,
+    fontWeight: '500',
+    color: CCS_CREST_COLORS.inkMuted,
+  },
+  chevronWrap: {
+    paddingLeft: 2,
+  },
+  detailNavRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  circleBackButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.crestRule,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...CCS_CREST_SHADOWS.card,
+  },
+  detailNavTitle: {
+    ...CCS_CREST_TYPOGRAPHY.headline,
+    fontSize: 16,
+    color: CCS_CREST_COLORS.inkPrimary,
+  },
+  circleSpacer: {
+    width: 42,
+  },
+  detailHeroBanner: {
+    backgroundColor: CCS_CREST_COLORS.circuitTint,
+    borderRadius: CCS_CREST_RADII.md,
+    padding: CCS_CREST_SPACING.lg,
+    gap: 6,
+  },
+  infoTileGrid: {
+    gap: CCS_CREST_SPACING.sm,
+  },
+  infoTile: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: CCS_CREST_SPACING.md,
+    backgroundColor: CCS_CREST_COLORS.inputBg,
+    borderRadius: CCS_CREST_RADII.md,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.crestRule,
+    padding: CCS_CREST_SPACING.md,
+  },
+  infoIconTile: {
+    width: 40,
+    height: 40,
+    borderRadius: CCS_CREST_RADII.sm,
+    backgroundColor: CCS_CREST_COLORS.circuitTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  infoTileText: {
+    flex: 1,
+    gap: 2,
+  },
+  tileMicroLabel: {
+    ...CCS_CREST_TYPOGRAPHY.microLabel,
+    color: CCS_CREST_COLORS.inkMuted,
+  },
+  tilePrimaryText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: CCS_CREST_COLORS.inkPrimary,
+    fontVariant: ['tabular-nums'],
+  },
+  tileSubText: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: CCS_CREST_COLORS.inkSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  actionDockCard: {
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    borderRadius: CCS_CREST_RADII.xl,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.crestRule,
+    padding: CCS_CREST_SPACING.lg,
+    ...CCS_CREST_SHADOWS.card,
+  },
+  manageActionRow: {
+    flexDirection: 'row',
+    gap: CCS_CREST_SPACING.sm,
+  },
+  actionFlex: {
+    flex: 1,
   },
   pressed: {
     opacity: CCS_CREST_INTERACTION.pressedOpacity,
   },
   primaryButtonPressed: {
-    backgroundColor: CCS_CREST_COLORS.circuitBlue,
+    backgroundColor: CCS_CREST_COLORS.heroBlueDeep,
   },
   buttonInlineRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-  },
-  filterTabBar: {
-    flexDirection: 'row',
-    borderBottomWidth: 1,
-    borderBottomColor: CCS_CREST_COLORS.crestRule,
-  },
-  filterTab: {
-    flex: 1,
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderBottomWidth: 2.5,
-    borderBottomColor: 'transparent',
-  },
-  filterTabActive: {
-    borderBottomColor: CCS_CREST_COLORS.circuitBlue,
-  },
-  filterTabText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: CCS_CREST_COLORS.inkMuted,
-  },
-  filterTabTextActive: {
-    color: CCS_CREST_COLORS.crestNavy,
-    fontWeight: '700',
-  },
-  eventTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: CCS_CREST_SPACING.sm,
-  },
-  metaIconRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  toolbarRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: CCS_CREST_SPACING.sm,
   },
   headerRow: {
     flexDirection: 'row',
@@ -1395,9 +1839,8 @@ const styles = StyleSheet.create({
     gap: CCS_CREST_SPACING.md,
   },
   sectionTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: CCS_CREST_COLORS.crestNavy,
+    ...CCS_CREST_TYPOGRAPHY.headline,
+    color: CCS_CREST_COLORS.inkPrimary,
   },
   pillRow: {
     flexDirection: 'row',
@@ -1405,7 +1848,7 @@ const styles = StyleSheet.create({
     gap: CCS_CREST_SPACING.sm,
   },
   pill: {
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    minHeight: 40,
     paddingHorizontal: CCS_CREST_SPACING.md,
     borderRadius: CCS_CREST_RADII.pill,
     borderWidth: 1,
@@ -1415,8 +1858,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   pillActive: {
-    backgroundColor: CCS_CREST_COLORS.crestNavy,
-    borderColor: CCS_CREST_COLORS.crestNavy,
+    backgroundColor: CCS_CREST_COLORS.heroBlue,
+    borderColor: CCS_CREST_COLORS.heroBlue,
   },
   pillText: {
     fontSize: 13,
@@ -1428,106 +1871,110 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderRadius: CCS_CREST_RADII.lg,
+    borderRadius: CCS_CREST_RADII.xl,
     borderWidth: 1,
     borderColor: CCS_CREST_COLORS.crestRule,
     padding: CCS_CREST_SPACING.lg,
-    gap: CCS_CREST_SPACING.sm,
+    gap: CCS_CREST_SPACING.md,
+    ...CCS_CREST_SHADOWS.card,
+  },
+  emptyCard: {
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    borderRadius: CCS_CREST_RADII.xl,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.crestRule,
+    paddingVertical: CCS_CREST_SPACING.xxxl,
+    paddingHorizontal: CCS_CREST_SPACING.xl,
+    alignItems: 'center',
+    gap: CCS_CREST_SPACING.xs,
+    ...CCS_CREST_SHADOWS.card,
+  },
+  emptyIconCircle: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: CCS_CREST_COLORS.circuitTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: CCS_CREST_SPACING.xs,
   },
   badgeRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: CCS_CREST_SPACING.xs,
+    gap: 6,
   },
   circuitBadge: {
     backgroundColor: CCS_CREST_COLORS.circuitTint,
-    borderColor: CCS_CREST_COLORS.circuitBorder,
-    borderWidth: 1,
-    borderRadius: CCS_CREST_RADII.sm,
-    paddingHorizontal: CCS_CREST_SPACING.sm,
-    paddingVertical: CCS_CREST_SPACING.xs,
+    borderRadius: CCS_CREST_RADII.pill,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
   },
   circuitBadgeText: {
-    color: CCS_CREST_COLORS.circuitBlue,
-    fontSize: 12,
-    fontWeight: '600',
+    color: CCS_CREST_COLORS.heroBlue,
+    fontSize: 11,
+    fontWeight: '700',
   },
   statusBadge: {
-    borderWidth: 1,
-    borderRadius: CCS_CREST_RADII.sm,
-    paddingHorizontal: CCS_CREST_SPACING.sm,
-    paddingVertical: CCS_CREST_SPACING.xs,
+    borderRadius: CCS_CREST_RADII.pill,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
   },
   statusBadgeText: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 11,
+    fontWeight: '700',
   },
   emeraldBadge: {
     backgroundColor: CCS_CREST_COLORS.presentEmeraldSoft,
-    borderColor: CCS_CREST_COLORS.presentEmerald,
-    borderWidth: 1,
-    borderRadius: CCS_CREST_RADII.sm,
-    paddingHorizontal: CCS_CREST_SPACING.sm,
-    paddingVertical: CCS_CREST_SPACING.xs,
+    borderRadius: CCS_CREST_RADII.pill,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
   },
   emeraldBadgeText: {
     color: CCS_CREST_COLORS.presentEmerald,
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 11,
+    fontWeight: '700',
   },
   goldBadge: {
     backgroundColor: CCS_CREST_COLORS.laurelGoldSoft,
-    borderColor: CCS_CREST_COLORS.laurelGoldBorder,
-    borderWidth: 1,
-    borderRadius: CCS_CREST_RADII.sm,
-    paddingHorizontal: CCS_CREST_SPACING.sm,
-    paddingVertical: CCS_CREST_SPACING.xs,
+    borderRadius: CCS_CREST_RADII.pill,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
   },
   goldBadgeText: {
     color: CCS_CREST_COLORS.laurelGoldInk,
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 11,
+    fontWeight: '700',
   },
   mutedBadge: {
     backgroundColor: CCS_CREST_COLORS.slateWell,
-    borderColor: CCS_CREST_COLORS.crestRule,
-    borderWidth: 1,
-    borderRadius: CCS_CREST_RADII.sm,
-    paddingHorizontal: CCS_CREST_SPACING.sm,
-    paddingVertical: CCS_CREST_SPACING.xs,
+    borderRadius: CCS_CREST_RADII.pill,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
   },
   mutedBadgeText: {
     color: CCS_CREST_COLORS.inkMuted,
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 11,
+    fontWeight: '700',
   },
   cardTitle: {
-    fontSize: 16,
+    fontSize: 15.5,
     fontWeight: '700',
     color: CCS_CREST_COLORS.inkPrimary,
   },
   detailTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: CCS_CREST_COLORS.crestNavy,
+    fontSize: 21,
+    fontWeight: '800',
+    lineHeight: 27,
+    color: CCS_CREST_COLORS.inkPrimary,
   },
   bodyText: {
-    fontSize: 14,
-    lineHeight: 20,
+    ...CCS_CREST_TYPOGRAPHY.body,
     color: CCS_CREST_COLORS.inkSecondary,
   },
   metaText: {
     fontSize: 13,
     fontWeight: '600',
-    color: CCS_CREST_COLORS.inkMuted,
-  },
-  metaWell: {
-    backgroundColor: CCS_CREST_COLORS.slateWell,
-    borderRadius: CCS_CREST_RADII.md,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.crestRule,
-    padding: CCS_CREST_SPACING.md,
-    gap: CCS_CREST_SPACING.xs,
+    color: CCS_CREST_COLORS.inkSecondary,
   },
   metaLine: {
     fontSize: 13,
@@ -1535,7 +1982,7 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   infoBox: {
-    backgroundColor: CCS_CREST_COLORS.crestCanvas,
+    backgroundColor: CCS_CREST_COLORS.inputBg,
     borderRadius: CCS_CREST_RADII.md,
     borderWidth: 1,
     borderColor: CCS_CREST_COLORS.crestRule,
@@ -1543,38 +1990,37 @@ const styles = StyleSheet.create({
     gap: CCS_CREST_SPACING.sm,
   },
   sectionHeading: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: CCS_CREST_COLORS.crestNavy,
+    ...CCS_CREST_TYPOGRAPHY.title,
+    color: CCS_CREST_COLORS.inkPrimary,
   },
   meetingUrlText: {
     fontSize: 13,
     fontWeight: '600',
-    color: CCS_CREST_COLORS.circuitBlue,
+    color: CCS_CREST_COLORS.heroBlue,
   },
   actionsColumn: {
     gap: CCS_CREST_SPACING.sm,
-    marginTop: CCS_CREST_SPACING.xs,
   },
   primaryButton: {
-    backgroundColor: CCS_CREST_COLORS.crestNavy,
-    borderRadius: CCS_CREST_RADII.pill,
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    backgroundColor: CCS_CREST_COLORS.heroBlue,
+    borderRadius: CCS_CREST_RADII.md,
+    minHeight: CCS_CREST_SIZES.primaryButtonHeight,
     paddingHorizontal: CCS_CREST_SPACING.lg,
     justifyContent: 'center',
     alignItems: 'center',
+    ...CCS_CREST_SHADOWS.primaryButton,
   },
   primaryButtonText: {
     color: CCS_CREST_COLORS.paperWhite,
-    fontSize: 14,
+    fontSize: 14.5,
     fontWeight: '700',
   },
   secondaryButton: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderColor: CCS_CREST_COLORS.crestRuleStrong,
     borderWidth: 1,
-    borderRadius: CCS_CREST_RADII.pill,
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    borderRadius: CCS_CREST_RADII.md,
+    minHeight: CCS_CREST_SIZES.inputHeight,
     paddingHorizontal: CCS_CREST_SPACING.lg,
     justifyContent: 'center',
     alignItems: 'center',
@@ -1585,11 +2031,11 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   buttonDisabled: {
-    opacity: 0.55,
+    opacity: CCS_CREST_INTERACTION.disabledOpacity,
   },
   errorBanner: {
     backgroundColor: CCS_CREST_COLORS.absentCrimsonSoft,
-    borderColor: CCS_CREST_COLORS.absentCrimson,
+    borderColor: CCS_CREST_COLORS.absentCrimsonBorder,
     borderWidth: 1,
     borderRadius: CCS_CREST_RADII.md,
     padding: CCS_CREST_SPACING.md,
@@ -1599,27 +2045,17 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
-  successBanner: {
-    backgroundColor: CCS_CREST_COLORS.presentEmeraldSoft,
-    borderColor: CCS_CREST_COLORS.presentEmerald,
-    borderWidth: 1,
-    borderRadius: CCS_CREST_RADII.md,
-    padding: CCS_CREST_SPACING.md,
-  },
-  successBannerText: {
-    color: CCS_CREST_COLORS.presentEmerald,
-    fontSize: 13,
-    fontWeight: '600',
-  },
   warningText: {
     color: CCS_CREST_COLORS.absentCrimson,
     fontSize: 13,
     fontWeight: '600',
+    textAlign: 'center',
   },
   emptyTitle: {
     fontSize: 15,
     fontWeight: '700',
     color: CCS_CREST_COLORS.inkPrimary,
+    textAlign: 'center',
   },
   mutedText: {
     fontSize: 13,
@@ -1628,7 +2064,7 @@ const styles = StyleSheet.create({
   },
   recordRow: {
     paddingVertical: CCS_CREST_SPACING.sm,
-    gap: 2,
+    gap: 4,
   },
   rowRule: {
     borderTopWidth: 1,
@@ -1639,18 +2075,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  recordStatus: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: CCS_CREST_COLORS.crestNavy,
-  },
   fieldGroup: {
-    gap: CCS_CREST_SPACING.xs,
+    gap: 6,
   },
   fieldLabel: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: CCS_CREST_COLORS.crestNavy,
+    ...CCS_CREST_TYPOGRAPHY.microLabel,
+    color: CCS_CREST_COLORS.inkMuted,
   },
   subLabel: {
     fontSize: 12,
@@ -1662,12 +2092,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: CCS_CREST_COLORS.crestRuleStrong,
     borderRadius: CCS_CREST_RADII.md,
-    backgroundColor: CCS_CREST_COLORS.crestCanvas,
+    backgroundColor: CCS_CREST_COLORS.inputBg,
     paddingHorizontal: CCS_CREST_SPACING.md,
     paddingVertical: CCS_CREST_SPACING.sm,
     fontSize: 14,
     color: CCS_CREST_COLORS.inkPrimary,
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    minHeight: CCS_CREST_SIZES.inputHeight,
   },
   multilineInput: {
     minHeight: 88,

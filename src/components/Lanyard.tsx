@@ -77,6 +77,7 @@ export interface LanyardProps {
   breeze?: number;
   intro?: boolean;
   onFlipChange?: (flipped: boolean) => void;
+  onDragChange?: (dragging: boolean) => void;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 }
@@ -105,12 +106,13 @@ function buildLanyardHtml(configJson: string): string {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
 <style>
-  html, body, #root {
+  html, body, #root, canvas {
     margin: 0;
     padding: 0;
     width: 100%;
     height: 100%;
     overflow: hidden;
+    overscroll-behavior: none;
     background: transparent;
     -webkit-user-select: none;
     user-select: none;
@@ -124,6 +126,20 @@ function buildLanyardHtml(configJson: string): string {
 <script>
   (function () {
     var cfg = ${configJson};
+    function notifyDrag(dragging) {
+      if (window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === 'function') {
+        window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'drag', dragging: dragging }));
+      }
+    }
+    var onStart = function () { notifyDrag(true); };
+    var onEnd = function () { notifyDrag(false); };
+    window.addEventListener('pointerdown', onStart, { capture: true, passive: true });
+    window.addEventListener('touchstart', onStart, { capture: true, passive: true });
+    window.addEventListener('touchmove', function (e) { e.preventDefault(); }, { capture: true, passive: false });
+    window.addEventListener('pointerup', onEnd, { capture: true, passive: true });
+    window.addEventListener('pointercancel', onEnd, { capture: true, passive: true });
+    window.addEventListener('touchend', onEnd, { capture: true, passive: true });
+    window.addEventListener('touchcancel', onEnd, { capture: true, passive: true });
     if (typeof window.__mountLanyard === 'function') {
       window.__mountLanyard(document.getElementById('root'), cfg);
     }
@@ -153,6 +169,7 @@ export const Lanyard = forwardRef<LanyardHandle, LanyardProps>(function Lanyard(
     breeze = 0.45,
     intro = true,
     onFlipChange,
+    onDragChange,
     style,
     testID,
   },
@@ -227,9 +244,15 @@ export const Lanyard = forwardRef<LanyardHandle, LanyardProps>(function Lanyard(
       const payload = JSON.parse(event.nativeEvent.data) as {
         type?: string;
         flipped?: boolean;
+        dragging?: boolean;
       };
       if (payload.type === 'flip' && typeof payload.flipped === 'boolean') {
         onFlipChange?.(payload.flipped);
+      } else if (
+        payload.type === 'drag' &&
+        typeof payload.dragging === 'boolean'
+      ) {
+        onDragChange?.(payload.dragging);
       }
     } catch {
       // Ignore malformed bridge messages.
@@ -262,7 +285,13 @@ export const Lanyard = forwardRef<LanyardHandle, LanyardProps>(function Lanyard(
   }
 
   return (
-    <View style={[styles.container, style]} testID={testID}>
+    <View
+      style={[styles.container, style]}
+      onTouchStart={() => onDragChange?.(true)}
+      onTouchEnd={() => onDragChange?.(false)}
+      onTouchCancel={() => onDragChange?.(false)}
+      testID={testID}
+    >
       <NativeWebView
         ref={webViewRef}
         originWhitelist={['*']}
@@ -272,6 +301,7 @@ export const Lanyard = forwardRef<LanyardHandle, LanyardProps>(function Lanyard(
         javaScriptEnabled
         domStorageEnabled={false}
         scrollEnabled={false}
+        nestedScrollEnabled
         bounces={false}
         overScrollMode="never"
         showsHorizontalScrollIndicator={false}
