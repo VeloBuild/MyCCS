@@ -192,9 +192,19 @@ export function maskCertificationKey(keyCode: string): string {
   return `••••-••••-${trimmed.slice(-4)}`;
 }
 
+export type ParsedNotificationDeepLinkRoute =
+  | { tab: 'keys'; section: 'my_keys' }
+  | {
+      tab: 'orgs';
+      view: { kind: 'detail'; orgId: string; panel: 'posts' };
+    };
+
+const ORG_DEEP_LINK_REGEX =
+  /^myccs:\/\/orgs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/;
+
 export function parseNotificationDeepLink(
   deepLink: string
-): { tab: 'keys'; section: 'my_keys' } | null {
+): ParsedNotificationDeepLinkRoute | null {
   const trimmed = deepLink.trim();
   if (!trimmed) {
     return null;
@@ -204,6 +214,13 @@ export function parseNotificationDeepLink(
   const normalized = withoutQuery.replace(/\/+$/, '').toLowerCase();
   if (normalized === GMETRIX_MY_KEYS_DEEP_LINK) {
     return { tab: 'keys', section: 'my_keys' };
+  }
+  const orgMatch = ORG_DEEP_LINK_REGEX.exec(normalized);
+  if (orgMatch?.[1]) {
+    return {
+      tab: 'orgs',
+      view: { kind: 'detail', orgId: orgMatch[1], panel: 'posts' },
+    };
   }
   return null;
 }

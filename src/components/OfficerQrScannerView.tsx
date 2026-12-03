@@ -515,22 +515,22 @@ const styles = StyleSheet.create({
   },
   card: {
     backgroundColor: CCS_CREST_COLORS.auditoriumElevated,
-    borderRadius: CCS_CREST_RADII.lg,
+    borderRadius: CCS_CREST_RADII.xl,
     borderWidth: 1,
     borderColor: CCS_CREST_COLORS.auditoriumBorder,
     padding: CCS_CREST_SPACING.lg,
-    gap: CCS_CREST_SPACING.sm,
+    gap: CCS_CREST_SPACING.md,
   },
   readyCard: {
     backgroundColor: CCS_CREST_COLORS.auditoriumElevated,
-    borderRadius: CCS_CREST_RADII.lg,
-    borderWidth: 1,
+    borderRadius: CCS_CREST_RADII.xl,
+    borderWidth: 1.5,
     borderColor: CCS_CREST_COLORS.scannerBeam,
     padding: CCS_CREST_SPACING.lg,
     gap: CCS_CREST_SPACING.sm,
   },
   scanBeamBar: {
-    height: 2,
+    height: 3,
     borderRadius: CCS_CREST_RADII.pill,
     backgroundColor: CCS_CREST_COLORS.scannerBeam,
   },
@@ -551,12 +551,11 @@ const styles = StyleSheet.create({
     color: CCS_CREST_COLORS.darkInk,
   },
   subHeading: {
-    ...CCS_CREST_TYPOGRAPHY.label,
-    fontWeight: '700',
+    ...CCS_CREST_TYPOGRAPHY.microLabel,
     color: CCS_CREST_COLORS.darkInkMuted,
   },
   fieldLabel: {
-    ...CCS_CREST_TYPOGRAPHY.label,
+    ...CCS_CREST_TYPOGRAPHY.microLabel,
     color: CCS_CREST_COLORS.darkInkMuted,
   },
   metricText: {
@@ -572,18 +571,18 @@ const styles = StyleSheet.create({
   },
   statusPill: {
     borderWidth: 1,
-    borderRadius: CCS_CREST_RADII.sm,
-    paddingHorizontal: CCS_CREST_SPACING.sm,
-    paddingVertical: CCS_CREST_SPACING.xs,
+    borderRadius: CCS_CREST_RADII.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     alignSelf: 'flex-start',
   },
   statusPillText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '700',
   },
   emeraldBadge: {
     backgroundColor: CCS_CREST_COLORS.presentEmeraldSoft,
-    borderColor: CCS_CREST_COLORS.presentEmerald,
+    borderColor: CCS_CREST_COLORS.presentEmeraldBorder,
   },
   emeraldBadgeText: {
     color: CCS_CREST_COLORS.presentEmerald,
@@ -593,7 +592,7 @@ const styles = StyleSheet.create({
     borderColor: CCS_CREST_COLORS.circuitBorder,
   },
   blueBadgeText: {
-    color: CCS_CREST_COLORS.circuitBlue,
+    color: CCS_CREST_COLORS.heroBlue,
   },
   goldBadge: {
     backgroundColor: CCS_CREST_COLORS.laurelGoldSoft,
@@ -604,15 +603,15 @@ const styles = StyleSheet.create({
   },
   crimsonBadge: {
     backgroundColor: CCS_CREST_COLORS.absentCrimsonSoft,
-    borderColor: CCS_CREST_COLORS.absentCrimson,
+    borderColor: CCS_CREST_COLORS.absentCrimsonBorder,
   },
   crimsonBadgeText: {
     color: CCS_CREST_COLORS.absentCrimson,
   },
   feedbackCard: {
-    borderRadius: CCS_CREST_RADII.lg,
+    borderRadius: CCS_CREST_RADII.xl,
     borderWidth: 2,
-    padding: CCS_CREST_SPACING.lg,
+    padding: CCS_CREST_SPACING.xl,
     gap: CCS_CREST_SPACING.sm,
   },
   feedbackEmerald: {
@@ -621,7 +620,7 @@ const styles = StyleSheet.create({
   },
   feedbackBlue: {
     backgroundColor: CCS_CREST_COLORS.circuitTint,
-    borderColor: CCS_CREST_COLORS.circuitBlue,
+    borderColor: CCS_CREST_COLORS.heroBlue,
   },
   feedbackGold: {
     backgroundColor: CCS_CREST_COLORS.laurelGoldSoft,
@@ -656,7 +655,7 @@ const styles = StyleSheet.create({
     paddingVertical: CCS_CREST_SPACING.sm,
     ...CCS_CREST_TYPOGRAPHY.dataMono,
     color: CCS_CREST_COLORS.darkInk,
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    minHeight: CCS_CREST_SIZES.inputHeight,
   },
   pendingPill: {
     flexDirection: 'row',
@@ -691,7 +690,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: CCS_CREST_COLORS.auditoriumBorder,
     borderRadius: CCS_CREST_RADII.md,
-    padding: CCS_CREST_SPACING.sm,
+    padding: CCS_CREST_SPACING.md,
     gap: CCS_CREST_SPACING.xs,
   },
   warningText: {
@@ -709,7 +708,7 @@ const styles = StyleSheet.create({
   },
   rejectedRow: {
     backgroundColor: CCS_CREST_COLORS.absentCrimsonSoft,
-    borderColor: CCS_CREST_COLORS.absentCrimson,
+    borderColor: CCS_CREST_COLORS.absentCrimsonBorder,
     borderWidth: 1,
     borderRadius: CCS_CREST_RADII.md,
     padding: CCS_CREST_SPACING.sm,
@@ -730,7 +729,7 @@ const styles = StyleSheet.create({
   scanRowItem: {
     borderTopWidth: 1,
     borderTopColor: CCS_CREST_COLORS.auditoriumBorder,
-    paddingTop: CCS_CREST_SPACING.xs,
+    paddingTop: CCS_CREST_SPACING.sm,
   },
   scanRowTitle: {
     fontSize: 13,
@@ -743,15 +742,15 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   primaryButton: {
-    backgroundColor: CCS_CREST_COLORS.circuitBlue,
-    borderRadius: CCS_CREST_RADII.pill,
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    backgroundColor: CCS_CREST_COLORS.heroBlue,
+    borderRadius: CCS_CREST_RADII.md,
+    minHeight: CCS_CREST_SIZES.inputHeight,
     paddingHorizontal: CCS_CREST_SPACING.lg,
     justifyContent: 'center',
     alignItems: 'center',
   },
   primaryButtonPressed: {
-    backgroundColor: CCS_CREST_COLORS.circuitBlueDeep,
+    backgroundColor: CCS_CREST_COLORS.heroBlueDeep,
   },
   primaryButtonText: {
     color: CCS_CREST_COLORS.paperWhite,
@@ -762,7 +761,7 @@ const styles = StyleSheet.create({
     backgroundColor: CCS_CREST_COLORS.auditoriumNavy,
     borderColor: CCS_CREST_COLORS.auditoriumBorder,
     borderWidth: 1,
-    borderRadius: CCS_CREST_RADII.pill,
+    borderRadius: CCS_CREST_RADII.md,
     minHeight: CCS_CREST_SIZES.minTouchHeight,
     paddingHorizontal: CCS_CREST_SPACING.lg,
     justifyContent: 'center',
@@ -781,7 +780,7 @@ const styles = StyleSheet.create({
   },
   errorBanner: {
     backgroundColor: CCS_CREST_COLORS.absentCrimsonSoft,
-    borderColor: CCS_CREST_COLORS.absentCrimson,
+    borderColor: CCS_CREST_COLORS.absentCrimsonBorder,
     borderWidth: 1,
     borderRadius: CCS_CREST_RADII.md,
     padding: CCS_CREST_SPACING.md,

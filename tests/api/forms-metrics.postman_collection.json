@@ -1,0 +1,1149 @@
+{
+  "info": {
+    "name": "MyCCS Conditional Forms, Membership Review & Evaluation Metrics API (spec-07)",
+    "_postman_id": "7f1c2d3e-4a5b-4c6d-8e9f-070707070707",
+    "description": "End-to-end PostgREST & RPC verification for spec-07 covering anon 401/403 rejection, bounded conditional form schema enforcement, direct form_submissions write block, org membership application & review lifecycle, attendance-gated post-event evaluation submission, duplicate 409 conflicts, and PostgreSQL evaluation metrics aggregation.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "SUPABASE_URL", "value": "" },
+    { "key": "SUPABASE_PUBLISHABLE_KEY", "value": "" },
+    { "key": "STUDENT_A_JWT", "value": "" },
+    { "key": "STUDENT_UNATTENDED_JWT", "value": "" },
+    { "key": "HOST_OFFICER_JWT", "value": "" },
+    { "key": "OTHER_OFFICER_JWT", "value": "" },
+    { "key": "ADMIN_JWT", "value": "" },
+    { "key": "ORG_ID", "value": "" },
+    { "key": "ONSITE_EVENT_ID", "value": "" },
+    { "key": "ONLINE_STARTED_EVENT_ID", "value": "" },
+    { "key": "ONLINE_STARTED_EVAL_FORM_ID", "value": "" },
+    { "key": "ONLINE_FUTURE_EVENT_ID", "value": "" },
+    { "key": "ONLINE_FUTURE_EVAL_FORM_ID", "value": "" },
+    { "key": "MEMBERSHIP_FORM_ID", "value": "" },
+    { "key": "EVAL_FORM_ID", "value": "" },
+    { "key": "RUN_MEMBERSHIP_FORM_UPDATED_AT", "value": "" },
+    { "key": "RUN_EVAL_FORM_UPDATED_AT", "value": "" },
+    { "key": "RUN_MEMBERSHIP_ID", "value": "" },
+    { "key": "RUN_MEMBERSHIP_CREATED_AT", "value": "" },
+    { "key": "RUN_SUBMISSION_ID", "value": "" },
+    { "key": "RUN_EVAL_SUBMISSION_ID", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Anon Auth Rejection (401/403)",
+      "item": [
+        {
+          "name": "[anon] POST rpc/submit_org_membership_application -> 401/403",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_organization_id\":\"{{ORG_ID}}\",\"p_form_id\":null,\"p_answers_json\":{}}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/submit_org_membership_application"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('anon denied submit_org_membership_application', function () {",
+                  "  pm.expect([401, 403]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[anon] POST rpc/list_org_membership_applications -> 401/403",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_organization_id\":\"{{ORG_ID}}\",\"p_status\":null}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/list_org_membership_applications"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('anon denied list_org_membership_applications', function () {",
+                  "  pm.expect([401, 403]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[anon] POST rpc/review_org_membership_application -> 401/403",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_membership_id\":\"11111111-1111-4111-8111-111111111111\",\"p_status\":\"approved\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/review_org_membership_application"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('anon denied review_org_membership_application', function () {",
+                  "  pm.expect([401, 403]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[anon] POST rpc/submit_post_event_evaluation -> 401/403",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_event_id\":\"{{ONSITE_EVENT_ID}}\",\"p_answers_json\":{},\"p_form_id\":\"{{EVAL_FORM_ID}}\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/submit_post_event_evaluation"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('anon denied submit_post_event_evaluation', function () {",
+                  "  pm.expect([401, 403]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[anon] POST rpc/get_event_evaluation_metrics -> 401/403",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_event_id\":\"{{ONSITE_EVENT_ID}}\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/get_event_evaluation_metrics"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('anon denied get_event_evaluation_metrics', function () {",
+                  "  pm.expect([401, 403]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Forms Schema Guards & Table Boundaries",
+      "item": [
+        {
+          "name": "[student] POST /rest/v1/forms -> 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{STUDENT_A_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"organization_id\":\"{{ORG_ID}}\",\"event_id\":null,\"form_type\":\"membership\",\"title\":\"Unauthorized Form\",\"schema_json\":{\"version\":1,\"fields\":[{\"id\":\"why\",\"type\":\"short_text\",\"label\":\"Why?\",\"required\":true}]}}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/forms"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('student cannot create forms directly', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[host-officer] POST /rest/v1/forms (chained 2-level visibleIf) -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{HOST_OFFICER_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"organization_id\":\"{{ORG_ID}}\",\"event_id\":null,\"form_type\":\"membership\",\"title\":\"Chained Invalid Form\",\"schema_json\":{\"version\":1,\"fields\":[{\"id\":\"root\",\"type\":\"single_choice\",\"label\":\"Root\",\"required\":true,\"options\":[\"Yes\",\"No\"]},{\"id\":\"lvl1\",\"type\":\"single_choice\",\"label\":\"Level 1\",\"required\":false,\"options\":[\"A\",\"B\"],\"visibleIf\":{\"fieldId\":\"root\",\"equals\":\"Yes\"}},{\"id\":\"lvl2\",\"type\":\"short_text\",\"label\":\"Level 2\",\"required\":false,\"visibleIf\":{\"fieldId\":\"lvl1\",\"equals\":\"A\"}}]}}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/forms"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('server guard rejects chained 2-level visibleIf with 400', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[student] POST /rest/v1/form_submissions (direct write revoked) -> 401/403",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{STUDENT_A_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"form_id\":\"{{MEMBERSHIP_FORM_ID}}\",\"answers_json\":{}}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/form_submissions"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('direct insert into form_submissions is blocked', function () {",
+                  "  pm.expect([401, 403]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Org Membership Application & Review Flow",
+      "item": [
+        {
+          "name": "[student-a] GET /rest/v1/forms (capture membership form updated_at) -> 200",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{STUDENT_A_JWT}}" }
+            ],
+            "url": "{{SUPABASE_URL}}/rest/v1/forms?id=eq.{{MEMBERSHIP_FORM_ID}}&select=id,updated_at"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('captures active membership form updated_at revision', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const rows = pm.response.json();",
+                  "  pm.expect(rows).to.be.an('array').with.lengthOf(1);",
+                  "  pm.expect(rows[0].id).to.equal(pm.variables.get('MEMBERSHIP_FORM_ID'));",
+                  "  pm.expect(rows[0].updated_at).to.be.a('string').and.not.be.empty;",
+                  "  pm.collectionVariables.set('RUN_MEMBERSHIP_FORM_UPDATED_AT', rows[0].updated_at);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[student-a] POST rpc/submit_org_membership_application (stale p_expected_updated_at) -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{STUDENT_A_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_organization_id\":\"{{ORG_ID}}\",\"p_form_id\":\"{{MEMBERSHIP_FORM_ID}}\",\"p_answers_json\":{\"track\":\"Member\",\"interests\":[\"Web\"],\"commitment\":5},\"p_expected_updated_at\":\"2020-01-01T00:00:00Z\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/submit_org_membership_application"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('stale membership form updated_at rejected with 400 SQLSTATE 22023', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().code).to.equal('22023');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[student-a] POST rpc/submit_org_membership_application (prunes hidden field) -> 200",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{STUDENT_A_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_organization_id\":\"{{ORG_ID}}\",\"p_form_id\":\"{{MEMBERSHIP_FORM_ID}}\",\"p_answers_json\":{\"track\":\"Member\",\"volunteer_hours\":\"Stale hidden answer\",\"interests\":[\"Web\",\"AI\",\"Web\"],\"commitment\":5,\"unexpected_field\":\"drop\"},\"p_expected_updated_at\":\"{{RUN_MEMBERSHIP_FORM_UPDATED_AT}}\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/submit_org_membership_application"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('submit_org_membership_application creates pending membership and prunes hidden answers', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.membership).to.be.an('object');",
+                  "  pm.expect(body.membership.organization_id).to.equal(pm.variables.get('ORG_ID'));",
+                  "  pm.expect(body.membership.role).to.equal('member');",
+                  "  pm.expect(body.membership.status).to.equal('pending');",
+                  "  pm.expect(body.membership.created_at).to.be.a('string').and.not.be.empty;",
+                  "  pm.expect(body.submission).to.be.an('object');",
+                  "  pm.expect(body.membership.submission_id).to.equal(body.submission.id);",
+                  "  pm.expect(body.submission.answers_json).to.not.have.property('volunteer_hours');",
+                  "  pm.expect(body.submission.answers_json).to.not.have.property('unexpected_field');",
+                  "  pm.expect(body.submission.answers_json.interests).to.deep.equal(['Web', 'AI']);",
+                  "  pm.collectionVariables.set('RUN_MEMBERSHIP_ID', body.membership.id);",
+                  "  pm.collectionVariables.set('RUN_MEMBERSHIP_CREATED_AT', body.membership.created_at);",
+                  "  pm.collectionVariables.set('RUN_SUBMISSION_ID', body.submission.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[student-a] POST rpc/submit_org_membership_application (duplicate pending) -> 409",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{STUDENT_A_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_organization_id\":\"{{ORG_ID}}\",\"p_form_id\":\"{{MEMBERSHIP_FORM_ID}}\",\"p_answers_json\":{\"track\":\"Member\",\"interests\":[\"Web\"],\"commitment\":4}}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/submit_org_membership_application"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('duplicate pending application returns 409 conflict', function () {",
+                  "  pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[student-a] POST rpc/list_org_membership_applications -> 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{STUDENT_A_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_organization_id\":\"{{ORG_ID}}\",\"p_status\":\"pending\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/list_org_membership_applications"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('student denied list_org_membership_applications with 403', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[other-officer] POST rpc/list_org_membership_applications -> 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{OTHER_OFFICER_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_organization_id\":\"{{ORG_ID}}\",\"p_status\":\"pending\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/list_org_membership_applications"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('unrelated org officer denied list_org_membership_applications with 403', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[host-officer] POST rpc/list_org_membership_applications -> 200",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{HOST_OFFICER_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_organization_id\":\"{{ORG_ID}}\",\"p_status\":\"pending\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/list_org_membership_applications"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('host officer receives privacy-minimized applications with displayName only', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const rows = pm.response.json();",
+                  "  pm.expect(rows).to.be.an('array').with.lengthOf.at.least(1);",
+                  "  const target = rows.find((r) => r.membershipId === pm.collectionVariables.get('RUN_MEMBERSHIP_ID'));",
+                  "  pm.expect(target).to.be.an('object');",
+                  "  pm.expect(target.displayName).to.be.a('string').and.not.be.empty;",
+                  "  pm.expect(target.status).to.equal('pending');",
+                  "  pm.expect(target.submissionId).to.equal(pm.collectionVariables.get('RUN_SUBMISSION_ID'));",
+                  "  pm.expect(target.createdAt).to.be.a('string').and.not.be.empty;",
+                  "  pm.expect(target).to.not.have.property('student_id');",
+                  "  pm.expect(target).to.not.have.property('email');",
+                  "  pm.expect(target).to.not.have.property('qr_token');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[student-a] POST rpc/review_org_membership_application -> 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{STUDENT_A_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_membership_id\":\"{{RUN_MEMBERSHIP_ID}}\",\"p_status\":\"approved\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/review_org_membership_application"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('student denied review_org_membership_application with 403', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[host-officer] POST rpc/review_org_membership_application (reject) -> 200",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{HOST_OFFICER_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_membership_id\":\"{{RUN_MEMBERSHIP_ID}}\",\"p_status\":\"rejected\",\"p_expected_created_at\":\"{{RUN_MEMBERSHIP_CREATED_AT}}\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/review_org_membership_application"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('host officer rejects pending membership and creates notification', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.membership.id).to.equal(pm.collectionVariables.get('RUN_MEMBERSHIP_ID'));",
+                  "  pm.expect(body.membership.status).to.equal('rejected');",
+                  "  pm.expect(body.notificationId).to.be.a('string').and.match(/^[0-9a-f-]{36}$/i);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[student-a] POST rpc/submit_org_membership_application (re-apply after reject) -> 200",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{STUDENT_A_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_organization_id\":\"{{ORG_ID}}\",\"p_form_id\":\"{{MEMBERSHIP_FORM_ID}}\",\"p_answers_json\":{\"track\":\"Volunteer\",\"volunteer_hours\":\"Weekends 10am\",\"interests\":[\"Security\"],\"commitment\":5},\"p_expected_updated_at\":\"{{RUN_MEMBERSHIP_FORM_UPDATED_AT}}\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/submit_org_membership_application"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('rejected applicant re-applies cleanly and resets membership to pending', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.membership.id).to.equal(pm.collectionVariables.get('RUN_MEMBERSHIP_ID'));",
+                  "  pm.expect(body.membership.status).to.equal('pending');",
+                  "  pm.expect(body.membership.created_at).to.be.a('string').and.not.be.empty;",
+                  "  pm.expect(body.submission.answers_json.volunteer_hours).to.equal('Weekends 10am');",
+                  "  pm.collectionVariables.set('RUN_MEMBERSHIP_CREATED_AT', body.membership.created_at);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[host-officer] POST rpc/review_org_membership_application (stale p_expected_created_at) -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{HOST_OFFICER_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_membership_id\":\"{{RUN_MEMBERSHIP_ID}}\",\"p_status\":\"approved\",\"p_expected_created_at\":\"2020-01-01T00:00:00Z\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/review_org_membership_application"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('stale p_expected_created_at returns 400 with SQLSTATE 23514', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().code).to.equal('23514');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[host-officer] POST rpc/review_org_membership_application (approve) -> 200",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{HOST_OFFICER_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_membership_id\":\"{{RUN_MEMBERSHIP_ID}}\",\"p_status\":\"approved\",\"p_expected_created_at\":\"{{RUN_MEMBERSHIP_CREATED_AT}}\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/review_org_membership_application"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('host officer approves re-submitted pending membership', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.membership.status).to.equal('approved');",
+                  "  pm.expect(body.notificationId).to.be.a('string').and.match(/^[0-9a-f-]{36}$/i);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[host-officer] POST rpc/review_org_membership_application (stale non-pending) -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{HOST_OFFICER_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_membership_id\":\"{{RUN_MEMBERSHIP_ID}}\",\"p_status\":\"rejected\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/review_org_membership_application"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('stale re-review of already approved membership returns 400 with SQLSTATE 23514', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().code).to.equal('23514');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Post-Event Evaluation & PostgreSQL Metrics",
+      "item": [
+        {
+          "name": "[student-unattended] POST rpc/submit_post_event_evaluation -> 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{STUDENT_UNATTENDED_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_event_id\":\"{{ONSITE_EVENT_ID}}\",\"p_answers_json\":{\"overall_rating\":5,\"highlight_reason\":\"Sneak\",\"recommend\":\"Yes\"},\"p_form_id\":\"{{EVAL_FORM_ID}}\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/submit_post_event_evaluation"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('unattended student denied evaluation submission with 403', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[student-unregistered] POST rpc/submit_post_event_evaluation (online started, unregistered) -> 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{STUDENT_UNATTENDED_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_event_id\":\"{{ONLINE_STARTED_EVENT_ID}}\",\"p_answers_json\":{\"overall_rating\":5,\"highlight_reason\":\"Sneak\",\"recommend\":\"Yes\"},\"p_form_id\":\"{{ONLINE_STARTED_EVAL_FORM_ID}}\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/submit_post_event_evaluation"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('unregistered student denied online event evaluation with 403', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[student-a] POST rpc/submit_post_event_evaluation (online unstarted, registered) -> 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{STUDENT_A_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_event_id\":\"{{ONLINE_FUTURE_EVENT_ID}}\",\"p_answers_json\":{\"overall_rating\":5,\"highlight_reason\":\"Too early\",\"recommend\":\"Yes\"},\"p_form_id\":\"{{ONLINE_FUTURE_EVAL_FORM_ID}}\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/submit_post_event_evaluation"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('registered student denied unstarted online event evaluation with 403', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[student-a] POST rpc/submit_post_event_evaluation (invalid evaluation answer) -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{STUDENT_A_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_event_id\":\"{{ONSITE_EVENT_ID}}\",\"p_answers_json\":{\"overall_rating\":6,\"recommend\":\"Yes\"},\"p_form_id\":\"{{EVAL_FORM_ID}}\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/submit_post_event_evaluation"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('invalid evaluation answer returns 400 with SQLSTATE 22023', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().code).to.equal('22023');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[student-a] POST rpc/submit_post_event_evaluation (mismatched p_form_id) -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{STUDENT_A_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_event_id\":\"{{ONSITE_EVENT_ID}}\",\"p_answers_json\":{\"overall_rating\":4,\"recommend\":\"Yes\"},\"p_form_id\":\"{{MEMBERSHIP_FORM_ID}}\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/submit_post_event_evaluation"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('mismatched p_form_id returns 400 with SQLSTATE 22023', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().code).to.equal('22023');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[student-a] GET /rest/v1/forms (capture evaluation form updated_at) -> 200",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{STUDENT_A_JWT}}" }
+            ],
+            "url": "{{SUPABASE_URL}}/rest/v1/forms?id=eq.{{EVAL_FORM_ID}}&select=id,updated_at"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('captures active evaluation form updated_at revision', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const rows = pm.response.json();",
+                  "  pm.expect(rows).to.be.an('array').with.lengthOf(1);",
+                  "  pm.expect(rows[0].id).to.equal(pm.variables.get('EVAL_FORM_ID'));",
+                  "  pm.expect(rows[0].updated_at).to.be.a('string').and.not.be.empty;",
+                  "  pm.collectionVariables.set('RUN_EVAL_FORM_UPDATED_AT', rows[0].updated_at);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[student-a] POST rpc/submit_post_event_evaluation (stale p_expected_updated_at) -> 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{STUDENT_A_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_event_id\":\"{{ONSITE_EVENT_ID}}\",\"p_answers_json\":{\"overall_rating\":5,\"highlight_reason\":\"Great hands-on lab\",\"recommend\":\"Yes\"},\"p_form_id\":\"{{EVAL_FORM_ID}}\",\"p_expected_updated_at\":\"2020-01-01T00:00:00Z\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/submit_post_event_evaluation"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('stale evaluation form updated_at returns 400 with SQLSTATE 22023', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json().code).to.equal('22023');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[student-a] POST rpc/submit_post_event_evaluation -> 200",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{STUDENT_A_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_event_id\":\"{{ONSITE_EVENT_ID}}\",\"p_answers_json\":{\"overall_rating\":5,\"highlight_reason\":\"  Great hands-on lab  \",\"recommend\":\"Yes\",\"topics\":[\"Keynote\",\"Workshop\",\"Keynote\"],\"extra_ignored\":\"drop\"},\"p_form_id\":\"{{EVAL_FORM_ID}}\",\"p_expected_updated_at\":\"{{RUN_EVAL_FORM_UPDATED_AT}}\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/submit_post_event_evaluation"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('eligible onsite attendee submits evaluation with trimmed/deduplicated answers', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.id).to.be.a('string').and.match(/^[0-9a-f-]{36}$/i);",
+                  "  pm.expect(body.form_id).to.equal(pm.variables.get('EVAL_FORM_ID'));",
+                  "  pm.expect(body.answers_json.overall_rating).to.equal(5);",
+                  "  pm.expect(body.answers_json.highlight_reason).to.equal('Great hands-on lab');",
+                  "  pm.expect(body.answers_json.topics).to.deep.equal(['Keynote', 'Workshop']);",
+                  "  pm.expect(body.answers_json).to.not.have.property('extra_ignored');",
+                  "  pm.collectionVariables.set('RUN_EVAL_SUBMISSION_ID', body.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[student-a] POST rpc/submit_post_event_evaluation (duplicate) -> 409",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{STUDENT_A_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_event_id\":\"{{ONSITE_EVENT_ID}}\",\"p_answers_json\":{\"overall_rating\":4,\"recommend\":\"Yes\"},\"p_form_id\":\"{{EVAL_FORM_ID}}\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/submit_post_event_evaluation"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('duplicate evaluation returns 409 conflict', function () {",
+                  "  pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[student-a] POST rpc/get_event_evaluation_metrics -> 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{STUDENT_A_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_event_id\":\"{{ONSITE_EVENT_ID}}\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/get_event_evaluation_metrics"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('student denied get_event_evaluation_metrics with 403', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[other-officer] POST rpc/get_event_evaluation_metrics -> 403",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{OTHER_OFFICER_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_event_id\":\"{{ONSITE_EVENT_ID}}\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/get_event_evaluation_metrics"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('unrelated officer denied get_event_evaluation_metrics with 403', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[host-officer] POST rpc/get_event_evaluation_metrics -> 200",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{HOST_OFFICER_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_event_id\":\"{{ONSITE_EVENT_ID}}\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/get_event_evaluation_metrics"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('host officer retrieves anonymized aggregated evaluation metrics', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  const forbiddenPiiKeys = ['profileId', 'profile_id', 'student_id', 'studentId', 'email', 'qr_token'];",
+                  "  const allowedTopLevelKeys = ['eventId', 'formId', 'formTitle', 'isActive', 'totalResponses', 'fields'];",
+                  "  const allowedFieldKeysByType = {",
+                  "    rating_1_5: ['fieldId', 'label', 'type', 'answeredCount', 'averageRating', 'distribution'],",
+                  "    single_choice: ['fieldId', 'label', 'type', 'answeredCount', 'options'],",
+                  "    multi_choice: ['fieldId', 'label', 'type', 'answeredCount', 'options'],",
+                  "    short_text: ['fieldId', 'label', 'type', 'answeredCount', 'totalTextCount', 'responses']",
+                  "  };",
+                  "  pm.expect(Object.keys(body)).to.have.members(allowedTopLevelKeys);",
+                  "  forbiddenPiiKeys.forEach((k) => pm.expect(body).to.not.have.property(k));",
+                  "  pm.expect(body.eventId).to.equal(pm.variables.get('ONSITE_EVENT_ID'));",
+                  "  pm.expect(body.formId).to.equal(pm.variables.get('EVAL_FORM_ID'));",
+                  "  pm.expect(body.totalResponses).to.be.at.least(1);",
+                  "  pm.expect(body.fields).to.be.an('array').with.lengthOf.at.least(1);",
+                  "  body.fields.forEach((field) => {",
+                  "    const allowedFieldKeys = allowedFieldKeysByType[field.type];",
+                  "    pm.expect(allowedFieldKeys).to.be.an('array');",
+                  "    pm.expect(Object.keys(field)).to.have.members(allowedFieldKeys);",
+                  "    forbiddenPiiKeys.forEach((k) => pm.expect(field).to.not.have.property(k));",
+                  "    if (Array.isArray(field.distribution)) {",
+                  "      field.distribution.forEach((bucket) => {",
+                  "        pm.expect(Object.keys(bucket)).to.have.members(['rating', 'count', 'percentage']);",
+                  "        forbiddenPiiKeys.forEach((k) => pm.expect(bucket).to.not.have.property(k));",
+                  "      });",
+                  "    }",
+                  "    if (Array.isArray(field.options)) {",
+                  "      field.options.forEach((bucket) => {",
+                  "        pm.expect(Object.keys(bucket)).to.have.members(['option', 'count', 'percentage']);",
+                  "        forbiddenPiiKeys.forEach((k) => pm.expect(bucket).to.not.have.property(k));",
+                  "      });",
+                  "    }",
+                  "  });",
+                  "  const ratingField = body.fields.find((f) => f.type === 'rating_1_5');",
+                  "  pm.expect(ratingField).to.be.an('object');",
+                  "  pm.expect(ratingField.distribution).to.be.an('array').with.lengthOf(5);",
+                  "  pm.expect(ratingField.averageRating).to.be.a('number').within(1, 5);",
+                  "  const choiceField = body.fields.find((f) => f.type === 'single_choice');",
+                  "  pm.expect(choiceField).to.be.an('object');",
+                  "  pm.expect(choiceField.options).to.be.an('array').with.lengthOf.at.least(2);",
+                  "  const textField = body.fields.find((f) => f.type === 'short_text');",
+                  "  pm.expect(textField).to.be.an('object');",
+                  "  pm.expect(textField.totalTextCount).to.be.at.least(1);",
+                  "  pm.expect(textField.responses).to.include('Great hands-on lab');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "[admin] POST rpc/get_event_evaluation_metrics -> 200",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "apikey", "value": "{{SUPABASE_PUBLISHABLE_KEY}}" },
+              { "key": "Authorization", "value": "Bearer {{ADMIN_JWT}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"p_event_id\":\"{{ONSITE_EVENT_ID}}\"}"
+            },
+            "url": "{{SUPABASE_URL}}/rest/v1/rpc/get_event_evaluation_metrics"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('department admin can also retrieve evaluation metrics', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const body = pm.response.json();",
+                  "  const forbiddenPiiKeys = ['profileId', 'profile_id', 'student_id', 'studentId', 'email', 'qr_token'];",
+                  "  const allowedTopLevelKeys = ['eventId', 'formId', 'formTitle', 'isActive', 'totalResponses', 'fields'];",
+                  "  const allowedFieldKeysByType = {",
+                  "    rating_1_5: ['fieldId', 'label', 'type', 'answeredCount', 'averageRating', 'distribution'],",
+                  "    single_choice: ['fieldId', 'label', 'type', 'answeredCount', 'options'],",
+                  "    multi_choice: ['fieldId', 'label', 'type', 'answeredCount', 'options'],",
+                  "    short_text: ['fieldId', 'label', 'type', 'answeredCount', 'totalTextCount', 'responses']",
+                  "  };",
+                  "  pm.expect(Object.keys(body)).to.have.members(allowedTopLevelKeys);",
+                  "  forbiddenPiiKeys.forEach((k) => pm.expect(body).to.not.have.property(k));",
+                  "  body.fields.forEach((field) => {",
+                  "    const allowedFieldKeys = allowedFieldKeysByType[field.type];",
+                  "    pm.expect(allowedFieldKeys).to.be.an('array');",
+                  "    pm.expect(Object.keys(field)).to.have.members(allowedFieldKeys);",
+                  "    forbiddenPiiKeys.forEach((k) => pm.expect(field).to.not.have.property(k));",
+                  "  });",
+                  "  pm.expect(body.eventId).to.equal(pm.variables.get('ONSITE_EVENT_ID'));",
+                  "  pm.expect(body.totalResponses).to.be.at.least(1);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

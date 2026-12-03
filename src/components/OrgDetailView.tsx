@@ -18,6 +18,7 @@ import {
   type Organization,
   type OrganizationUpdateInput,
   type OrgMembership,
+  type OrgMembershipStatus,
   type RbacActor,
 } from '../../shared/core-schema';
 import {
@@ -28,18 +29,58 @@ import {
   getOrgInitials,
   isAnnouncementExpired,
   parseOptionalExpiryInput,
+  type OrgDetailPanel,
 } from '../../shared/dept-org';
+import {
+  canManageOrgForms,
+  type Form,
+  type FormSchemaJson,
+  type FormSubmission,
+  type OrgMembershipApplication,
+} from '../../shared/forms';
 import type { CompressImageResponse } from '../../shared/media-upload';
 import { BackIcon, ChevronIcon } from './AppIcons';
+import { ConditionalFormBuilder } from './ConditionalFormBuilder';
+import { ConditionalFormRenderer } from './ConditionalFormRenderer';
 import { AnimatedPressable } from './MotionPrimitives';
+import { OrgMembershipApplicationsPanel } from './OrgMembershipApplicationsPanel';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
   CCS_CREST_RADII,
+  CCS_CREST_SHADOWS,
   CCS_CREST_SIZES,
   CCS_CREST_SPACING,
+  CCS_CREST_TYPOGRAPHY,
 } from '../theme/ccsCrest';
 import { resolveMembershipBadge } from './OrgDirectoryView';
+
+export interface OrgMembershipFormsBinding {
+  form: Form | null;
+  mySubmission: FormSubmission | null;
+  applications: readonly OrgMembershipApplication[];
+  loading: boolean;
+  mutating: boolean;
+  errorMessage: string | null;
+  actionMessage: string | null;
+  fieldErrors: Record<string, string>;
+  onReload: () => Promise<void> | void;
+  onLoadApplications: (status?: OrgMembershipStatus) => Promise<void> | void;
+  onSaveForm: (input: {
+    title: string;
+    schema_json: FormSchemaJson;
+    is_active: boolean;
+    createNew?: boolean;
+  }) => Promise<boolean> | Promise<void> | void;
+  onSubmitApplication: (
+    rawAnswers: Record<string, unknown>
+  ) => Promise<boolean> | Promise<void> | void;
+  onReviewApplication: (
+    membershipId: string,
+    status: 'approved' | 'rejected'
+  ) => Promise<boolean> | Promise<void> | void;
+  onClearMessages: () => void;
+}
 
 export interface OrgDetailViewProps {
   organization: Organization;
@@ -47,14 +88,14 @@ export interface OrgDetailViewProps {
   memberships: readonly OrgMembership[];
   announcements: readonly Announcement[];
   actor: RbacActor;
-  panel: 'posts' | 'edit_org' | 'new_post';
+  panel: OrgDetailPanel;
   busy?: boolean;
   postsLoading?: boolean;
   postsError?: string | null;
   now?: Date;
   onBack: () => void;
   onSelectOrg: (orgId: string) => void;
-  onChangePanel: (panel: 'posts' | 'edit_org' | 'new_post') => void;
+  onChangePanel: (panel: OrgDetailPanel) => void;
   onUpdateOrg: (
     organizationId: string,
     input: OrganizationUpdateInput
@@ -65,12 +106,13 @@ export interface OrgDetailViewProps {
     kind: 'logo' | 'cover',
     localUri: string
   ) => Promise<CompressImageResponse>;
+  membershipForms?: OrgMembershipFormsBinding;
 }
 
 interface OrgEditPanelProps {
   organization: Organization;
   busy: boolean;
-  onChangePanel: (panel: 'posts' | 'edit_org' | 'new_post') => void;
+  onChangePanel: (panel: OrgDetailPanel) => void;
   onUpdateOrg: (
     organizationId: string,
     input: OrganizationUpdateInput
@@ -318,7 +360,7 @@ interface OrgPostComposerProps {
   organizationId: string;
   busy: boolean;
   referenceNow: Date;
-  onChangePanel: (panel: 'posts' | 'edit_org' | 'new_post') => void;
+  onChangePanel: (panel: OrgDetailPanel) => void;
   onCreatePost: (input: AnnouncementCreateInput) => Promise<void>;
 }
 
@@ -497,6 +539,7 @@ export function OrgDetailView({
   onUpdateOrg,
   onCreatePost,
   onUploadMedia,
+  membershipForms,
 }: OrgDetailViewProps) {
   const referenceNow = now ?? new Date();
   const canCustomize = canManageOrganization(actor, organization, 'update');
@@ -504,6 +547,20 @@ export function OrgDetailView({
     organization_id: organization.id,
     global_visibility: false,
   });
+  const canManageForms = canManageOrgForms(actor, organization);
+  const orgForm =
+    membershipForms?.form?.organization_id === organization.id
+      ? membershipForms.form
+      : null;
+  const orgMySubmission =
+    orgForm && membershipForms?.mySubmission?.form_id === orgForm.id
+      ? membershipForms.mySubmission
+      : null;
+  const orgApplications = membershipForms
+    ? membershipForms.applications.filter(
+        (item) => item.organizationId === organization.id
+      )
+    : [];
 
   const parentOrg = organization.parent_org_id
     ? findOrganizationById(allOrganizations, organization.parent_org_id)
@@ -516,6 +573,21 @@ export function OrgDetailView({
 
   const membership = getMembershipForOrg(memberships, organization.id);
   const badge = resolveMembershipBadge(membership);
+  const canApply =
+    Boolean(membershipForms) &&
+    !canManageForms &&
+    membership?.status !== 'approved' &&
+    membership?.status !== 'pending';
+  const pendingApplicationsCount = orgApplications.filter(
+    (item) => item.status === 'pending'
+  ).length;
+
+  const handlePanelChange = (nextPanel: OrgDetailPanel) => {
+    if (nextPanel !== panel) {
+      membershipForms?.onClearMessages();
+    }
+    onChangePanel(nextPanel);
+  };
 
   const subOrgs =
     organization.parent_org_id === null
@@ -641,9 +713,35 @@ export function OrgDetailView({
           </Text>
         </View>
 
-        {canCustomize || canPost ? (
+        {canCustomize || canPost || canApply || (canManageForms && membershipForms) ? (
           <View style={[styles.sectionBlock, styles.sectionRule]}>
             <View style={styles.actionRow}>
+              {canApply ? (
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.primaryButton,
+                    pressed && styles.primaryButtonPressed,
+                    (busy || membershipForms?.mutating) && styles.buttonDisabled,
+                  ]}
+                  onPress={() =>
+                    handlePanelChange(panel === 'apply' ? 'posts' : 'apply')
+                  }
+                  disabled={busy || membershipForms?.mutating}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    membership?.status === 'rejected'
+                      ? 'Re-apply for membership'
+                      : 'Apply to join organization'
+                  }
+                  testID="org-apply-button"
+                >
+                  <Text style={styles.primaryButtonText}>
+                    {membership?.status === 'rejected'
+                      ? 'Re-apply to Join'
+                      : 'Apply to Join'}
+                  </Text>
+                </Pressable>
+              ) : null}
               {canCustomize ? (
                 <Pressable
                   style={({ pressed }) => [
@@ -652,7 +750,9 @@ export function OrgDetailView({
                     busy && styles.buttonDisabled,
                   ]}
                   onPress={() =>
-                    onChangePanel(panel === 'edit_org' ? 'posts' : 'edit_org')
+                    handlePanelChange(
+                      panel === 'edit_org' ? 'posts' : 'edit_org'
+                    )
                   }
                   disabled={busy}
                   accessibilityRole="button"
@@ -672,7 +772,9 @@ export function OrgDetailView({
                     busy && styles.buttonDisabled,
                   ]}
                   onPress={() =>
-                    onChangePanel(panel === 'new_post' ? 'posts' : 'new_post')
+                    handlePanelChange(
+                      panel === 'new_post' ? 'posts' : 'new_post'
+                    )
                   }
                   disabled={busy}
                   accessibilityRole="button"
@@ -682,7 +784,215 @@ export function OrgDetailView({
                   <Text style={styles.secondaryButtonText}>New Org Post</Text>
                 </Pressable>
               ) : null}
+              {canManageForms && membershipForms ? (
+                <>
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.secondaryButton,
+                      pressed && styles.pressed,
+                      (busy || membershipForms.mutating) && styles.buttonDisabled,
+                    ]}
+                    onPress={() =>
+                      handlePanelChange(
+                        panel === 'membership_form'
+                          ? 'posts'
+                          : 'membership_form'
+                      )
+                    }
+                    disabled={busy || membershipForms.mutating}
+                    accessibilityRole="button"
+                    accessibilityLabel="Configure membership form"
+                    testID="org-membership-form-button"
+                  >
+                    <Text style={styles.secondaryButtonText}>
+                      Membership Form
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.secondaryButton,
+                      pressed && styles.pressed,
+                      (busy || membershipForms.mutating) && styles.buttonDisabled,
+                    ]}
+                    onPress={() =>
+                      handlePanelChange(
+                        panel === 'applications' ? 'posts' : 'applications'
+                      )
+                    }
+                    disabled={busy || membershipForms.mutating}
+                    accessibilityRole="button"
+                    accessibilityLabel="Review membership applications"
+                    testID="org-applications-button"
+                  >
+                    <Text style={styles.secondaryButtonText}>
+                      {pendingApplicationsCount > 0
+                        ? `Applications (${pendingApplicationsCount})`
+                        : 'Applications'}
+                    </Text>
+                  </Pressable>
+                </>
+              ) : null}
             </View>
+          </View>
+        ) : null}
+
+        {membership?.status === 'pending' && membershipForms ? (
+          <View
+            style={[styles.sectionBlock, styles.sectionRule]}
+            testID="org-application-pending-card"
+          >
+            <Text style={styles.sectionHeading}>Application Pending</Text>
+            <Text style={styles.mutedText}>
+              Your membership application has been submitted and is awaiting officer review.
+            </Text>
+            {orgForm && orgMySubmission ? (
+              <ConditionalFormRenderer
+                title={orgForm.title}
+                schema={orgForm.schema_json}
+                initialAnswers={orgMySubmission.answers_json}
+                submitting={false}
+                submitLabel="Submitted"
+                readOnly
+                onSubmit={() => {}}
+              />
+            ) : null}
+          </View>
+        ) : null}
+
+        {canApply && panel === 'apply' && membershipForms ? (
+          <View
+            style={[styles.sectionBlock, styles.sectionRule]}
+            testID="org-apply-panel"
+          >
+            {membershipForms.loading ? (
+              <Text style={styles.mutedText}>Loading application form...</Text>
+            ) : orgForm && orgForm.is_active ? (
+              <ConditionalFormRenderer
+                key={`${orgForm.id}-${orgForm.updated_at}`}
+                title={orgForm.title}
+                schema={orgForm.schema_json}
+                initialAnswers={orgMySubmission?.answers_json}
+                submitting={membershipForms.mutating}
+                submitLabel={
+                  membership?.status === 'rejected'
+                    ? 'Resubmit Application'
+                    : 'Submit Application'
+                }
+                fieldErrors={membershipForms.fieldErrors}
+                errorMessage={membershipForms.errorMessage}
+                actionMessage={membershipForms.actionMessage}
+                onSubmit={async (rawAnswers) => {
+                  const ok = await membershipForms.onSubmitApplication(
+                    rawAnswers
+                  );
+                  if (ok) {
+                    handlePanelChange('posts');
+                  }
+                }}
+              />
+            ) : orgForm && !orgForm.is_active ? (
+              <View style={styles.formStack} testID="org-apply-paused-notice">
+                <Text style={styles.sectionHeading}>
+                  Applications Paused
+                </Text>
+                <Text style={styles.mutedText}>
+                  Membership applications are currently paused by organization officers.
+                </Text>
+                {membershipForms.errorMessage ? (
+                  <Text
+                    style={styles.errorText}
+                    accessibilityRole="alert"
+                    testID="org-apply-error"
+                  >
+                    {membershipForms.errorMessage}
+                  </Text>
+                ) : null}
+              </View>
+            ) : (
+              <View style={styles.formStack}>
+                <Text style={styles.sectionHeading}>
+                  Apply to {organization.name}
+                </Text>
+                <Text style={styles.mutedText}>
+                  No additional questions are required. Submit your request for officer review.
+                </Text>
+                {membershipForms.errorMessage ? (
+                  <Text
+                    style={styles.errorText}
+                    accessibilityRole="alert"
+                    testID="org-apply-error"
+                  >
+                    {membershipForms.errorMessage}
+                  </Text>
+                ) : null}
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.primaryButton,
+                    pressed && styles.primaryButtonPressed,
+                    membershipForms.mutating && styles.buttonDisabled,
+                  ]}
+                  onPress={async () => {
+                    const ok = await membershipForms.onSubmitApplication({});
+                    if (ok) {
+                      handlePanelChange('posts');
+                    }
+                  }}
+                  disabled={membershipForms.mutating}
+                  accessibilityRole="button"
+                  accessibilityLabel="Submit membership request"
+                  testID="org-formless-apply-submit"
+                >
+                  <Text style={styles.primaryButtonText}>
+                    {membershipForms.mutating
+                      ? 'Submitting...'
+                      : 'Submit Request'}
+                  </Text>
+                </Pressable>
+              </View>
+            )}
+          </View>
+        ) : null}
+
+        {canManageForms && panel === 'membership_form' && membershipForms ? (
+          <View
+            style={[styles.sectionBlock, styles.sectionRule]}
+            testID="org-membership-form-panel"
+          >
+            {membershipForms.loading && orgForm === null ? (
+              <Text style={styles.mutedText}>Loading membership form...</Text>
+            ) : (
+              <ConditionalFormBuilder
+                key={orgForm?.id ?? `new-org-form-${organization.id}`}
+                formType="membership"
+                initialForm={orgForm}
+                saving={membershipForms.mutating}
+                errorMessage={membershipForms.errorMessage}
+                actionMessage={membershipForms.actionMessage}
+                onSave={async (input) => {
+                  await membershipForms.onSaveForm(input);
+                }}
+                onCancel={() => handlePanelChange('posts')}
+              />
+            )}
+          </View>
+        ) : null}
+
+        {canManageForms && panel === 'applications' && membershipForms ? (
+          <View
+            style={[styles.sectionBlock, styles.sectionRule]}
+            testID="org-applications-section"
+          >
+            <OrgMembershipApplicationsPanel
+              applications={orgApplications}
+              form={orgForm}
+              loading={membershipForms.loading}
+              mutating={membershipForms.mutating}
+              errorMessage={membershipForms.errorMessage}
+              actionMessage={membershipForms.actionMessage}
+              onReview={membershipForms.onReviewApplication}
+              onRefresh={membershipForms.onReload}
+              onLoadApplications={membershipForms.onLoadApplications}
+            />
           </View>
         ) : null}
 
@@ -691,7 +1001,7 @@ export function OrgDetailView({
             key={organization.id}
             organization={organization}
             busy={busy}
-            onChangePanel={onChangePanel}
+            onChangePanel={handlePanelChange}
             onUpdateOrg={onUpdateOrg}
             onUploadMedia={onUploadMedia}
           />
@@ -703,7 +1013,7 @@ export function OrgDetailView({
             organizationId={organization.id}
             busy={busy}
             referenceNow={referenceNow}
-            onChangePanel={onChangePanel}
+            onChangePanel={handlePanelChange}
             onCreatePost={onCreatePost}
           />
         ) : null}
@@ -798,8 +1108,9 @@ export function OrgDetailView({
 
 const styles = StyleSheet.create({
   content: {
-    padding: CCS_CREST_SPACING.xl,
-    paddingBottom: CCS_CREST_SPACING.xxl,
+    paddingHorizontal: CCS_CREST_SPACING.xl,
+    paddingTop: CCS_CREST_SPACING.lg,
+    paddingBottom: CCS_CREST_SPACING.xxxl,
   },
   innerColumn: {
     width: '100%',
@@ -811,7 +1122,7 @@ const styles = StyleSheet.create({
     opacity: CCS_CREST_INTERACTION.pressedOpacity,
   },
   primaryButtonPressed: {
-    backgroundColor: CCS_CREST_COLORS.circuitBlue,
+    backgroundColor: CCS_CREST_COLORS.heroBlueDeep,
   },
   buttonDisabled: {
     opacity: CCS_CREST_INTERACTION.disabledOpacity,
@@ -830,33 +1141,35 @@ const styles = StyleSheet.create({
   backButton: {
     alignSelf: 'flex-start',
     backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderColor: CCS_CREST_COLORS.crestRuleStrong,
+    borderColor: CCS_CREST_COLORS.crestRule,
     borderWidth: 1,
     borderRadius: CCS_CREST_RADII.pill,
     minHeight: CCS_CREST_SIZES.minTouchHeight,
     paddingHorizontal: CCS_CREST_SPACING.lg,
     justifyContent: 'center',
+    ...CCS_CREST_SHADOWS.card,
   },
   backButtonText: {
-    color: CCS_CREST_COLORS.crestNavy,
+    color: CCS_CREST_COLORS.inkPrimary,
     fontWeight: '700',
     fontSize: 13,
   },
   sheet: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderRadius: CCS_CREST_RADII.lg,
+    borderRadius: CCS_CREST_RADII.xl,
     borderWidth: 1,
     borderColor: CCS_CREST_COLORS.crestRule,
     overflow: 'hidden',
+    ...CCS_CREST_SHADOWS.card,
   },
   coverImage: {
     width: '100%',
-    height: 150,
+    height: 154,
     backgroundColor: CCS_CREST_COLORS.slateWell,
   },
   coverFallback: {
     height: 112,
-    backgroundColor: CCS_CREST_COLORS.crestNavy,
+    backgroundColor: CCS_CREST_COLORS.heroBlue,
     justifyContent: 'space-between',
     padding: CCS_CREST_SPACING.lg,
   },
@@ -865,21 +1178,21 @@ const styles = StyleSheet.create({
     gap: CCS_CREST_SPACING.sm,
   },
   crestCyanStrip: {
-    width: 36,
+    width: 34,
     height: 4,
     borderRadius: CCS_CREST_RADII.pill,
-    backgroundColor: CCS_CREST_COLORS.shieldCyan,
+    backgroundColor: 'rgba(255, 255, 255, 0.55)',
   },
   crestGoldStrip: {
-    width: 24,
+    width: 22,
     height: 4,
     borderRadius: CCS_CREST_RADII.pill,
-    backgroundColor: CCS_CREST_COLORS.laurelGold,
+    backgroundColor: 'rgba(255, 255, 255, 0.28)',
   },
   coverFallbackLabel: {
     color: CCS_CREST_COLORS.paperWhite,
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
     letterSpacing: 0.4,
   },
   profileHeader: {
@@ -899,17 +1212,18 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: CCS_CREST_RADII.md,
-    backgroundColor: CCS_CREST_COLORS.crestNavy,
+    backgroundColor: CCS_CREST_COLORS.heroBlue,
     justifyContent: 'center',
     alignItems: 'center',
   },
   logoMonogramText: {
     color: CCS_CREST_COLORS.paperWhite,
     fontSize: 18,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   headerMeta: {
     flex: 1,
+    gap: 2,
   },
   titleRow: {
     flexDirection: 'row',
@@ -926,7 +1240,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: CCS_CREST_COLORS.inkMuted,
-    marginTop: 2,
   },
   sectionBlock: {
     padding: CCS_CREST_SPACING.lg,
@@ -936,9 +1249,9 @@ const styles = StyleSheet.create({
     borderTopColor: CCS_CREST_COLORS.crestRule,
   },
   sectionHeading: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: CCS_CREST_COLORS.crestNavy,
+    ...CCS_CREST_TYPOGRAPHY.title,
+    fontSize: 16,
+    color: CCS_CREST_COLORS.inkPrimary,
     marginBottom: CCS_CREST_SPACING.sm,
   },
   rowTitle: {
@@ -948,8 +1261,7 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   bodyText: {
-    fontSize: 14,
-    lineHeight: 21,
+    ...CCS_CREST_TYPOGRAPHY.body,
     color: CCS_CREST_COLORS.inkSecondary,
   },
   mutedText: {
@@ -963,7 +1275,7 @@ const styles = StyleSheet.create({
     marginTop: CCS_CREST_SPACING.xs,
   },
   metaText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '600',
     color: CCS_CREST_COLORS.inkMuted,
   },
@@ -976,44 +1288,44 @@ const styles = StyleSheet.create({
     paddingVertical: CCS_CREST_SPACING.md,
   },
   membershipBadge: {
-    borderRadius: CCS_CREST_RADII.sm,
+    borderRadius: CCS_CREST_RADII.pill,
     borderWidth: 1,
-    paddingHorizontal: CCS_CREST_SPACING.sm,
+    paddingHorizontal: 10,
     paddingVertical: 2,
   },
   membershipBadgeText: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '700',
   },
   expiredBadge: {
     backgroundColor: CCS_CREST_COLORS.laurelGoldSoft,
     borderColor: CCS_CREST_COLORS.laurelGoldBorder,
     borderWidth: 1,
-    borderRadius: CCS_CREST_RADII.sm,
-    paddingHorizontal: CCS_CREST_SPACING.sm,
+    borderRadius: CCS_CREST_RADII.pill,
+    paddingHorizontal: 9,
     paddingVertical: 2,
   },
   expiredBadgeText: {
     color: CCS_CREST_COLORS.laurelGoldInk,
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '700',
   },
   fieldLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: CCS_CREST_COLORS.inkPrimary,
-    marginBottom: CCS_CREST_SPACING.xs,
+    ...CCS_CREST_TYPOGRAPHY.microLabel,
+    color: CCS_CREST_COLORS.inkMuted,
+    marginBottom: 6,
   },
   input: {
     borderWidth: 1,
     borderColor: CCS_CREST_COLORS.crestRuleStrong,
     borderRadius: CCS_CREST_RADII.md,
-    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    backgroundColor: CCS_CREST_COLORS.inputBg,
     color: CCS_CREST_COLORS.inkPrimary,
     paddingHorizontal: CCS_CREST_SPACING.md,
     paddingVertical: 10,
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    minHeight: CCS_CREST_SIZES.inputHeight,
     marginBottom: CCS_CREST_SPACING.md,
+    fontSize: 14,
   },
   multilineInput: {
     minHeight: 84,
@@ -1034,13 +1346,17 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: CCS_CREST_SPACING.sm,
   },
+  formStack: {
+    gap: CCS_CREST_SPACING.md,
+  },
   primaryButton: {
-    backgroundColor: CCS_CREST_COLORS.crestNavy,
-    borderRadius: CCS_CREST_RADII.pill,
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    backgroundColor: CCS_CREST_COLORS.heroBlue,
+    borderRadius: CCS_CREST_RADII.md,
+    minHeight: CCS_CREST_SIZES.inputHeight,
     paddingHorizontal: CCS_CREST_SPACING.lg,
     justifyContent: 'center',
     alignItems: 'center',
+    ...CCS_CREST_SHADOWS.primaryButton,
   },
   primaryButtonText: {
     color: CCS_CREST_COLORS.paperWhite,
@@ -1051,8 +1367,8 @@ const styles = StyleSheet.create({
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderColor: CCS_CREST_COLORS.crestRuleStrong,
     borderWidth: 1,
-    borderRadius: CCS_CREST_RADII.pill,
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    borderRadius: CCS_CREST_RADII.md,
+    minHeight: CCS_CREST_SIZES.inputHeight,
     paddingHorizontal: CCS_CREST_SPACING.lg,
     justifyContent: 'center',
     alignItems: 'center',

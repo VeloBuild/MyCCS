@@ -520,11 +520,173 @@ export function CheckCircleIcon({
   );
 }
 
-export function CcsCrestMark({ size = 34 }: { size?: number }) {
+export function SearchIcon({
+  size = 16,
+  color = CCS_CREST_COLORS.inkMuted,
+  strokeWidth = 1.9,
+}: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Circle cx={11} cy={11} r={7} stroke={color} strokeWidth={strokeWidth} />
+      <Path
+        d="M20 20L16.65 16.65"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+    </Svg>
+  );
+}
+
+export function UserIcon({
+  size = 16,
+  color = CCS_CREST_COLORS.inkMuted,
+  strokeWidth = 1.8,
+}: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Circle cx={12} cy={8} r={4} stroke={color} strokeWidth={strokeWidth} />
+      <Path
+        d="M4 20A8 8 0 0 1 20 20"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+    </Svg>
+  );
+}
+
+export function IdCardIcon({
+  size = 16,
+  color = CCS_CREST_COLORS.inkMuted,
+  strokeWidth = 1.8,
+}: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Rect
+        x={2}
+        y={5}
+        width={20}
+        height={14}
+        rx={2.5}
+        stroke={color}
+        strokeWidth={strokeWidth}
+      />
+      <Circle cx={8} cy={11} r={2} stroke={color} strokeWidth={strokeWidth} />
+      <Path
+        d="M5.5 16C6.1 14.8 7 14.3 8 14.3C9 14.3 9.9 14.8 10.5 16M14 10H18.5M14 14H17"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+    </Svg>
+  );
+}
+
+export function EyeIcon({
+  size = 16,
+  color = CCS_CREST_COLORS.inkMuted,
+  strokeWidth = 1.8,
+}: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M2 12C4.2 7.8 7.8 5.5 12 5.5C16.2 5.5 19.8 7.8 22 12C19.8 16.2 16.2 18.5 12 18.5C7.8 18.5 4.2 16.2 2 12Z"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Circle cx={12} cy={12} r={3} stroke={color} strokeWidth={strokeWidth} />
+    </Svg>
+  );
+}
+
+export function EyeOffIcon({
+  size = 16,
+  color = CCS_CREST_COLORS.inkMuted,
+  strokeWidth = 1.8,
+}: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M3 3L21 21M10.6 10.6A2.8 2.8 0 0 0 13.4 13.4M9.9 5.8A10 10 0 0 1 12 5.5C16.2 5.5 19.8 7.8 22 12A13.5 13.5 0 0 1 19.1 15.8M6.6 7.3A13.5 13.5 0 0 0 2 12C4.2 16.2 7.8 18.5 12 18.5C13.6 18.5 15.1 18.1 16.5 17.4"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+export function ClockIcon({
+  size = 16,
+  color = CCS_CREST_COLORS.circuitBlue,
+  strokeWidth = 1.8,
+}: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Circle cx={12} cy={12} r={9} stroke={color} strokeWidth={strokeWidth} />
+      <Path
+        d="M12 7V12L15.5 14"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+export function CloseIcon({
+  size = 14,
+  color = CCS_CREST_COLORS.inkMuted,
+  strokeWidth = 2,
+}: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M18 6L6 18M6 6L18 18"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+    </Svg>
+  );
+}
+
+export function ExpandIcon({
+  size = 16,
+  color = CCS_CREST_COLORS.paperWhite,
+  strokeWidth = 1.9,
+}: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M15 3H21V9M9 21H3V15M21 3L14 10M3 21L10 14"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+export function CcsCrestMark({
+  size = 38,
+  variant = 'frosted',
+}: {
+  size?: number;
+  variant?: 'frosted' | 'solid';
+}) {
+  const isFrosted = variant === 'frosted';
   return (
     <View
       style={[
         markStyles.badge,
+        isFrosted ? markStyles.badgeFrosted : markStyles.badgeSolid,
         { width: size, height: size, borderRadius: Math.round(size * 0.28) },
       ]}
       accessibilityElementsHidden
@@ -538,11 +700,17 @@ export function CcsCrestMark({ size = 34 }: { size?: number }) {
 
 const markStyles = StyleSheet.create({
   badge: {
-    backgroundColor: CCS_CREST_COLORS.crestNavy,
-    borderWidth: 1.5,
-    borderColor: CCS_CREST_COLORS.laurelGold,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1.5,
+  },
+  badgeFrosted: {
+    backgroundColor: CCS_CREST_COLORS.heroFrostBg,
+    borderColor: CCS_CREST_COLORS.laurelGold,
+  },
+  badgeSolid: {
+    backgroundColor: CCS_CREST_COLORS.crestNavy,
+    borderColor: CCS_CREST_COLORS.laurelGold,
   },
   text: {
     color: CCS_CREST_COLORS.paperWhite,

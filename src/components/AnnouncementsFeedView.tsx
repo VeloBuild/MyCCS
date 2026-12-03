@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -24,12 +24,15 @@ import {
 } from '../../shared/dept-org';
 import { MegaphoneIcon, PlusIcon } from './AppIcons';
 import { AnimatedPressable } from './MotionPrimitives';
+import { SearchField, SegmentedControl } from './UiPrimitives';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
   CCS_CREST_RADII,
+  CCS_CREST_SHADOWS,
   CCS_CREST_SIZES,
   CCS_CREST_SPACING,
+  CCS_CREST_TYPOGRAPHY,
 } from '../theme/ccsCrest';
 
 export interface AnnouncementsFeedViewProps {
@@ -58,6 +61,7 @@ export function AnnouncementsFeedView({
   onPublishDepartmentAnnouncement,
 }: AnnouncementsFeedViewProps) {
   const [filter, setFilter] = useState<AnnouncementFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [composerOpen, setComposerOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
@@ -81,16 +85,33 @@ export function AnnouncementsFeedView({
       global_visibility: true,
     });
 
-  const organizationsById = new Map<string, Organization>(
-    organizations.map((org) => [org.id, org])
+  const organizationsById = useMemo(
+    () => new Map<string, Organization>(organizations.map((org) => [org.id, org])),
+    [organizations]
   );
 
-  const visibleAnnouncements = filterAnnouncementsFeed(
-    announcements,
-    actor,
-    filter,
-    referenceNow
-  );
+  const visibleAnnouncements = useMemo(() => {
+    const filtered = filterAnnouncementsFeed(
+      announcements,
+      actor,
+      filter,
+      referenceNow
+    );
+    const q = searchQuery.trim().toLowerCase();
+    if (q.length === 0) {
+      return filtered;
+    }
+    return filtered.filter((item) => {
+      const orgName = item.organization_id
+        ? (organizationsById.get(item.organization_id)?.name ?? '')
+        : 'department';
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.content.toLowerCase().includes(q) ||
+        orgName.toLowerCase().includes(q)
+      );
+    });
+  }, [announcements, actor, filter, referenceNow, searchQuery, organizationsById]);
 
   const handlePublish = async () => {
     if (!onPublishDepartmentAnnouncement || busy || submittingRef.current) {
@@ -152,227 +173,233 @@ export function AnnouncementsFeedView({
       keyboardShouldPersistTaps="handled"
     >
       <View style={styles.innerColumn}>
-      <View style={styles.filterRow} accessibilityRole="tablist">
-        {FILTER_OPTIONS.map((option) => {
-          const active = filter === option.id;
-          return (
-            <Pressable
-              key={option.id}
-              style={({ pressed }) => [
-                styles.filterTab,
-                active && styles.filterTabActive,
-                pressed && styles.pressed,
-              ]}
-              onPress={() => setFilter(option.id)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
-              testID={`feed-filter-${option.id}`}
-            >
-              <Text
-                style={[
-                  styles.filterTabText,
-                  active && styles.filterTabTextActive,
-                ]}
-              >
-                {option.label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {canPublishDepartment ? (
-        <View style={styles.composerTriggerRow}>
-          <AnimatedPressable
-            style={({ pressed }) => [
-              styles.primaryButton,
-              pressed && styles.primaryButtonPressed,
-              busy && styles.buttonDisabled,
-            ]}
-            onPress={() => {
-              setFormError(null);
-              setComposerOpen((open) => !open);
-            }}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: busy }}
-            testID="dept-new-notice-button"
-          >
-            <View style={styles.inlineIconRow}>
-              <PlusIcon size={15} color={CCS_CREST_COLORS.paperWhite} />
-              <Text style={styles.primaryButtonText}>
-                {composerOpen ? 'Close Notice Composer' : 'New Department Notice'}
-              </Text>
-            </View>
-          </AnimatedPressable>
-        </View>
-      ) : null}
-
-      {canPublishDepartment && composerOpen ? (
-        <View style={styles.composerSheet} testID="dept-notice-composer">
-          <Text style={styles.headline}>New Department Notice</Text>
-          <Text style={styles.fieldLabel}>Title</Text>
-          <TextInput
-            style={styles.input}
-            value={title}
-            onChangeText={setTitle}
-            placeholder="Announcement headline"
-            placeholderTextColor={CCS_CREST_COLORS.inkMuted}
-            testID="dept-notice-title-input"
+        <View style={styles.filterCard}>
+          <SegmentedControl
+            value={filter}
+            onChange={setFilter}
+            options={FILTER_OPTIONS.map((opt) => ({
+              id: opt.id,
+              label: opt.label,
+              testID: `feed-filter-${opt.id}`,
+            }))}
           />
-
-          <Text style={styles.fieldLabel}>Details</Text>
-          <TextInput
-            style={[styles.input, styles.multilineInput]}
-            value={content}
-            onChangeText={setContent}
-            multiline
-            placeholder="Share department-wide details..."
-            placeholderTextColor={CCS_CREST_COLORS.inkMuted}
-            testID="dept-notice-content-input"
+          <SearchField
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search notices or organizations..."
+            testID="feed-search-input"
           />
-
-          <Text style={styles.fieldLabel}>Expiration (optional)</Text>
-          <TextInput
-            style={styles.input}
-            value={expiresInput}
-            onChangeText={setExpiresInput}
-            placeholder="YYYY-MM-DD or ISO timestamp"
-            placeholderTextColor={CCS_CREST_COLORS.inkMuted}
-            autoCapitalize="none"
-            testID="dept-notice-expires-input"
-          />
-
-          {formError ? (
-            <Text
-              style={styles.errorText}
-              accessibilityRole="alert"
-              accessibilityLiveRegion="polite"
-              testID="dept-notice-error"
-            >
-              {formError}
-            </Text>
-          ) : null}
-
-          <View style={styles.actionRow}>
-            <Pressable
+          {canPublishDepartment ? (
+            <AnimatedPressable
               style={({ pressed }) => [
                 styles.primaryButton,
                 pressed && styles.primaryButtonPressed,
                 busy && styles.buttonDisabled,
               ]}
-              onPress={() => void handlePublish()}
-              disabled={busy}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: busy }}
-              testID="dept-notice-publish-button"
-            >
-              <Text style={styles.primaryButtonText}>Publish Notice</Text>
-            </Pressable>
-            <Pressable
-              style={({ pressed }) => [
-                styles.secondaryButton,
-                pressed && styles.pressed,
-                busy && styles.buttonDisabled,
-              ]}
               onPress={() => {
                 setFormError(null);
-                setComposerOpen(false);
+                setComposerOpen((open) => !open);
               }}
               disabled={busy}
               accessibilityRole="button"
               accessibilityState={{ disabled: busy }}
-              testID="dept-notice-cancel-button"
+              testID="dept-new-notice-button"
             >
-              <Text style={styles.secondaryButtonText}>Cancel</Text>
-            </Pressable>
-          </View>
+              <View style={styles.inlineIconRow}>
+                <PlusIcon size={15} color={CCS_CREST_COLORS.paperWhite} />
+                <Text style={styles.primaryButtonText}>
+                  {composerOpen
+                    ? 'Close Notice Composer'
+                    : 'New Department Notice'}
+                </Text>
+              </View>
+            </AnimatedPressable>
+          ) : null}
         </View>
-      ) : null}
 
-      <View style={styles.sheet} testID="announcements-feed-list">
-        {visibleAnnouncements.length === 0 ? (
-          <View style={styles.emptyBlock} testID="announcements-empty">
-            <View style={styles.emptyIconCircle} accessibilityElementsHidden>
-              <MegaphoneIcon size={20} color={CCS_CREST_COLORS.crestNavy} />
+        {canPublishDepartment && composerOpen ? (
+          <View style={styles.composerCard} testID="dept-notice-composer">
+            <Text style={styles.headline}>New Department Notice</Text>
+
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>Title</Text>
+              <TextInput
+                style={styles.input}
+                value={title}
+                onChangeText={setTitle}
+                placeholder="Announcement headline"
+                placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                testID="dept-notice-title-input"
+              />
             </View>
-            <Text style={styles.mutedText}>
-              No announcements match this filter.
-            </Text>
-          </View>
-        ) : (
-          visibleAnnouncements.map((item, index) => {
-            const org = item.organization_id
-              ? (organizationsById.get(item.organization_id) ?? null)
-              : null;
-            const scopeLabel =
-              item.organization_id === null
-                ? 'Department-wide'
-                : org
-                  ? item.global_visibility
-                    ? `${org.name} · Department-wide`
-                    : org.name
-                  : 'Organization';
-            const expired = isAnnouncementExpired(item, referenceNow);
 
-            return (
-              <View
-                key={item.id}
-                style={[styles.announcementRow, index > 0 && styles.rowRule]}
-                testID={`announcement-item-${item.id}`}
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>Details</Text>
+              <TextInput
+                style={[styles.input, styles.multilineInput]}
+                value={content}
+                onChangeText={setContent}
+                multiline
+                placeholder="Share department-wide details..."
+                placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                testID="dept-notice-content-input"
+              />
+            </View>
+
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>Expiration (optional)</Text>
+              <TextInput
+                style={styles.input}
+                value={expiresInput}
+                onChangeText={setExpiresInput}
+                placeholder="YYYY-MM-DD or ISO timestamp"
+                placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                autoCapitalize="none"
+                testID="dept-notice-expires-input"
+              />
+            </View>
+
+            {formError ? (
+              <View style={styles.errorBanner}>
+                <Text
+                  style={styles.errorText}
+                  accessibilityRole="alert"
+                  accessibilityLiveRegion="polite"
+                  testID="dept-notice-error"
+                >
+                  {formError}
+                </Text>
+              </View>
+            ) : null}
+
+            <View style={styles.actionRow}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.primaryButton,
+                  styles.actionFlex,
+                  pressed && styles.primaryButtonPressed,
+                  busy && styles.buttonDisabled,
+                ]}
+                onPress={() => void handlePublish()}
+                disabled={busy}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: busy }}
+                testID="dept-notice-publish-button"
               >
-                <View style={styles.badgeRow}>
-                  <View
-                    style={[
-                      styles.scopeBadge,
-                      item.organization_id === null
-                        ? styles.deptBadge
-                        : styles.orgBadge,
-                    ]}
-                  >
-                    <Text
+                <Text style={styles.primaryButtonText}>Publish Notice</Text>
+              </Pressable>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.secondaryButton,
+                  pressed && styles.pressed,
+                  busy && styles.buttonDisabled,
+                ]}
+                onPress={() => {
+                  setFormError(null);
+                  setComposerOpen(false);
+                }}
+                disabled={busy}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: busy }}
+                testID="dept-notice-cancel-button"
+              >
+                <Text style={styles.secondaryButtonText}>Cancel</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
+
+        <View style={styles.sectionHeaderRow}>
+          <Text style={styles.sectionHeading}>Latest Updates</Text>
+          <Text style={styles.sectionCount}>
+            {`${visibleAnnouncements.length} ${visibleAnnouncements.length === 1 ? 'post' : 'posts'}`}
+          </Text>
+        </View>
+
+        <View style={styles.feedStack} testID="announcements-feed-list">
+          {visibleAnnouncements.length === 0 ? (
+            <View style={styles.emptyCard} testID="announcements-empty">
+              <View style={styles.emptyIconCircle} accessibilityElementsHidden>
+                <MegaphoneIcon size={22} color={CCS_CREST_COLORS.heroBlue} />
+              </View>
+              <Text style={styles.emptyTitle}>Nothing here yet</Text>
+              <Text style={styles.mutedText}>
+                No announcements match this filter.
+              </Text>
+            </View>
+          ) : (
+            visibleAnnouncements.map((item) => {
+              const org = item.organization_id
+                ? (organizationsById.get(item.organization_id) ?? null)
+                : null;
+              const scopeLabel =
+                item.organization_id === null
+                  ? 'Department-wide'
+                  : org
+                    ? item.global_visibility
+                      ? `${org.name} · Department-wide`
+                      : org.name
+                    : 'Organization';
+              const expired = isAnnouncementExpired(item, referenceNow);
+
+              return (
+                <View
+                  key={item.id}
+                  style={styles.announcementCard}
+                  testID={`announcement-item-${item.id}`}
+                >
+                  <View style={styles.badgeRow}>
+                    <View
                       style={[
-                        styles.scopeBadgeText,
+                        styles.scopeBadge,
                         item.organization_id === null
-                          ? styles.deptBadgeText
-                          : styles.orgBadgeText,
+                          ? styles.deptBadge
+                          : styles.orgBadge,
                       ]}
                     >
-                      {scopeLabel}
-                    </Text>
+                      <Text
+                        style={[
+                          styles.scopeBadgeText,
+                          item.organization_id === null
+                            ? styles.deptBadgeText
+                            : styles.orgBadgeText,
+                        ]}
+                      >
+                        {scopeLabel}
+                      </Text>
+                    </View>
+
+                    {expired ? (
+                      <View
+                        style={styles.expiredBadge}
+                        testID={`announcement-expired-badge-${item.id}`}
+                      >
+                        <Text style={styles.expiredBadgeText}>Expired</Text>
+                      </View>
+                    ) : null}
                   </View>
 
-                  {expired ? (
-                    <View
-                      style={styles.expiredBadge}
-                      testID={`announcement-expired-badge-${item.id}`}
-                    >
-                      <Text style={styles.expiredBadgeText}>Expired</Text>
-                    </View>
-                  ) : null}
-                </View>
+                  <Text style={styles.itemTitle}>{item.title}</Text>
+                  <Text style={styles.bodyText}>{item.content}</Text>
 
-                <Text style={styles.itemTitle}>{item.title}</Text>
-                <Text style={styles.bodyText}>{item.content}</Text>
-
-                <View style={styles.metaRow}>
-                  <Text style={styles.metaText}>
-                    {`Published ${formatManilaDate(item.published_at)}`}
-                  </Text>
-                  {item.expires_at ? (
-                    <Text
-                      style={styles.metaText}
-                      testID={`announcement-expires-${item.id}`}
-                    >
-                      {`Expires ${formatManilaDate(item.expires_at)}`}
+                  <View style={styles.metaFooter}>
+                    <Text style={styles.metaText}>
+                      {`Published ${formatManilaDate(item.published_at)}`}
                     </Text>
-                  ) : null}
+                    {item.expires_at ? (
+                      <Text
+                        style={styles.metaText}
+                        testID={`announcement-expires-${item.id}`}
+                      >
+                        {`Expires ${formatManilaDate(item.expires_at)}`}
+                      </Text>
+                    ) : null}
+                  </View>
                 </View>
-              </View>
-            );
-          })
-        )}
-      </View>
+              );
+            })
+          )}
+        </View>
       </View>
     </ScrollView>
   );
@@ -380,19 +407,90 @@ export function AnnouncementsFeedView({
 
 const styles = StyleSheet.create({
   content: {
-    padding: CCS_CREST_SPACING.xl,
-    paddingBottom: CCS_CREST_SPACING.xxl,
+    paddingHorizontal: CCS_CREST_SPACING.xl,
+    paddingTop: CCS_CREST_SPACING.lg,
+    paddingBottom: CCS_CREST_SPACING.xxxl,
   },
   innerColumn: {
     width: '100%',
     maxWidth: CCS_CREST_SIZES.maxContentWidth,
     alignSelf: 'center',
+    gap: CCS_CREST_SPACING.lg,
+  },
+  filterCard: {
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    borderRadius: CCS_CREST_RADII.xl,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.crestRule,
+    padding: CCS_CREST_SPACING.lg,
+    gap: CCS_CREST_SPACING.md,
+    ...CCS_CREST_SHADOWS.card,
+  },
+  composerCard: {
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    borderRadius: CCS_CREST_RADII.xl,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.circuitBorder,
+    padding: CCS_CREST_SPACING.xl,
+    gap: CCS_CREST_SPACING.md,
+    ...CCS_CREST_SHADOWS.card,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2,
+  },
+  sectionHeading: {
+    ...CCS_CREST_TYPOGRAPHY.headline,
+    color: CCS_CREST_COLORS.inkPrimary,
+  },
+  sectionCount: {
+    ...CCS_CREST_TYPOGRAPHY.label,
+    color: CCS_CREST_COLORS.inkMuted,
+    fontVariant: ['tabular-nums'],
+  },
+  feedStack: {
+    gap: CCS_CREST_SPACING.md,
+  },
+  announcementCard: {
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    borderRadius: CCS_CREST_RADII.lg,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.crestRule,
+    padding: CCS_CREST_SPACING.lg,
+    gap: CCS_CREST_SPACING.sm,
+    ...CCS_CREST_SHADOWS.card,
+  },
+  emptyCard: {
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    borderRadius: CCS_CREST_RADII.lg,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.crestRule,
+    paddingVertical: CCS_CREST_SPACING.xxxl,
+    paddingHorizontal: CCS_CREST_SPACING.xl,
+    alignItems: 'center',
+    gap: CCS_CREST_SPACING.xs,
+    ...CCS_CREST_SHADOWS.card,
+  },
+  emptyIconCircle: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: CCS_CREST_COLORS.circuitTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: CCS_CREST_SPACING.xs,
+  },
+  emptyTitle: {
+    ...CCS_CREST_TYPOGRAPHY.title,
+    color: CCS_CREST_COLORS.inkPrimary,
   },
   pressed: {
     opacity: CCS_CREST_INTERACTION.pressedOpacity,
   },
   primaryButtonPressed: {
-    backgroundColor: CCS_CREST_COLORS.circuitBlue,
+    backgroundColor: CCS_CREST_COLORS.heroBlueDeep,
   },
   buttonDisabled: {
     opacity: CCS_CREST_INTERACTION.disabledOpacity,
@@ -402,180 +500,115 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  emptyIconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 999,
-    backgroundColor: CCS_CREST_COLORS.slateWell,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.crestRule,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: CCS_CREST_SPACING.sm,
-  },
-  filterRow: {
-    flexDirection: 'row',
-    borderBottomWidth: 1,
-    borderBottomColor: CCS_CREST_COLORS.crestRule,
-    marginBottom: CCS_CREST_SPACING.lg,
-  },
-  filterTab: {
-    flex: 1,
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderBottomWidth: 2.5,
-    borderBottomColor: 'transparent',
-  },
-  filterTabActive: {
-    borderBottomColor: CCS_CREST_COLORS.circuitBlue,
-  },
-  filterTabText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: CCS_CREST_COLORS.inkMuted,
-  },
-  filterTabTextActive: {
-    color: CCS_CREST_COLORS.crestNavy,
-    fontWeight: '700',
-  },
-  composerTriggerRow: {
-    marginBottom: CCS_CREST_SPACING.md,
-    alignItems: 'flex-start',
-  },
-  composerSheet: {
-    backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderRadius: CCS_CREST_RADII.lg,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.crestRule,
-    padding: CCS_CREST_SPACING.lg,
-    marginBottom: CCS_CREST_SPACING.lg,
-  },
-  sheet: {
-    backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderRadius: CCS_CREST_RADII.lg,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.crestRule,
-    paddingHorizontal: CCS_CREST_SPACING.lg,
-  },
-  emptyBlock: {
-    paddingVertical: CCS_CREST_SPACING.xl,
-    alignItems: 'center',
-  },
-  announcementRow: {
-    paddingVertical: CCS_CREST_SPACING.lg,
-  },
-  rowRule: {
-    borderTopWidth: 1,
-    borderTopColor: CCS_CREST_COLORS.crestRule,
-  },
   badgeRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: CCS_CREST_SPACING.sm,
-    marginBottom: CCS_CREST_SPACING.sm,
+    gap: 6,
   },
   scopeBadge: {
-    borderRadius: CCS_CREST_RADII.sm,
-    paddingHorizontal: CCS_CREST_SPACING.sm,
-    paddingVertical: CCS_CREST_SPACING.xs,
-    borderWidth: 1,
+    borderRadius: CCS_CREST_RADII.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
   deptBadge: {
     backgroundColor: CCS_CREST_COLORS.circuitTint,
-    borderColor: CCS_CREST_COLORS.circuitBorder,
   },
   orgBadge: {
     backgroundColor: CCS_CREST_COLORS.slateWell,
-    borderColor: CCS_CREST_COLORS.crestRule,
   },
   scopeBadgeText: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 11,
+    fontWeight: '700',
   },
   deptBadgeText: {
-    color: CCS_CREST_COLORS.circuitBlue,
+    color: CCS_CREST_COLORS.heroBlue,
   },
   orgBadgeText: {
-    color: CCS_CREST_COLORS.crestNavy,
+    color: CCS_CREST_COLORS.inkSecondary,
   },
   expiredBadge: {
     backgroundColor: CCS_CREST_COLORS.laurelGoldSoft,
-    borderColor: CCS_CREST_COLORS.laurelGoldBorder,
-    borderWidth: 1,
-    borderRadius: CCS_CREST_RADII.sm,
-    paddingHorizontal: CCS_CREST_SPACING.sm,
-    paddingVertical: CCS_CREST_SPACING.xs,
+    borderRadius: CCS_CREST_RADII.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
   },
   expiredBadgeText: {
     color: CCS_CREST_COLORS.laurelGoldInk,
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 11,
+    fontWeight: '700',
   },
   headline: {
-    fontSize: 17,
-    fontWeight: '700',
+    ...CCS_CREST_TYPOGRAPHY.headline,
     color: CCS_CREST_COLORS.inkPrimary,
-    marginBottom: CCS_CREST_SPACING.md,
   },
   itemTitle: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
+    lineHeight: 22,
     color: CCS_CREST_COLORS.inkPrimary,
-    marginBottom: CCS_CREST_SPACING.xs,
   },
   bodyText: {
-    fontSize: 14,
-    lineHeight: 21,
+    ...CCS_CREST_TYPOGRAPHY.body,
     color: CCS_CREST_COLORS.inkSecondary,
-    marginBottom: CCS_CREST_SPACING.sm,
   },
-  metaRow: {
+  metaFooter: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: CCS_CREST_SPACING.md,
+    justifyContent: 'space-between',
+    gap: CCS_CREST_SPACING.sm,
+    borderTopWidth: 1,
+    borderTopColor: CCS_CREST_COLORS.crestRule,
+    paddingTop: CCS_CREST_SPACING.sm,
+    marginTop: 2,
   },
   metaText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: '600',
     color: CCS_CREST_COLORS.inkMuted,
   },
   mutedText: {
-    fontSize: 14,
+    fontSize: 13.5,
     color: CCS_CREST_COLORS.inkMuted,
+    textAlign: 'center',
+  },
+  fieldGroup: {
+    gap: 6,
   },
   fieldLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: CCS_CREST_COLORS.inkPrimary,
-    marginBottom: CCS_CREST_SPACING.xs,
+    ...CCS_CREST_TYPOGRAPHY.microLabel,
+    color: CCS_CREST_COLORS.inkMuted,
   },
   input: {
     borderWidth: 1,
     borderColor: CCS_CREST_COLORS.crestRuleStrong,
     borderRadius: CCS_CREST_RADII.md,
-    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    backgroundColor: CCS_CREST_COLORS.inputBg,
     color: CCS_CREST_COLORS.inkPrimary,
     paddingHorizontal: CCS_CREST_SPACING.md,
     paddingVertical: 10,
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
-    marginBottom: CCS_CREST_SPACING.md,
+    minHeight: CCS_CREST_SIZES.inputHeight,
+    fontSize: 14,
   },
   multilineInput: {
-    minHeight: 88,
+    minHeight: 92,
     textAlignVertical: 'top',
   },
   actionRow: {
     flexDirection: 'row',
     gap: CCS_CREST_SPACING.sm,
+    marginTop: CCS_CREST_SPACING.xs,
+  },
+  actionFlex: {
+    flex: 1,
   },
   primaryButton: {
-    backgroundColor: CCS_CREST_COLORS.crestNavy,
-    borderRadius: CCS_CREST_RADII.pill,
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    backgroundColor: CCS_CREST_COLORS.heroBlue,
+    borderRadius: CCS_CREST_RADII.md,
+    minHeight: CCS_CREST_SIZES.inputHeight,
     paddingHorizontal: CCS_CREST_SPACING.lg,
     justifyContent: 'center',
     alignItems: 'center',
+    ...CCS_CREST_SHADOWS.primaryButton,
   },
   primaryButtonText: {
     color: CCS_CREST_COLORS.paperWhite,
@@ -586,8 +619,8 @@ const styles = StyleSheet.create({
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderColor: CCS_CREST_COLORS.crestRuleStrong,
     borderWidth: 1,
-    borderRadius: CCS_CREST_RADII.pill,
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    borderRadius: CCS_CREST_RADII.md,
+    minHeight: CCS_CREST_SIZES.inputHeight,
     paddingHorizontal: CCS_CREST_SPACING.lg,
     justifyContent: 'center',
     alignItems: 'center',
@@ -597,10 +630,16 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontSize: 14,
   },
+  errorBanner: {
+    backgroundColor: CCS_CREST_COLORS.absentCrimsonSoft,
+    borderColor: CCS_CREST_COLORS.absentCrimsonBorder,
+    borderWidth: 1,
+    borderRadius: CCS_CREST_RADII.md,
+    padding: CCS_CREST_SPACING.md,
+  },
   errorText: {
     color: CCS_CREST_COLORS.absentCrimson,
     fontSize: 13,
     fontWeight: '600',
-    marginBottom: CCS_CREST_SPACING.sm,
   },
 });

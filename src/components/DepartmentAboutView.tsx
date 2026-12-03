@@ -26,8 +26,10 @@ import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
   CCS_CREST_RADII,
+  CCS_CREST_SHADOWS,
   CCS_CREST_SIZES,
   CCS_CREST_SPACING,
+  CCS_CREST_TYPOGRAPHY,
 } from '../theme/ccsCrest';
 
 export interface DepartmentAboutViewProps {
@@ -553,15 +555,26 @@ export function DepartmentAboutView({
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      <View style={styles.innerColumn}>
-      <View style={styles.sheet} testID="department-about-view">
-        <View style={styles.sectionBlock}>
-          <Text style={styles.displayTitle} testID="department-title">
-            {departmentInfo.title}
+      <View style={styles.innerColumn} testID="department-about-view">
+        <View style={styles.card}>
+          <View style={styles.heroBannerRow}>
+            <View style={styles.deptIconTile} accessibilityElementsHidden>
+              <ShieldIcon size={22} color={CCS_CREST_COLORS.heroBlue} />
+            </View>
+            <View style={styles.heroTitleCol}>
+              <Text style={styles.displayTitle} testID="department-title">
+                {departmentInfo.title}
+              </Text>
+              <Text style={styles.metaText}>
+                {`Updated ${formatManilaDate(departmentInfo.updated_at)}`}
+              </Text>
+            </View>
+          </View>
+
+          <Text style={styles.bodyText} testID="department-about-body">
+            {departmentInfo.about_markdown}
           </Text>
-          <Text style={styles.metaText}>
-            {`Updated ${formatManilaDate(departmentInfo.updated_at)}`}
-          </Text>
+
           {canEdit ? (
             <Pressable
               style={({ pressed }) => [
@@ -581,60 +594,77 @@ export function DepartmentAboutView({
           ) : null}
         </View>
 
-        <View style={[styles.sectionBlock, styles.sectionRule]}>
-          <View style={styles.sectionHeadingRow}>
-            <ShieldIcon size={16} color={CCS_CREST_COLORS.crestNavy} />
-            <Text style={styles.sectionHeading}>Overview</Text>
-          </View>
-          <Text style={styles.bodyText} testID="department-about-body">
-            {departmentInfo.about_markdown}
-          </Text>
-        </View>
-
-        <View style={[styles.sectionBlock, styles.sectionRule]}>
+        <View style={styles.card}>
           <Text style={styles.sectionHeading}>Leadership & Faculty</Text>
           {departmentInfo.leadership_json.length === 0 ? (
             <Text style={styles.mutedText}>No leadership entries listed.</Text>
           ) : (
-            departmentInfo.leadership_json.map((leader, index) => (
-              <View
-                key={`${leader.name}-${leader.title}-${index}`}
-                style={[styles.ledgerRow, index > 0 && styles.rowRule]}
-              >
-                <Text style={styles.rowTitle}>{leader.name}</Text>
-                <Text style={styles.bodyText}>{leader.title}</Text>
-                {leader.email ? (
-                  <Text style={styles.mutedText}>{leader.email}</Text>
-                ) : null}
-              </View>
-            ))
+            departmentInfo.leadership_json.map((leader, index) => {
+              const initials = leader.name
+                .trim()
+                .split(/\s+/)
+                .slice(0, 2)
+                .map((p) => p.charAt(0).toUpperCase())
+                .join('');
+              return (
+                <View
+                  key={`${leader.name}-${leader.title}-${index}`}
+                  style={[styles.leaderRow, index > 0 && styles.rowRule]}
+                >
+                  <View style={styles.leaderAvatar} accessibilityElementsHidden>
+                    <Text style={styles.leaderAvatarText}>
+                      {initials || 'CS'}
+                    </Text>
+                  </View>
+                  <View style={styles.leaderMeta}>
+                    <Text style={styles.rowTitle}>{leader.name}</Text>
+                    <Text style={styles.bodyText}>{leader.title}</Text>
+                    {leader.email ? (
+                      <Text style={styles.mutedText}>{leader.email}</Text>
+                    ) : null}
+                  </View>
+                </View>
+              );
+            })
           )}
         </View>
 
-        <View style={[styles.sectionBlock, styles.sectionRule]}>
+        <View style={styles.card}>
           <Text style={styles.sectionHeading}>Contact Details</Text>
           {contacts.length === 0 ? (
             <Text style={styles.mutedText}>No contact details listed.</Text>
           ) : (
-            contacts.map((contact, index) => (
-              <View
-                key={`${contact.label}-${index}`}
-                style={[styles.ledgerRow, index > 0 && styles.rowRule]}
-              >
-                <View style={styles.contactLabelRow}>
-                  {contact.label.toLowerCase().includes('email') ? (
-                    <MailIcon size={14} color={CCS_CREST_COLORS.circuitBlue} />
-                  ) : (
-                    <MapPinIcon size={14} color={CCS_CREST_COLORS.circuitBlue} />
-                  )}
-                  <Text style={styles.fieldLabel}>{contact.label}</Text>
-                </View>
-                <Text style={styles.bodyText}>{contact.value}</Text>
-              </View>
-            ))
+            <View style={styles.contactGrid}>
+              {contacts.map((contact, index) => {
+                const isEmail = contact.label.toLowerCase().includes('email');
+                return (
+                  <View
+                    key={`${contact.label}-${index}`}
+                    style={styles.contactTile}
+                  >
+                    <View
+                      style={styles.contactIconTile}
+                      accessibilityElementsHidden
+                    >
+                      {isEmail ? (
+                        <MailIcon size={16} color={CCS_CREST_COLORS.heroBlue} />
+                      ) : (
+                        <MapPinIcon
+                          size={16}
+                          color={CCS_CREST_COLORS.heroBlue}
+                        />
+                      )}
+                    </View>
+                    <View style={styles.contactTileBody}>
+                      <Text style={styles.fieldLabel}>{contact.label}</Text>
+                      <Text style={styles.contactValue}>{contact.value}</Text>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
           )}
         </View>
-      </View>
       </View>
     </ScrollView>
   );
@@ -642,66 +672,127 @@ export function DepartmentAboutView({
 
 const styles = StyleSheet.create({
   content: {
-    padding: CCS_CREST_SPACING.xl,
-    paddingBottom: CCS_CREST_SPACING.xxl,
+    paddingHorizontal: CCS_CREST_SPACING.xl,
+    paddingTop: CCS_CREST_SPACING.lg,
+    paddingBottom: CCS_CREST_SPACING.xxxl,
   },
   innerColumn: {
     width: '100%',
     maxWidth: CCS_CREST_SIZES.maxContentWidth,
     alignSelf: 'center',
+    gap: CCS_CREST_SPACING.lg,
   },
   pressed: {
     opacity: CCS_CREST_INTERACTION.pressedOpacity,
   },
   primaryButtonPressed: {
-    backgroundColor: CCS_CREST_COLORS.circuitBlue,
+    backgroundColor: CCS_CREST_COLORS.heroBlueDeep,
   },
   buttonDisabled: {
     opacity: CCS_CREST_INTERACTION.disabledOpacity,
   },
   sheet: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderRadius: CCS_CREST_RADII.lg,
+    borderRadius: CCS_CREST_RADII.xl,
     borderWidth: 1,
     borderColor: CCS_CREST_COLORS.crestRule,
-    padding: CCS_CREST_SPACING.lg,
+    padding: CCS_CREST_SPACING.xl,
+    ...CCS_CREST_SHADOWS.card,
   },
-  sectionBlock: {
-    paddingVertical: CCS_CREST_SPACING.md,
+  card: {
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    borderRadius: CCS_CREST_RADII.xl,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.crestRule,
+    padding: CCS_CREST_SPACING.xl,
+    gap: CCS_CREST_SPACING.md,
+    ...CCS_CREST_SHADOWS.card,
   },
-  sectionRule: {
-    borderTopWidth: 1,
-    borderTopColor: CCS_CREST_COLORS.crestRule,
+  heroBannerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: CCS_CREST_SPACING.md,
+  },
+  deptIconTile: {
+    width: 48,
+    height: 48,
+    borderRadius: CCS_CREST_RADII.md,
+    backgroundColor: CCS_CREST_COLORS.circuitTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroTitleCol: {
+    flex: 1,
+    gap: 2,
   },
   displayTitle: {
-    fontSize: 22,
+    fontSize: 19,
     fontWeight: '700',
+    lineHeight: 25,
     color: CCS_CREST_COLORS.inkPrimary,
-    marginBottom: CCS_CREST_SPACING.xs,
   },
   headline: {
-    fontSize: 17,
-    fontWeight: '700',
+    ...CCS_CREST_TYPOGRAPHY.headline,
     color: CCS_CREST_COLORS.inkPrimary,
     marginBottom: CCS_CREST_SPACING.md,
   },
   sectionHeading: {
-    fontSize: 15,
+    ...CCS_CREST_TYPOGRAPHY.title,
+    fontSize: 16,
+    color: CCS_CREST_COLORS.inkPrimary,
+  },
+  leaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: CCS_CREST_SPACING.md,
+    paddingVertical: CCS_CREST_SPACING.sm,
+  },
+  leaderAvatar: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: CCS_CREST_COLORS.circuitTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  leaderAvatarText: {
+    fontSize: 13,
     fontWeight: '700',
-    color: CCS_CREST_COLORS.crestNavy,
-    marginBottom: CCS_CREST_SPACING.sm,
+    color: CCS_CREST_COLORS.heroBlue,
   },
-  sectionHeadingRow: {
+  leaderMeta: {
+    flex: 1,
+    gap: 2,
+  },
+  contactGrid: {
+    gap: CCS_CREST_SPACING.sm,
+  },
+  contactTile: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginBottom: CCS_CREST_SPACING.sm,
+    gap: CCS_CREST_SPACING.md,
+    backgroundColor: CCS_CREST_COLORS.inputBg,
+    borderRadius: CCS_CREST_RADII.md,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.crestRule,
+    padding: CCS_CREST_SPACING.md,
   },
-  contactLabelRow: {
-    flexDirection: 'row',
+  contactIconTile: {
+    width: 38,
+    height: 38,
+    borderRadius: CCS_CREST_RADII.sm,
+    backgroundColor: CCS_CREST_COLORS.circuitTint,
     alignItems: 'center',
-    gap: 6,
-    marginBottom: CCS_CREST_SPACING.xs,
+    justifyContent: 'center',
+  },
+  contactTileBody: {
+    flex: 1,
+    gap: 2,
+  },
+  contactValue: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: CCS_CREST_COLORS.inkPrimary,
   },
   rowTitle: {
     fontSize: 15,
@@ -709,8 +800,7 @@ const styles = StyleSheet.create({
     color: CCS_CREST_COLORS.inkPrimary,
   },
   bodyText: {
-    fontSize: 14,
-    lineHeight: 21,
+    ...CCS_CREST_TYPOGRAPHY.body,
     color: CCS_CREST_COLORS.inkSecondary,
   },
   metaText: {
@@ -722,36 +812,32 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: CCS_CREST_COLORS.inkMuted,
   },
-  ledgerRow: {
-    paddingVertical: CCS_CREST_SPACING.sm,
-  },
   rowRule: {
     borderTopWidth: 1,
     borderTopColor: CCS_CREST_COLORS.crestRule,
   },
   fieldLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: CCS_CREST_COLORS.inkPrimary,
-    marginBottom: CCS_CREST_SPACING.xs,
+    ...CCS_CREST_TYPOGRAPHY.microLabel,
+    color: CCS_CREST_COLORS.inkMuted,
+    marginBottom: 4,
   },
   input: {
     borderWidth: 1,
     borderColor: CCS_CREST_COLORS.crestRuleStrong,
     borderRadius: CCS_CREST_RADII.md,
-    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    backgroundColor: CCS_CREST_COLORS.inputBg,
     color: CCS_CREST_COLORS.inkPrimary,
     paddingHorizontal: CCS_CREST_SPACING.md,
     paddingVertical: 10,
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    minHeight: CCS_CREST_SIZES.inputHeight,
     marginBottom: CCS_CREST_SPACING.md,
+    fontSize: 14,
   },
   multilineInput: {
     minHeight: 88,
     textAlignVertical: 'top',
   },
   inlineEditButton: {
-    marginTop: CCS_CREST_SPACING.md,
     alignSelf: 'flex-start',
   },
   actionRow: {
@@ -760,12 +846,13 @@ const styles = StyleSheet.create({
     marginTop: CCS_CREST_SPACING.sm,
   },
   primaryButton: {
-    backgroundColor: CCS_CREST_COLORS.crestNavy,
-    borderRadius: CCS_CREST_RADII.pill,
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    backgroundColor: CCS_CREST_COLORS.heroBlue,
+    borderRadius: CCS_CREST_RADII.md,
+    minHeight: CCS_CREST_SIZES.inputHeight,
     paddingHorizontal: CCS_CREST_SPACING.lg,
     justifyContent: 'center',
     alignItems: 'center',
+    ...CCS_CREST_SHADOWS.primaryButton,
   },
   primaryButtonText: {
     color: CCS_CREST_COLORS.paperWhite,
@@ -776,8 +863,8 @@ const styles = StyleSheet.create({
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderColor: CCS_CREST_COLORS.crestRuleStrong,
     borderWidth: 1,
-    borderRadius: CCS_CREST_RADII.pill,
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    borderRadius: CCS_CREST_RADII.md,
+    minHeight: CCS_CREST_SIZES.inputHeight,
     paddingHorizontal: CCS_CREST_SPACING.lg,
     justifyContent: 'center',
     alignItems: 'center',

@@ -3,6 +3,7 @@ export * from './auth';
 export * from './core-schema';
 export * from './dept-org';
 export * from './events';
+export * from './forms';
 export * from './gmetrix';
 export * from './identity-crypto';
 export * from './media-upload';
