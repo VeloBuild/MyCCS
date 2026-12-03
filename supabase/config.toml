@@ -68,7 +68,7 @@ schema_paths = []
 enabled = true
 # Specifies an ordered list of seed files to load during db reset.
 # Supports glob patterns relative to supabase directory: "./seeds/*.sql"
-sql_paths = ["./seed.sql", "./development/*.sql"]
+sql_paths = ["./seed.sql"]
 
 [db.network_restrictions]
 # Enable management of network restrictions.
@@ -124,11 +124,6 @@ file_size_limit = "50MiB"
 # allowed_mime_types = ["image/png", "image/jpeg"]
 # objects_path = "./images"
 
-[storage.buckets.org-media]
-public = true
-file_size_limit = "5MiB"
-allowed_mime_types = ["image/webp"]
-
 # Allow connections via S3 compatible clients
 [storage.s3_protocol]
 enabled = true
@@ -165,7 +160,7 @@ site_url = "http://127.0.0.1:3000"
 # The public URL that Auth serves on. Defaults to the API external URL with `/auth/v1` appended.
 # external_url = ""
 # A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
-additional_redirect_urls = ["https://127.0.0.1:3000", "http://127.0.0.1:5173", "http://localhost:5173"]
+additional_redirect_urls = ["https://127.0.0.1:3000"]
 # How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
 jwt_expiry = 3600
 # JWT issuer URL. If not set, defaults to auth.external_url.
@@ -389,21 +384,8 @@ inspector_port = 8083
 # The Deno major version to use.
 deno_version = 2
 
-[edge_runtime.secrets]
-SUPABASE_JWT_ISSUER = "http://127.0.0.1:54321/auth/v1"
-SUPABASE_PUBLIC_URL = "http://127.0.0.1:54321"
-
-[functions.compress-image]
-verify_jwt = false
-
-[functions.import-gmetrix-keys]
-verify_jwt = false
-
-[functions.my-certification-keys]
-verify_jwt = false
-
-[functions.sync-attendance-scans]
-verify_jwt = false
+# [edge_runtime.secrets]
+# secret_key = "env(SECRET_VALUE)"
 
 [analytics]
 enabled = true
