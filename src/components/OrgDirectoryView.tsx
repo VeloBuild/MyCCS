@@ -1,12 +1,15 @@
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import type { Organization, OrgMembership } from '../../shared/core-schema';
 import {
   buildOrganizationTree,
   getMembershipForOrg,
   getOrgInitials,
 } from '../../shared/dept-org';
+import { ChevronIcon } from './AppIcons';
+import { AnimatedPressable } from './MotionPrimitives';
 import {
   CCS_CREST_COLORS,
+  CCS_CREST_INTERACTION,
   CCS_CREST_RADII,
   CCS_CREST_SIZES,
   CCS_CREST_SPACING,
@@ -81,9 +84,15 @@ function OrgRow({
   const badge = resolveMembershipBadge(membership);
 
   return (
-    <Pressable
-      style={[styles.orgRow, isSubOrg && styles.subOrgRow]}
+    <AnimatedPressable
+      scaleTo={0.985}
+      style={({ pressed }) => [
+        styles.orgRow,
+        isSubOrg && styles.subOrgRow,
+        pressed && styles.orgRowPressed,
+      ]}
       onPress={() => onSelectOrg(org.id)}
+      accessibilityRole="button"
       testID={`org-row-${org.id}`}
     >
       {org.logo_url ? (
@@ -143,7 +152,10 @@ function OrgRow({
           </Text>
         ) : null}
       </View>
-    </Pressable>
+      <View style={styles.chevronWrap} accessibilityElementsHidden>
+        <ChevronIcon size={16} color={CCS_CREST_COLORS.inkMuted} />
+      </View>
+    </AnimatedPressable>
   );
 }
 
@@ -156,6 +168,7 @@ export function OrgDirectoryView({
 
   return (
     <ScrollView contentContainerStyle={styles.content} testID="org-directory-view">
+      <View style={styles.innerColumn}>
       {tree.length === 0 ? (
         <View style={styles.sheet} testID="org-directory-empty">
           <Text style={styles.emptyText}>No active organizations found.</Text>
@@ -186,6 +199,7 @@ export function OrgDirectoryView({
           </View>
         ))
       )}
+      </View>
     </ScrollView>
   );
 }
@@ -194,6 +208,11 @@ const styles = StyleSheet.create({
   content: {
     padding: CCS_CREST_SPACING.xl,
     paddingBottom: CCS_CREST_SPACING.xxl,
+  },
+  innerColumn: {
+    width: '100%',
+    maxWidth: CCS_CREST_SIZES.maxContentWidth,
+    alignSelf: 'center',
     gap: CCS_CREST_SPACING.lg,
   },
   sheet: {
@@ -210,13 +229,16 @@ const styles = StyleSheet.create({
     paddingVertical: CCS_CREST_SPACING.md,
     minHeight: CCS_CREST_SIZES.minTouchHeight,
   },
+  orgRowPressed: {
+    opacity: CCS_CREST_INTERACTION.pressedOpacity,
+  },
   subOrgWrapper: {
     borderTopWidth: 1,
     borderTopColor: CCS_CREST_COLORS.crestRule,
     paddingLeft: CCS_CREST_SPACING.lg,
   },
   subOrgRow: {
-    borderLeftWidth: 2,
+    borderLeftWidth: 1,
     borderLeftColor: CCS_CREST_COLORS.crestRuleStrong,
     paddingLeft: CCS_CREST_SPACING.md,
   },
@@ -255,6 +277,10 @@ const styles = StyleSheet.create({
   },
   orgMeta: {
     flex: 1,
+  },
+  chevronWrap: {
+    alignSelf: 'center',
+    paddingLeft: CCS_CREST_SPACING.xs,
   },
   titleRow: {
     flexDirection: 'row',
