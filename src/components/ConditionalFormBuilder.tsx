@@ -43,6 +43,7 @@ export interface ConditionalFormBuilderProps {
     title: string;
     schema_json: FormSchemaJson;
     is_active: boolean;
+    createNew?: boolean;
   }) => Promise<boolean> | Promise<void> | void;
   onCancel?: () => void;
 }
@@ -129,6 +130,36 @@ function defaultEqualsForController(
   }
 }
 
+function reconcileChoiceDependent(
+  field: DraftField,
+  controller: DraftField
+): DraftField {
+  if (!field.visibleIf || field.visibleIf.fieldId !== controller.id) {
+    return field;
+  }
+  const trimmedOptions = controller.options
+    .map((opt) => opt.trim())
+    .filter((opt) => opt.length > 0);
+  const currentEquals = field.visibleIf.equals;
+  if (
+    typeof currentEquals === 'string' &&
+    trimmedOptions.includes(currentEquals)
+  ) {
+    return { ...field, pendingOptionIndex: null };
+  }
+  return {
+    ...field,
+    visibleIf:
+      trimmedOptions.length > 0
+        ? {
+            fieldId: controller.id,
+            equals: trimmedOptions[0],
+          }
+        : null,
+    pendingOptionIndex: null,
+  };
+}
+
 function reconcileDependentVisibleIf(
   fields: readonly DraftField[],
   changedController: DraftField
@@ -144,26 +175,8 @@ function reconcileDependentVisibleIf(
 
     switch (changedController.type) {
       case 'single_choice':
-      case 'multi_choice': {
-        const trimmedOptions = changedController.options
-          .map((opt) => opt.trim())
-          .filter((opt) => opt.length > 0);
-        const currentEquals = field.visibleIf.equals;
-        if (
-          typeof currentEquals === 'string' &&
-          trimmedOptions.includes(currentEquals)
-        ) {
-          return field;
-        }
-        return {
-          ...field,
-          visibleIf: {
-            fieldId: changedController.id,
-            equals: trimmedOptions[0] ?? '',
-          },
-          pendingOptionIndex: null,
-        };
-      }
+      case 'multi_choice':
+        return reconcileChoiceDependent(field, changedController);
       case 'rating_1_5': {
         const currentEquals = field.visibleIf.equals;
         if (
@@ -362,36 +375,49 @@ export function ConditionalFormBuilder({
   const handleRemoveOption = (fieldId: string, optIndex: number) => {
     setValidationError(null);
     setFields((prev) => {
-      let updatedTarget: DraftField | null = null;
-      const nextFields = prev.map((field) => {
+      const target = prev.find((field) => field.id === fieldId);
+      if (!target) {
+        return prev;
+      }
+      const removedTrimmed = (target.options[optIndex] ?? '').trim();
+      const updatedTarget: DraftField = {
+        ...target,
+        options: target.options.filter((_, itemIdx) => itemIdx !== optIndex),
+      };
+
+      return prev.map((field) => {
         if (field.id === fieldId) {
-          updatedTarget = {
-            ...field,
-            options: field.options.filter((_, itemIdx) => itemIdx !== optIndex),
-          };
           return updatedTarget;
         }
-        if (
-          field.visibleIf?.fieldId === fieldId &&
-          field.pendingOptionIndex !== null &&
-          field.pendingOptionIndex !== undefined
-        ) {
-          if (field.pendingOptionIndex === optIndex) {
-            return { ...field, pendingOptionIndex: null };
+        if (field.visibleIf?.fieldId !== fieldId) {
+          return field;
+        }
+
+        const pendingIdx = field.pendingOptionIndex;
+        if (pendingIdx !== null && pendingIdx !== undefined) {
+          if (optIndex === pendingIdx) {
+            return reconcileChoiceDependent(
+              { ...field, pendingOptionIndex: null },
+              updatedTarget
+            );
           }
-          if (field.pendingOptionIndex > optIndex) {
+          if (optIndex < pendingIdx) {
             return {
               ...field,
-              pendingOptionIndex: field.pendingOptionIndex - 1,
+              pendingOptionIndex: pendingIdx - 1,
             };
           }
+          return field;
+        }
+
+        if (
+          removedTrimmed.length > 0 &&
+          field.visibleIf.equals === removedTrimmed
+        ) {
+          return reconcileChoiceDependent(field, updatedTarget);
         }
         return field;
       });
-      if (!updatedTarget) {
-        return prev;
-      }
-      return reconcileDependentVisibleIf(nextFields, updatedTarget);
     });
   };
 
@@ -456,21 +482,20 @@ export function ConditionalFormBuilder({
     );
   };
 
-  const handleSave = () => {
-    if (saving) {
-      return;
-    }
-
+  const validateDraft = (): {
+    title: string;
+    schema_json: FormSchemaJson;
+  } | null => {
     const trimmedTitle = title.trim();
     if (trimmedTitle.length === 0) {
       setValidationError('Form title is required.');
-      return;
+      return null;
     }
     if (trimmedTitle.length > MAX_FORM_TITLE_LENGTH) {
       setValidationError(
         `Form title must be at most ${MAX_FORM_TITLE_LENGTH} characters.`
       );
-      return;
+      return null;
     }
 
     const candidateSchema = {
@@ -488,14 +513,30 @@ export function ConditionalFormBuilder({
       setValidationError(
         `${prefix}${issue?.message ?? 'Form definition is invalid.'}`
       );
-      return;
+      return null;
     }
 
     setValidationError(null);
-    void onSave({
+    return {
       title: trimmedTitle,
       schema_json: parsed.data,
-      is_active: isActive,
+    };
+  };
+
+  const handleSave = (createNew = false) => {
+    if (saving) {
+      return;
+    }
+    const validated = validateDraft();
+    if (!validated) {
+      return;
+    }
+
+    void onSave({
+      title: validated.title,
+      schema_json: validated.schema_json,
+      is_active: createNew ? true : isActive,
+      ...(createNew ? { createNew: true } : {}),
     });
   };
 
@@ -1071,7 +1112,7 @@ export function ConditionalFormBuilder({
             saving && styles.disabledControl,
           ]}
           disabled={saving}
-          onPress={handleSave}
+          onPress={() => handleSave(false)}
           accessibilityRole="button"
           accessibilityLabel="Save Form"
           accessibilityState={{ disabled: saving }}
@@ -1089,6 +1130,26 @@ export function ConditionalFormBuilder({
             <Text style={styles.primaryButtonText}>Save Form</Text>
           )}
         </Pressable>
+
+        {initialForm !== null && !initialForm.is_active ? (
+          <Pressable
+            style={({ pressed }) => [
+              styles.secondaryButton,
+              pressed && !saving && styles.pressed,
+              saving && styles.disabledControl,
+            ]}
+            disabled={saving}
+            onPress={() => handleSave(true)}
+            accessibilityRole="button"
+            accessibilityLabel="Create New Active Form"
+            accessibilityState={{ disabled: saving }}
+            testID="form-builder-create-new"
+          >
+            <Text style={styles.secondaryButtonText}>
+              Create New Active Form
+            </Text>
+          </Pressable>
+        ) : null}
 
         {onCancel ? (
           <Pressable

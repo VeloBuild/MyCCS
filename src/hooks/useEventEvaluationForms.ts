@@ -29,6 +29,7 @@ export interface SaveEvaluationFormInput {
   title: string;
   schema_json: FormSchemaJson;
   is_active: boolean;
+  createNew?: boolean;
 }
 
 export interface UseEventEvaluationFormsResult {
@@ -54,7 +55,8 @@ function isStaleFormErrorMessage(message: string): boolean {
     lower.includes('active membership form') ||
     lower.includes('active evaluation form') ||
     lower.includes('active post-event evaluation form') ||
-    lower.includes('has changed since it was loaded')
+    lower.includes('has changed since it was loaded') ||
+    lower.includes('updated by another officer')
   );
 }
 
@@ -345,28 +347,33 @@ export function useEventEvaluationForms({
         eventId,
         async (targetEventId, activeClient, epoch) => {
           const currentForm = formRef.current;
+          const isCreating = currentForm === null || input.createNew === true;
           try {
-            if (currentForm === null && !organizationId) {
+            if (isCreating && !organizationId) {
               throw new Error(
                 'Organization ID is required to create an evaluation form.'
               );
             }
 
-            const saved =
-              currentForm === null
-                ? await createForm(activeClient, {
-                    organization_id: organizationId as string,
-                    event_id: targetEventId,
-                    form_type: 'post_event',
+            const saved = isCreating
+              ? await createForm(activeClient, {
+                  organization_id: organizationId as string,
+                  event_id: targetEventId,
+                  form_type: 'post_event',
+                  title: input.title,
+                  schema_json: input.schema_json,
+                  is_active: input.is_active,
+                })
+              : await updateForm(
+                  activeClient,
+                  currentForm.id,
+                  {
                     title: input.title,
                     schema_json: input.schema_json,
                     is_active: input.is_active,
-                  })
-                : await updateForm(activeClient, currentForm.id, {
-                    title: input.title,
-                    schema_json: input.schema_json,
-                    is_active: input.is_active,
-                  });
+                  },
+                  { expectedUpdatedAt: currentForm.updated_at }
+                );
 
             if (
               mountedRef.current &&
@@ -375,9 +382,12 @@ export function useEventEvaluationForms({
             ) {
               loadReqIdRef.current += 1;
               setForm(saved);
+              if (isCreating) {
+                setMySubmission(null);
+              }
               setLoading(false);
               setActionMessage(
-                currentForm === null
+                isCreating
                   ? 'Evaluation form created.'
                   : 'Evaluation form updated.'
               );
@@ -392,9 +402,14 @@ export function useEventEvaluationForms({
               mutationEpochRef.current === epoch &&
               activeEventIdRef.current === targetEventId
             ) {
-              setErrorMessage(
-                formatFormServiceError(err, 'Failed to save evaluation form.')
+              const message = formatFormServiceError(
+                err,
+                'Failed to save evaluation form.'
               );
+              setErrorMessage(message);
+              if (isStaleFormErrorMessage(message)) {
+                void runReload({ preserveError: true });
+              }
             }
             return false;
           }
@@ -403,7 +418,7 @@ export function useEventEvaluationForms({
 
       return outcome.acquired ? outcome.value : false;
     },
-    [canManage, eventId, organizationId, refreshMetrics, runMutation]
+    [canManage, eventId, organizationId, refreshMetrics, runMutation, runReload]
   );
 
   const submitEvaluation = useCallback(

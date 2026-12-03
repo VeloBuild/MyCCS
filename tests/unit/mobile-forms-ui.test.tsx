@@ -378,6 +378,9 @@ describe('spec-07 mobile forms and metrics UI', () => {
     );
 
     expect(screen.getByTestId('event-metrics-total-responses')).toBeTruthy();
+    expect(
+      screen.getByTestId('event-metrics-total-responses').props.children
+    ).toBe('Responses (Current Form): 2');
     expect(screen.getByText(/4\.5/)).toBeTruthy();
     expect(screen.getByText('Zod')).toBeTruthy();
     expect(screen.getByText(/100%/)).toBeTruthy();
@@ -1411,5 +1414,270 @@ describe('spec-07 mobile forms and metrics UI', () => {
     // Newly submitted pending membership must NOT be overwritten
     expect(hubScreen.getByTestId('org-application-pending-card')).toBeTruthy();
     expect(hubScreen.getByTestId('org-detail-membership-badge')).toBeTruthy();
+  });
+
+  it('ConditionalFormBuilder preserves pendingOptionIndex across unrelated option deletion and offers Create New Active Form when initialForm is inactive', async () => {
+    const onSave = jest.fn().mockResolvedValue(true);
+    const inactiveFourOptionForm: Form = {
+      ...SAMPLE_MEMBERSHIP_FORM,
+      is_active: false,
+      schema_json: {
+        version: 1,
+        fields: [
+          {
+            id: 'q1',
+            type: 'single_choice',
+            label: 'Track',
+            required: true,
+            options: ['A', 'B', 'C', 'D'],
+          },
+          {
+            id: 'q2',
+            type: 'short_text',
+            label: 'Details for B',
+            required: true,
+            visibleIf: { fieldId: 'q1', equals: 'B' },
+          },
+        ],
+      },
+    };
+
+    const screen = await render(
+      <ConditionalFormBuilder
+        formType="membership"
+        initialForm={inactiveFourOptionForm}
+        saving={false}
+        onSave={onSave}
+      />
+    );
+
+    // Clear option B (index 1), delete unrelated option D (index 3 > 1), then delete option A (index 0 < 1), then type B2 -> q2.visibleIf.equals must update to B2
+    await fireEvent.changeText(screen.getByLabelText('Question 1 option 2'), '');
+    await fireEvent.press(
+      screen.getByLabelText('Remove question 1 option 4')
+    );
+    await fireEvent.press(
+      screen.getByLabelText('Remove question 1 option 1')
+    );
+    await fireEvent.changeText(
+      screen.getByLabelText('Question 1 option 1'),
+      'B2'
+    );
+
+    // Inactive form exposes Create New Active Form button which calls onSave with is_active: true and createNew: true
+    const createNewBtn = screen.getByTestId('form-builder-create-new');
+    await fireEvent.press(createNewBtn);
+
+    await waitFor(() => {
+      expect(onSave).toHaveBeenCalledTimes(1);
+    });
+    expect(onSave.mock.calls[0][0]).toEqual({
+      title: inactiveFourOptionForm.title,
+      is_active: true,
+      createNew: true,
+      schema_json: {
+        version: 1,
+        fields: [
+          {
+            id: 'q1',
+            type: 'single_choice',
+            label: 'Track',
+            required: true,
+            options: ['B2', 'C'],
+          },
+          {
+            id: 'q2',
+            type: 'short_text',
+            label: 'Details for B',
+            required: true,
+            visibleIf: { fieldId: 'q1', equals: 'B2' },
+          },
+        ],
+      },
+    });
+
+    // Active form must NOT show Create New Active Form button
+    const activeScreen = await render(
+      <ConditionalFormBuilder
+        formType="membership"
+        initialForm={SAMPLE_MEMBERSHIP_FORM}
+        saving={false}
+        onSave={jest.fn()}
+      />
+    );
+    expect(activeScreen.queryByTestId('form-builder-create-new')).toBeNull();
+  });
+
+  it('OrgDetailView hides formless submit when membership form is paused and shows server error when paused org rejects formless submit', async () => {
+    const studentActor: RbacActor = {
+      profileId: STUDENT_ID,
+      role: 'student',
+      memberships: [],
+    };
+    const pausedForm: Form = {
+      ...SAMPLE_MEMBERSHIP_FORM,
+      is_active: false,
+    };
+
+    const pausedScreen = await render(
+      <OrgDetailView
+        organization={SAMPLE_ORG}
+        allOrganizations={[SAMPLE_ORG]}
+        memberships={[]}
+        announcements={[]}
+        actor={studentActor}
+        panel="apply"
+        onBack={jest.fn()}
+        onSelectOrg={jest.fn()}
+        onChangePanel={jest.fn()}
+        onUpdateOrg={jest.fn().mockResolvedValue(undefined)}
+        onCreatePost={jest.fn().mockResolvedValue(undefined)}
+        membershipForms={{
+          form: pausedForm,
+          mySubmission: null,
+          applications: [],
+          loading: false,
+          mutating: false,
+          errorMessage: null,
+          actionMessage: null,
+          fieldErrors: {},
+          onReload: jest.fn(),
+          onLoadApplications: jest.fn(),
+          onSaveForm: jest.fn().mockResolvedValue(true),
+          onSubmitApplication: jest.fn().mockResolvedValue(true),
+          onReviewApplication: jest.fn().mockResolvedValue(true),
+          onClearMessages: jest.fn(),
+        }}
+      />
+    );
+
+    expect(pausedScreen.getByTestId('org-apply-paused-notice')).toBeTruthy();
+    expect(
+      pausedScreen.getByText(
+        'Membership applications are currently paused by organization officers.'
+      )
+    ).toBeTruthy();
+    expect(pausedScreen.queryByTestId('org-formless-apply-submit')).toBeNull();
+
+    // When orgForm === null (e.g. student only queries active forms) and server rejects paused org, errorMessage renders clearly
+    const rejectedFormlessScreen = await render(
+      <OrgDetailView
+        organization={SAMPLE_ORG}
+        allOrganizations={[SAMPLE_ORG]}
+        memberships={[]}
+        announcements={[]}
+        actor={studentActor}
+        panel="apply"
+        onBack={jest.fn()}
+        onSelectOrg={jest.fn()}
+        onChangePanel={jest.fn()}
+        onUpdateOrg={jest.fn().mockResolvedValue(undefined)}
+        onCreatePost={jest.fn().mockResolvedValue(undefined)}
+        membershipForms={{
+          form: null,
+          mySubmission: null,
+          applications: [],
+          loading: false,
+          mutating: false,
+          errorMessage: 'Membership applications are paused for this organization.',
+          actionMessage: null,
+          fieldErrors: {},
+          onReload: jest.fn(),
+          onLoadApplications: jest.fn(),
+          onSaveForm: jest.fn().mockResolvedValue(true),
+          onSubmitApplication: jest.fn().mockResolvedValue(false),
+          onReviewApplication: jest.fn().mockResolvedValue(true),
+          onClearMessages: jest.fn(),
+        }}
+      />
+    );
+
+    expect(
+      rejectedFormlessScreen.getByTestId('org-apply-error')
+    ).toBeTruthy();
+    expect(
+      rejectedFormlessScreen.getByText(
+        'Membership applications are paused for this organization.'
+      )
+    ).toBeTruthy();
+  });
+
+  it('EventsAndAttendanceView remounts ConditionalFormRenderer when form.updated_at changes, clearing stale draft answers', async () => {
+    const studentActor: RbacActor = {
+      profileId: STUDENT_ID,
+      role: 'student',
+      memberships: [],
+    };
+    const evalFormV1: Form = {
+      ...SAMPLE_EVAL_FORM,
+      updated_at: '2026-12-01T00:00:00.000Z',
+    };
+    const evalFormV2: Form = {
+      ...SAMPLE_EVAL_FORM,
+      updated_at: '2026-12-02T00:00:00.000Z',
+    };
+    const onSubmitEvaluation = jest.fn().mockResolvedValue(true);
+
+    const makeProps = (form: Form) => ({
+      view: { kind: 'detail' as const, eventId: EVENT_ID },
+      events: [SAMPLE_EVENT],
+      organizations: [SAMPLE_ORG],
+      actor: studentActor,
+      loading: false,
+      mutating: false,
+      errorMessage: null,
+      actionMessage: null,
+      attendanceRecords: [
+        {
+          id: '88888888-8888-4888-8888-888888888888',
+          event_id: EVENT_ID,
+          student_profile_id: STUDENT_ID,
+          checked_in_at: '2026-12-01T01:05:00.000Z',
+          checked_out_at: '2026-12-01T03:00:00.000Z',
+          checkout_source: 'scan' as const,
+          status: 'present' as const,
+        },
+      ],
+      attendanceLoading: false,
+      onNavigate: jest.fn(),
+      onRegisterEvent: jest.fn(),
+      onCancelRegistration: jest.fn(),
+      onCreateEvent: jest.fn(),
+      onUpdateEvent: jest.fn(),
+      onFinalizeAutoCheckout: jest.fn(),
+      evaluationForms: {
+        form,
+        mySubmission: null,
+        metrics: null,
+        loading: false,
+        mutating: false,
+        errorMessage: null,
+        actionMessage: null,
+        fieldErrors: {},
+        onSaveForm: jest.fn().mockResolvedValue(true),
+        onSubmitEvaluation,
+        onRefreshMetrics: jest.fn(),
+        onClearMessages: jest.fn(),
+      },
+    });
+
+    const screen = await render(
+      <EventsAndAttendanceView {...makeProps(evalFormV1)} />
+    );
+
+    await fireEvent.press(
+      screen.getByLabelText('Overall Rating rating 2 of 5')
+    );
+    const textInput = screen.getByLabelText('What can we improve?');
+    await fireEvent.changeText(textInput, 'Draft answer from v1');
+    expect(textInput.props.value).toBe('Draft answer from v1');
+
+    await screen.rerender(<EventsAndAttendanceView {...makeProps(evalFormV2)} />);
+
+    expect(screen.queryByLabelText('What can we improve?')).toBeNull();
+    expect(
+      screen.getByLabelText('Overall Rating rating 2 of 5').props
+        .accessibilityState.selected
+    ).toBe(false);
   });
 });

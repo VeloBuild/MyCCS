@@ -55,11 +55,11 @@ Students MUST be able to submit an event's active `post_event` evaluation form a
 - **THEN** the database rejects the submission with privilege error `42501`
 
 ### Requirement: PostgreSQL Host Evaluation Metrics Aggregation (`FR-FORM-03`, `ADR-010`)
-Host organization officers and admins MUST be able to retrieve aggregated post-event evaluation metrics computed in PostgreSQL, including total response count, per-question `rating_1_5` average and rating distribution, per-option counts and percentages for `single_choice` and `multi_choice`, and bounded `short_text` responses.
+Host organization officers and admins MUST be able to retrieve aggregated post-event evaluation metrics via `get_event_evaluation_metrics` scoped to the event's active `post_event` form (or latest deactivated `post_event` form if none is active), so `totalResponses` always matches the reported form's question `answeredCount`, percentages, rating distributions, and `short_text` responses.
 
 #### Scenario: Host officer fetches aggregated post-event evaluation metrics
-- **WHEN** an approved host organization officer or `admin` calls the event evaluation metrics RPC after multiple students submit evaluations (including conditional fields skipped by some respondents)
-- **THEN** PostgreSQL returns accurate `totalResponses`, `answeredCount`, `averageRating` and 1-5 counts/percentages for `rating_1_5` fields, option counts and percentages for `single_choice`/`multi_choice` fields, and non-empty `short_text` responses
+- **WHEN** an approved host organization officer or `admin` calls `get_event_evaluation_metrics` after multiple students submit evaluations for the event's active `post_event` form (or latest deactivated `post_event` form if none is active), including conditional fields skipped by some respondents
+- **THEN** PostgreSQL returns `totalResponses` and per-question metrics scoped to that selected form, with accurate `answeredCount`, `averageRating` and 1-5 counts/percentages for `rating_1_5` fields, option counts and percentages for `single_choice`/`multi_choice` fields, and non-empty `short_text` responses matching the reported form's `answeredCount` and percentages
 
 #### Scenario: Student or unrelated officer attempts to read host evaluation metrics
 - **WHEN** a `student` or an officer of an unrelated organization calls the event evaluation metrics RPC

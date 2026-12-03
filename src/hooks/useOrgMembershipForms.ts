@@ -34,6 +34,7 @@ export interface SaveMembershipFormInput {
   title: string;
   schema_json: FormSchemaJson;
   is_active: boolean;
+  createNew?: boolean;
 }
 
 export interface UseOrgMembershipFormsResult {
@@ -62,7 +63,8 @@ function isStaleFormErrorMessage(message: string): boolean {
     lower.includes('form_id') ||
     lower.includes('active membership form') ||
     lower.includes('active evaluation form') ||
-    lower.includes('has changed since it was loaded')
+    lower.includes('has changed since it was loaded') ||
+    lower.includes('updated by another officer')
   );
 }
 
@@ -406,22 +408,27 @@ export function useOrgMembershipForms({
         organizationId,
         async (targetOrgId, activeClient, epoch) => {
           const currentForm = formRef.current;
+          const isCreating = currentForm === null || input.createNew === true;
           try {
-            const saved =
-              currentForm === null
-                ? await createForm(activeClient, {
-                    organization_id: targetOrgId,
-                    event_id: null,
-                    form_type: 'membership',
+            const saved = isCreating
+              ? await createForm(activeClient, {
+                  organization_id: targetOrgId,
+                  event_id: null,
+                  form_type: 'membership',
+                  title: input.title,
+                  schema_json: input.schema_json,
+                  is_active: input.is_active,
+                })
+              : await updateForm(
+                  activeClient,
+                  currentForm.id,
+                  {
                     title: input.title,
                     schema_json: input.schema_json,
                     is_active: input.is_active,
-                  })
-                : await updateForm(activeClient, currentForm.id, {
-                    title: input.title,
-                    schema_json: input.schema_json,
-                    is_active: input.is_active,
-                  });
+                  },
+                  { expectedUpdatedAt: currentForm.updated_at }
+                );
 
             if (
               mountedRef.current &&
@@ -430,9 +437,12 @@ export function useOrgMembershipForms({
             ) {
               loadReqIdRef.current += 1;
               setForm(saved);
+              if (isCreating) {
+                setMySubmission(null);
+              }
               setLoading(false);
               setActionMessage(
-                currentForm === null
+                isCreating
                   ? 'Membership form created.'
                   : 'Membership form updated.'
               );
@@ -444,9 +454,14 @@ export function useOrgMembershipForms({
               mutationEpochRef.current === epoch &&
               activeOrgIdRef.current === targetOrgId
             ) {
-              setErrorMessage(
-                formatFormServiceError(err, 'Failed to save membership form.')
+              const message = formatFormServiceError(
+                err,
+                'Failed to save membership form.'
               );
+              setErrorMessage(message);
+              if (isStaleFormErrorMessage(message)) {
+                void runReload({ preserveError: true });
+              }
             }
             return false;
           }
@@ -455,7 +470,7 @@ export function useOrgMembershipForms({
 
       return outcome.acquired ? outcome.value : false;
     },
-    [organizationId, runMutation]
+    [organizationId, runMutation, runReload]
   );
 
   const submitApplication = useCallback(

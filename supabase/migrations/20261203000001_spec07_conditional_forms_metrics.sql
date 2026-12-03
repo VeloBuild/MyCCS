@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS public.forms (
   organization_id uuid NOT NULL REFERENCES public.organizations(id) ON DELETE RESTRICT,
   event_id uuid NULL REFERENCES public.events(id) ON DELETE CASCADE,
   form_type text NOT NULL CHECK (form_type IN ('membership', 'post_event')),
-  title text NOT NULL CHECK (length(btrim(title)) >= 1 AND length(btrim(title)) <= 200),
+  title text NOT NULL CHECK (length(btrim(title, E' \t\r\n\f\v')) >= 1 AND length(btrim(title, E' \t\r\n\f\v')) <= 200),
   schema_json jsonb NOT NULL,
   is_active boolean NOT NULL DEFAULT true,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -207,7 +207,7 @@ BEGIN
         USING ERRCODE = '23514';
     END IF;
 
-    IF length(btrim(v_field ->> 'label')) < 1 OR length(btrim(v_field ->> 'label')) > 200 THEN
+    IF length(btrim(v_field ->> 'label', E' \t\r\n\f\v')) < 1 OR length(btrim(v_field ->> 'label', E' \t\r\n\f\v')) > 200 THEN
       RAISE EXCEPTION 'Form field % label must be 1..200 trimmed characters', v_field_id
         USING ERRCODE = '23514';
     END IF;
@@ -229,7 +229,7 @@ BEGIN
 
       IF v_field ? 'placeholder' THEN
         IF jsonb_typeof(v_field -> 'placeholder') <> 'string'
-           OR length(btrim(v_field ->> 'placeholder')) > 120 THEN
+           OR length(btrim(v_field ->> 'placeholder', E' \t\r\n\f\v')) > 120 THEN
           RAISE EXCEPTION 'short_text field % placeholder must be a string <= 120 chars', v_field_id
             USING ERRCODE = '23514';
         END IF;
@@ -262,14 +262,14 @@ BEGIN
             USING ERRCODE = '23514';
         END IF;
 
-        v_opt_text := btrim(v_opt_elem #>> '{}');
+        v_opt_text := btrim(v_opt_elem #>> '{}', E' \t\r\n\f\v');
         IF length(v_opt_text) < 1 OR length(v_opt_text) > 120 THEN
           RAISE EXCEPTION 'Choice field % options must be 1..120 trimmed characters', v_field_id
             USING ERRCODE = '23514';
         END IF;
       END LOOP;
 
-      SELECT count(DISTINCT btrim(opt_text))::integer
+      SELECT count(DISTINCT btrim(opt_text, E' \t\r\n\f\v'))::integer
         INTO v_distinct_opts
       FROM jsonb_array_elements_text(v_options) AS opt(opt_text);
 
@@ -312,7 +312,7 @@ BEGIN
 
       v_equals := v_vis -> 'equals';
       IF jsonb_typeof(v_equals) = 'string' THEN
-        v_equals_text := btrim(v_equals #>> '{}');
+        v_equals_text := btrim(v_equals #>> '{}', E' \t\r\n\f\v');
         IF length(v_equals_text) < 1 OR length(v_equals_text) > 1000 THEN
           RAISE EXCEPTION 'Field % visibleIf.equals string must be 1..1000 trimmed chars', v_field_id
             USING ERRCODE = '23514';
@@ -368,7 +368,7 @@ BEGIN
       IF jsonb_typeof(v_equals) <> 'string' OR NOT EXISTS (
         SELECT 1
         FROM jsonb_array_elements_text(v_target -> 'options') AS opt(opt_text)
-        WHERE btrim(opt.opt_text) = btrim(v_equals #>> '{}')
+        WHERE btrim(opt.opt_text, E' \t\r\n\f\v') = btrim(v_equals #>> '{}', E' \t\r\n\f\v')
       ) THEN
         RAISE EXCEPTION 'Field % visibleIf.equals must match one of target "%" options', v_field_id, v_vis_field_id
           USING ERRCODE = '23514';
@@ -379,7 +379,7 @@ BEGIN
           USING ERRCODE = '23514';
       END IF;
     ELSIF v_target_type = 'short_text' THEN
-      IF jsonb_typeof(v_equals) <> 'string' OR length(btrim(v_equals #>> '{}')) < 1 THEN
+      IF jsonb_typeof(v_equals) <> 'string' OR length(btrim(v_equals #>> '{}', E' \t\r\n\f\v')) < 1 THEN
         RAISE EXCEPTION 'Field % visibleIf.equals must be a non-empty string for short_text target "%"', v_field_id, v_vis_field_id
           USING ERRCODE = '23514';
       END IF;
@@ -406,18 +406,18 @@ AS $$
             jsonb_build_object(
               'id', f.val -> 'id',
               'type', f.val -> 'type',
-              'label', to_jsonb(btrim(f.val ->> 'label')),
+              'label', to_jsonb(btrim(f.val ->> 'label', E' \t\r\n\f\v')),
               'required', f.val -> 'required'
             )
             || CASE
               WHEN f.val ->> 'type' = 'short_text' AND (f.val ? 'placeholder') THEN
-                jsonb_build_object('placeholder', to_jsonb(btrim(f.val ->> 'placeholder')))
+                jsonb_build_object('placeholder', to_jsonb(btrim(f.val ->> 'placeholder', E' \t\r\n\f\v')))
               WHEN f.val ->> 'type' IN ('single_choice', 'multi_choice') THEN
                 jsonb_build_object(
                   'options',
                   COALESCE(
                     (
-                      SELECT jsonb_agg(to_jsonb(btrim(opt.val)) ORDER BY opt.ord)
+                      SELECT jsonb_agg(to_jsonb(btrim(opt.val, E' \t\r\n\f\v')) ORDER BY opt.ord)
                       FROM jsonb_array_elements_text(f.val -> 'options') WITH ORDINALITY AS opt(val, ord)
                     ),
                     '[]'::jsonb
@@ -433,7 +433,7 @@ AS $$
                     'fieldId', (f.val -> 'visibleIf') -> 'fieldId',
                     'equals', CASE
                       WHEN jsonb_typeof((f.val -> 'visibleIf') -> 'equals') = 'string' THEN
-                        to_jsonb(btrim((f.val -> 'visibleIf') ->> 'equals'))
+                        to_jsonb(btrim((f.val -> 'visibleIf') ->> 'equals', E' \t\r\n\f\v'))
                       ELSE
                         (f.val -> 'visibleIf') -> 'equals'
                     END
@@ -453,6 +453,25 @@ $$;
 
 REVOKE ALL ON FUNCTION myccs_internal.normalize_form_schema_json(jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION myccs_internal.normalize_form_schema_json(jsonb) TO authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION myccs_internal.org_has_membership_form(p_org_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT p_org_id IS NOT NULL
+    AND EXISTS (
+      SELECT 1
+      FROM public.forms f
+      WHERE f.organization_id = p_org_id
+        AND f.form_type = 'membership'
+    );
+$$;
+
+REVOKE ALL ON FUNCTION myccs_internal.org_has_membership_form(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION myccs_internal.org_has_membership_form(uuid) TO authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.validate_and_prune_form_answers(
   p_schema jsonb,
@@ -537,13 +556,13 @@ BEGIN
             v_is_visible := (
               jsonb_typeof(v_ctrl_val) = 'string'
               AND jsonb_typeof(v_equals) = 'string'
-              AND (v_ctrl_val #>> '{}') = btrim(v_equals #>> '{}')
+              AND (v_ctrl_val #>> '{}') = btrim(v_equals #>> '{}', E' \t\r\n\f\v')
             );
           ELSIF v_ctrl_type = 'single_choice' THEN
             v_is_visible := (
               jsonb_typeof(v_ctrl_val) = 'string'
               AND jsonb_typeof(v_equals) = 'string'
-              AND (v_ctrl_val #>> '{}') = btrim(v_equals #>> '{}')
+              AND (v_ctrl_val #>> '{}') = btrim(v_equals #>> '{}', E' \t\r\n\f\v')
             );
           ELSIF v_ctrl_type = 'multi_choice' THEN
             v_is_visible := (
@@ -552,7 +571,7 @@ BEGIN
               AND EXISTS (
                 SELECT 1
                 FROM jsonb_array_elements_text(v_ctrl_val) AS e(val)
-                WHERE e.val = btrim(v_equals #>> '{}')
+                WHERE e.val = btrim(v_equals #>> '{}', E' \t\r\n\f\v')
               )
             );
           ELSIF v_ctrl_type = 'rating_1_5' THEN
@@ -585,7 +604,7 @@ BEGIN
           RAISE EXCEPTION 'Answer for short_text field % must be a string', v_field_id
             USING ERRCODE = '22023';
         ELSE
-          v_trimmed := btrim(v_raw_val #>> '{}', E' \t\r\n');
+          v_trimmed := btrim(v_raw_val #>> '{}', E' \t\r\n\f\v');
           IF length(v_trimmed) = 0 THEN
             IF v_required THEN
               RAISE EXCEPTION 'Missing required answer for field %', v_field_id
@@ -611,7 +630,7 @@ BEGIN
             USING ERRCODE = '22023';
         ELSE
           v_str := v_raw_val #>> '{}';
-          IF length(btrim(v_str)) = 0 THEN
+          IF length(btrim(v_str, E' \t\r\n\f\v')) = 0 THEN
             IF v_required THEN
               RAISE EXCEPTION 'Missing required answer for field %', v_field_id
                 USING ERRCODE = '22023';
@@ -619,7 +638,7 @@ BEGIN
           ELSIF NOT EXISTS (
             SELECT 1
             FROM jsonb_array_elements_text(v_field -> 'options') AS opt(opt_text)
-            WHERE btrim(opt.opt_text) = v_str
+            WHERE btrim(opt.opt_text, E' \t\r\n\f\v') = v_str
           ) THEN
             RAISE EXCEPTION 'Invalid option selected for field %', v_field_id
               USING ERRCODE = '22023';
@@ -649,7 +668,7 @@ BEGIN
             IF NOT EXISTS (
               SELECT 1
               FROM jsonb_array_elements_text(v_field -> 'options') AS opt(opt_text)
-              WHERE btrim(opt.opt_text) = v_elem_text
+              WHERE btrim(opt.opt_text, E' \t\r\n\f\v') = v_elem_text
             ) THEN
               RAISE EXCEPTION 'Invalid option "%" for multi_choice field %', v_elem_text, v_field_id
                 USING ERRCODE = '22023';
@@ -754,7 +773,13 @@ DECLARE
   v_event_deleted_at timestamptz;
 BEGIN
   PERFORM myccs_internal.validate_form_schema_json(NEW.schema_json);
-  NEW.title := btrim(NEW.title);
+  IF NEW.title IS NOT NULL THEN
+    NEW.title := btrim(NEW.title, E' \t\r\n\f\v');
+    IF length(NEW.title) < 1 OR length(NEW.title) > 200 THEN
+      RAISE EXCEPTION 'Form title must be 1..200 trimmed characters'
+        USING ERRCODE = '23514';
+    END IF;
+  END IF;
   NEW.schema_json := myccs_internal.normalize_form_schema_json(NEW.schema_json);
 
   IF TG_OP = 'INSERT' THEN
@@ -836,7 +861,7 @@ CREATE OR REPLACE FUNCTION public.guard_org_memberships_submission_fk()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY INVOKER
-SET search_path = public
+SET search_path = public, myccs_internal
 AS $$
 BEGIN
   IF NEW.submission_id IS NOT NULL
@@ -862,19 +887,19 @@ BEGIN
     END IF;
   END IF;
 
-  IF TG_OP = 'INSERT'
-     AND current_user = 'authenticated'
-     AND NOT public.is_admin()
-     AND NEW.submission_id IS NULL THEN
-    IF EXISTS (
-      SELECT 1
-      FROM public.forms f
-      WHERE f.organization_id = NEW.organization_id
-        AND f.form_type = 'membership'
-        AND f.is_active = true
-    ) THEN
-      RAISE EXCEPTION 'This organization requires completing its active membership application form'
-        USING ERRCODE = '42501';
+  IF current_user = 'authenticated' AND NOT public.is_admin() THEN
+    IF TG_OP = 'INSERT' AND NEW.submission_id IS NULL THEN
+      IF myccs_internal.org_has_membership_form(NEW.organization_id) THEN
+        RAISE EXCEPTION 'This organization requires completing its membership application form while intake is open'
+          USING ERRCODE = '42501';
+      END IF;
+    ELSIF TG_OP = 'UPDATE' AND NEW.status IS DISTINCT FROM OLD.status THEN
+      IF OLD.status <> 'pending'
+         OR OLD.submission_id IS NOT NULL
+         OR myccs_internal.org_has_membership_form(OLD.organization_id) THEN
+        RAISE EXCEPTION 'Membership status changes must use review_org_membership_application'
+          USING ERRCODE = '42501';
+      END IF;
     END IF;
   END IF;
 
@@ -1117,6 +1142,16 @@ BEGIN
 
     v_submission_id := v_submission_row.id;
   ELSE
+    IF EXISTS (
+      SELECT 1
+      FROM public.forms f
+      WHERE f.organization_id = p_organization_id
+        AND f.form_type = 'membership'
+    ) THEN
+      RAISE EXCEPTION 'Membership applications are currently paused for this organization'
+        USING ERRCODE = '42501';
+    END IF;
+
     IF p_form_id IS NOT NULL THEN
       RAISE EXCEPTION 'No active membership form exists for this organization'
         USING ERRCODE = '22023';
@@ -1228,7 +1263,7 @@ BEGIN
         'membershipId', m.id,
         'organizationId', m.organization_id,
         'profileId', m.profile_id,
-        'displayName', btrim(extensions.pgp_sym_decrypt(p.full_name_enc, vk.pii_key)),
+        'displayName', btrim(extensions.pgp_sym_decrypt(p.full_name_enc, vk.pii_key), E' \t\r\n\f\v'),
         'role', m.role,
         'status', m.status,
         'submissionId', s.id,
@@ -1563,7 +1598,7 @@ BEGIN
   WITH selected_form AS MATERIALIZED (
     SELECT
       f.id,
-      btrim(f.title) AS title,
+      btrim(f.title, E' \t\r\n\f\v') AS title,
       f.is_active,
       f.schema_json
     FROM public.forms f
@@ -1577,7 +1612,7 @@ BEGIN
       f.ordinality::integer AS field_ord,
       f.val ->> 'id' AS field_id,
       f.val ->> 'type' AS field_type,
-      btrim(f.val ->> 'label') AS field_label,
+      btrim(f.val ->> 'label', E' \t\r\n\f\v') AS field_label,
       f.val -> 'options' AS field_options
     FROM selected_form sf
     CROSS JOIN LATERAL jsonb_array_elements(sf.schema_json -> 'fields') WITH ORDINALITY AS f(val, ordinality)
@@ -1643,7 +1678,7 @@ BEGIN
       ff.field_id,
       ff.field_type,
       opt.ordinality::integer AS opt_ord,
-      btrim(opt.val) AS option_label
+      btrim(opt.val, E' \t\r\n\f\v') AS option_label
     FROM form_fields ff
     CROSS JOIN LATERAL jsonb_array_elements_text(ff.field_options) WITH ORDINALITY AS opt(val, ordinality)
     WHERE ff.field_type IN ('single_choice', 'multi_choice')
@@ -1711,7 +1746,7 @@ BEGIN
   text_answers AS (
     SELECT
       ff.field_id,
-      btrim(s.answers_json ->> ff.field_id) AS text_val,
+      btrim(s.answers_json ->> ff.field_id, E' \t\r\n\f\v') AS text_val,
       row_number() OVER (
         PARTITION BY ff.field_id
         ORDER BY s.submitted_at DESC, s.id DESC
@@ -1721,7 +1756,7 @@ BEGIN
     JOIN submissions s ON s.answers_json ? ff.field_id
     WHERE ff.field_type = 'short_text'
       AND jsonb_typeof(s.answers_json -> ff.field_id) = 'string'
-      AND length(btrim(s.answers_json ->> ff.field_id)) > 0
+      AND length(btrim(s.answers_json ->> ff.field_id, E' \t\r\n\f\v')) > 0
   ),
   text_stats AS (
     SELECT

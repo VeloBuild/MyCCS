@@ -82,6 +82,7 @@ export interface EventEvaluationFormsBinding {
     title: string;
     schema_json: FormSchemaJson;
     is_active: boolean;
+    createNew?: boolean;
   }) => Promise<boolean> | Promise<void> | void;
   onSubmitEvaluation: (
     rawAnswers: Record<string, unknown>
@@ -1372,7 +1373,7 @@ export function EventsAndAttendanceView({
                 </>
               ) : (
                 <ConditionalFormRenderer
-                  key={`eval-${eventEvalForm.id}`}
+                  key={`eval-${eventEvalForm.id}-${eventEvalForm.updated_at}`}
                   title={eventEvalForm.title}
                   schema={eventEvalForm.schema_json}
                   submitting={evaluationForms.mutating}

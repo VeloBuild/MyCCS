@@ -74,6 +74,11 @@ Existing tables already define `public.organizations`, `public.org_memberships` 
   - `list_org_membership_applications` decrypts only `profiles.full_name_enc` as `displayName` using a `MATERIALIZED` `version_keys` CTE via `public.get_pii_encryption_key_for_version(key_version)` (never returning `student_id`, `email`, or `qr_token`).
   - `get_event_evaluation_metrics` returns strictly anonymized aggregates and free-text strings with zero `profile_id` or PII attribution.
 
+### 5. Per-Form Evaluation Metrics Scope (`get_event_evaluation_metrics`)
+- **Decision:** `get_event_evaluation_metrics` selects one `post_event` form for the event (the active `post_event` form, or the latest deactivated `post_event` form if none is active) and computes `totalResponses` and per-question metrics exclusively from `form_submissions` rows for that selected form.
+- **Alternatives Considered:** Counting `totalResponses` across all historical `post_event` forms for an event while displaying questions from only one form.
+- **Rationale:** Counting submissions from superseded forms in `totalResponses` causes denominator mismatches against the reported form's question `answeredCount` and percentages. Scoping both `totalResponses` and per-question metrics to the selected form keeps every reported count and percentage consistent (`principle-boundary-discipline`).
+
 ## Risks / Trade-offs
 
 - **Form edited after submissions exist** → `get_event_evaluation_metrics` aggregates over the current `schema_json` fields and safely ignores missing/mismatched legacy answer keys; existing `answers_json` rows remain untouched and immutable.

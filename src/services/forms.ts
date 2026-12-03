@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import {
+  IsoTimestampSchema,
   OrgMembershipStatusSchema,
   type OrgMembershipStatus,
 } from '../../shared/core-schema';
@@ -50,11 +51,16 @@ export class FormValidationError extends Error {
 
 export interface FormsQueryResult<T> {
   data: T | null;
-  error: { message: string } | null;
+  error: { message: string; code?: string } | null;
 }
 
 export interface FormsSingleTerminal {
   single(): PromiseLike<FormsQueryResult<unknown>>;
+}
+
+export interface FormsUpdateFilterChain {
+  eq(column: string, value: unknown): FormsUpdateFilterChain;
+  select(columns?: string): FormsSingleTerminal;
 }
 
 export interface FormsListTerminal
@@ -80,14 +86,7 @@ export interface FormsTableBuilder {
   insert(values: Record<string, unknown>): {
     select(columns?: string): FormsSingleTerminal;
   };
-  update(values: Record<string, unknown>): {
-    eq(
-      column: string,
-      value: unknown
-    ): {
-      select(columns?: string): FormsSingleTerminal;
-    };
-  };
+  update(values: Record<string, unknown>): FormsUpdateFilterChain;
 }
 
 export interface FormsSupabaseClient {
@@ -243,7 +242,8 @@ export async function createForm(
 export async function updateForm(
   client: FormsSupabaseClient,
   formId: string,
-  input: FormUpdateInput
+  input: FormUpdateInput,
+  options?: { expectedUpdatedAt?: string }
 ): Promise<Form> {
   const parsedFormId = parseAtBoundary(UuidSchema, formId, 'Invalid form ID.');
   const parsedInput = parseAtBoundary(
@@ -251,13 +251,39 @@ export async function updateForm(
     input,
     'Invalid form update input.'
   );
+  const parsedExpectedUpdatedAt =
+    options?.expectedUpdatedAt !== undefined
+      ? parseAtBoundary(
+          IsoTimestampSchema,
+          options.expectedUpdatedAt,
+          'Invalid expected updated_at timestamp.'
+        )
+      : undefined;
 
-  const { data, error } = await client
+  let query = client
     .from('forms')
     .update(parsedInput)
-    .eq('id', parsedFormId)
-    .select(FORM_COLUMNS)
-    .single();
+    .eq('id', parsedFormId);
+
+  if (parsedExpectedUpdatedAt !== undefined) {
+    query = query.eq('updated_at', parsedExpectedUpdatedAt);
+  }
+
+  const { data, error } = await query.select(FORM_COLUMNS).single();
+
+  if (parsedExpectedUpdatedAt !== undefined) {
+    const errMsg =
+      typeof error?.message === 'string' ? error.message.toLowerCase() : '';
+    const isNoRowsError =
+      error?.code === 'PGRST116' ||
+      errMsg.includes('0 rows') ||
+      errMsg.includes('cannot coerce');
+    if ((!error && !data) || isNoRowsError) {
+      throw new Error(
+        'This form was updated by another officer. Reload the form and try again.'
+      );
+    }
+  }
 
   if (error || !data) {
     throw toSupabaseError(error, 'Failed to update form.');

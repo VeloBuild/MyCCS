@@ -312,28 +312,28 @@ function createMockFormsClient(handlers: {
 
         update(values: Record<string, unknown>) {
           const eqs: Array<[string, unknown]> = [];
-          return {
+          const chain = {
             eq(column: string, value: unknown) {
               eqs.push([column, value]);
+              return chain;
+            },
+            select() {
               return {
-                select() {
-                  return {
-                    single() {
-                      updates.push({ relation, values, eqs });
-                      return Promise.resolve(
-                        handlers.onUpdate
-                          ? handlers.onUpdate(relation, values, eqs)
-                          : {
-                              data: null,
-                              error: { message: 'No update handler' },
-                            }
-                      );
-                    },
-                  };
+                single() {
+                  updates.push({ relation, values, eqs });
+                  return Promise.resolve(
+                    handlers.onUpdate
+                      ? handlers.onUpdate(relation, values, eqs)
+                      : {
+                          data: null,
+                          error: { message: 'No update handler' },
+                        }
+                  );
                 },
               };
             },
           };
+          return chain;
         },
       };
     },
@@ -740,6 +740,86 @@ describe('forms service', () => {
     await expect(
       fetchEventEvaluationMetrics(badMock.client, EVENT_A_ID)
     ).rejects.toThrow('Permission denied');
+  });
+
+  it('updateForm enforces optimistic expectedUpdatedAt check and throws conflict error on 0-row mismatch', async () => {
+    const staleTimestamp = '2026-12-03T10:00:00Z';
+    const updated = makeForm({ title: 'Optimistic Update' });
+
+    const okMock = createMockFormsClient({
+      onUpdate: () => ({ data: updated, error: null }),
+    });
+    const res = await updateForm(
+      okMock.client,
+      FORM_A_ID,
+      { title: 'Optimistic Update' },
+      { expectedUpdatedAt: staleTimestamp }
+    );
+    expect(res).toEqual(updated);
+    expect(okMock.updates[0].eqs).toEqual([
+      ['id', FORM_A_ID],
+      ['updated_at', staleTimestamp],
+    ]);
+
+    const pgrst116Mock = createMockFormsClient({
+      onUpdate: () => ({
+        data: null,
+        error: {
+          code: 'PGRST116',
+          message: 'JSON object requested, multiple (or no) rows returned',
+        },
+      }),
+    });
+    await expect(
+      updateForm(
+        pgrst116Mock.client,
+        FORM_A_ID,
+        { title: 'Stale Write' },
+        { expectedUpdatedAt: staleTimestamp }
+      )
+    ).rejects.toThrow(/updated by another officer/i);
+
+    const zeroRowsMock = createMockFormsClient({
+      onUpdate: () => ({
+        data: null,
+        error: { message: 'Cannot coerce the result to a single JSON object (0 rows)' },
+      }),
+    });
+    await expect(
+      updateForm(
+        zeroRowsMock.client,
+        FORM_A_ID,
+        { title: 'Stale Write' },
+        { expectedUpdatedAt: staleTimestamp }
+      )
+    ).rejects.toThrow(/updated by another officer/i);
+
+    const emptyDataMock = createMockFormsClient({
+      onUpdate: () => ({ data: null, error: null }),
+    });
+    await expect(
+      updateForm(
+        emptyDataMock.client,
+        FORM_A_ID,
+        { title: 'Stale Write' },
+        { expectedUpdatedAt: staleTimestamp }
+      )
+    ).rejects.toThrow(/updated by another officer/i);
+
+    const rlsErrorMock = createMockFormsClient({
+      onUpdate: () => ({
+        data: null,
+        error: { message: 'new row violates row-level security policy' },
+      }),
+    });
+    await expect(
+      updateForm(
+        rlsErrorMock.client,
+        FORM_A_ID,
+        { title: 'Blocked Write' },
+        { expectedUpdatedAt: staleTimestamp }
+      )
+    ).rejects.toThrow(/row-level security policy/i);
   });
 });
 
@@ -1292,6 +1372,119 @@ describe('useOrgMembershipForms hook', () => {
 
     await hook.unmount();
   });
+
+  it('saveForm enforces optimistic updated_at conflict reload and supports createNew replacement for inactive forms', async () => {
+    const initialUpdatedAt = '2026-12-03T10:00:00Z';
+    const reloadedUpdatedAt = '2026-12-03T10:05:00Z';
+    const initialInactiveForm = makeForm({
+      id: FORM_A_ID,
+      organization_id: ORG_A_ID,
+      title: 'Old Paused Form',
+      is_active: false,
+      updated_at: initialUpdatedAt,
+    });
+    const reloadedForm = makeForm({
+      id: FORM_A_ID,
+      organization_id: ORG_A_ID,
+      title: 'Officer B Edit',
+      is_active: false,
+      updated_at: reloadedUpdatedAt,
+    });
+    const replacementForm = makeForm({
+      id: FORM_B_ID,
+      organization_id: ORG_A_ID,
+      title: 'Replacement Active Form',
+      is_active: true,
+      updated_at: '2026-12-03T10:10:00Z',
+    });
+
+    let formSelectCount = 0;
+    const mock = createMockFormsClient({
+      onSelect: (query) => {
+        if (query.relation === 'forms') {
+          formSelectCount += 1;
+          return {
+            data: [formSelectCount === 1 ? initialInactiveForm : reloadedForm],
+            error: null,
+          };
+        }
+        return { data: [], error: null };
+      },
+      onRpc: (fn) => {
+        if (fn === 'list_org_membership_applications') {
+          return { data: [], error: null };
+        }
+        return { data: null, error: { message: 'Unexpected RPC' } };
+      },
+      onUpdate: () => ({
+        data: null,
+        error: { code: 'PGRST116', message: '0 rows' },
+      }),
+      onInsert: () => ({
+        data: replacementForm,
+        error: null,
+      }),
+    });
+
+    const hook = await renderHook(
+      (props: UseOrgMembershipFormsParams) => useOrgMembershipForms(props),
+      {
+        initialProps: {
+          client: mock.client,
+          organizationId: ORG_A_ID,
+          profileId: PROFILE_ID,
+          canManage: true,
+        },
+      }
+    );
+
+    await waitFor(() => {
+      expect(hook.result.current.form?.id).toBe(FORM_A_ID);
+    });
+
+    // Save existing form passes expectedUpdatedAt and triggers auto-reload on conflict
+    await act(async () => {
+      const ok = await hook.result.current.saveForm({
+        title: 'Officer A Edit',
+        schema_json: MEMBERSHIP_SCHEMA,
+        is_active: false,
+      });
+      expect(ok).toBe(false);
+    });
+
+    expect(mock.updates[0].eqs).toEqual([
+      ['id', FORM_A_ID],
+      ['updated_at', initialUpdatedAt],
+    ]);
+    expect(hook.result.current.errorMessage).toMatch(
+      /updated by another officer/i
+    );
+    await waitFor(() => {
+      expect(hook.result.current.form?.updated_at).toBe(reloadedUpdatedAt);
+      expect(hook.result.current.form?.title).toBe('Officer B Edit');
+    });
+    expect(hook.result.current.errorMessage).toMatch(
+      /updated by another officer/i
+    );
+
+    // createNew: true calls createForm even though an inactive form is loaded
+    await act(async () => {
+      const ok = await hook.result.current.saveForm({
+        title: 'Replacement Active Form',
+        schema_json: MEMBERSHIP_SCHEMA,
+        is_active: true,
+        createNew: true,
+      });
+      expect(ok).toBe(true);
+    });
+
+    expect(mock.inserts).toHaveLength(1);
+    expect(mock.updates).toHaveLength(1);
+    expect(hook.result.current.form).toEqual(replacementForm);
+    expect(hook.result.current.actionMessage).toBe('Membership form created.');
+
+    await hook.unmount();
+  });
 });
 
 describe('useEventEvaluationForms hook', () => {
@@ -1743,6 +1936,126 @@ describe('useEventEvaluationForms hook', () => {
     expect(hook.result.current.errorMessage).toBe(
       'Metrics RPC temporarily unavailable'
     );
+
+    await hook.unmount();
+  });
+
+  it('saveForm enforces optimistic updated_at conflict reload and supports createNew replacement for inactive evaluation forms', async () => {
+    const initialUpdatedAt = '2026-12-03T10:00:00Z';
+    const reloadedUpdatedAt = '2026-12-03T10:05:00Z';
+    const initialEvalForm = makeForm({
+      id: FORM_A_ID,
+      event_id: EVENT_A_ID,
+      form_type: 'post_event',
+      title: 'Paused Eval Form',
+      schema_json: EVALUATION_SCHEMA,
+      is_active: false,
+      updated_at: initialUpdatedAt,
+    });
+    const reloadedEvalForm = makeForm({
+      id: FORM_A_ID,
+      event_id: EVENT_A_ID,
+      form_type: 'post_event',
+      title: 'Concurrent Officer Eval Form',
+      schema_json: EVALUATION_SCHEMA,
+      is_active: false,
+      updated_at: reloadedUpdatedAt,
+    });
+    const replacementEvalForm = makeForm({
+      id: FORM_B_ID,
+      event_id: EVENT_A_ID,
+      form_type: 'post_event',
+      title: 'Replacement Active Eval Form',
+      schema_json: EVALUATION_SCHEMA,
+      is_active: true,
+      updated_at: '2026-12-03T10:10:00Z',
+    });
+
+    let formSelectCount = 0;
+    const mock = createMockFormsClient({
+      onSelect: (query) => {
+        if (query.relation === 'forms') {
+          formSelectCount += 1;
+          return {
+            data: [formSelectCount === 1 ? initialEvalForm : reloadedEvalForm],
+            error: null,
+          };
+        }
+        return { data: [], error: null };
+      },
+      onRpc: (fn) => {
+        if (fn === 'get_event_evaluation_metrics') {
+          return {
+            data: makeMetrics({ eventId: EVENT_A_ID, formId: FORM_A_ID }),
+            error: null,
+          };
+        }
+        return { data: null, error: { message: 'Unexpected RPC' } };
+      },
+      onUpdate: () => ({
+        data: null,
+        error: { code: 'PGRST116', message: '0 rows' },
+      }),
+      onInsert: () => ({
+        data: replacementEvalForm,
+        error: null,
+      }),
+    });
+
+    const hook = await renderHook(
+      (props: UseEventEvaluationFormsParams) => useEventEvaluationForms(props),
+      {
+        initialProps: {
+          client: mock.client,
+          eventId: EVENT_A_ID,
+          organizationId: ORG_A_ID,
+          profileId: PROFILE_ID,
+          canManage: true,
+        },
+      }
+    );
+
+    await waitFor(() => {
+      expect(hook.result.current.form?.id).toBe(FORM_A_ID);
+    });
+
+    await act(async () => {
+      const ok = await hook.result.current.saveForm({
+        title: 'Stale Eval Edit',
+        schema_json: EVALUATION_SCHEMA,
+        is_active: false,
+      });
+      expect(ok).toBe(false);
+    });
+
+    expect(mock.updates[0].eqs).toEqual([
+      ['id', FORM_A_ID],
+      ['updated_at', initialUpdatedAt],
+    ]);
+    expect(hook.result.current.errorMessage).toMatch(
+      /updated by another officer/i
+    );
+    await waitFor(() => {
+      expect(hook.result.current.form?.updated_at).toBe(reloadedUpdatedAt);
+      expect(hook.result.current.form?.title).toBe(
+        'Concurrent Officer Eval Form'
+      );
+    });
+
+    await act(async () => {
+      const ok = await hook.result.current.saveForm({
+        title: 'Replacement Active Eval Form',
+        schema_json: EVALUATION_SCHEMA,
+        is_active: true,
+        createNew: true,
+      });
+      expect(ok).toBe(true);
+    });
+
+    expect(mock.inserts).toHaveLength(1);
+    expect(mock.updates).toHaveLength(1);
+    expect(hook.result.current.form).toEqual(replacementEvalForm);
+    expect(hook.result.current.actionMessage).toBe('Evaluation form created.');
 
     await hook.unmount();
   });

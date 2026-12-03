@@ -174,7 +174,8 @@ BEGIN
 
   FOREACH v_fn IN ARRAY ARRAY[
     'myccs_internal.validate_form_schema_json(jsonb)',
-    'myccs_internal.normalize_form_schema_json(jsonb)'
+    'myccs_internal.normalize_form_schema_json(jsonb)',
+    'myccs_internal.org_has_membership_form(uuid)'
   ]
   LOOP
     IF to_regprocedure(v_fn) IS NULL THEN
@@ -191,6 +192,14 @@ BEGIN
       RAISE EXCEPTION 'authenticated and service_role must have EXECUTE on %', v_fn;
     END IF;
   END LOOP;
+
+  SELECT p.prosecdef
+    INTO v_secdef
+  FROM pg_proc p
+  WHERE p.oid = to_regprocedure('myccs_internal.org_has_membership_form(uuid)');
+  IF v_secdef IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'myccs_internal.org_has_membership_form(uuid) must be SECURITY DEFINER, got %', v_secdef;
+  END IF;
 
   IF to_regprocedure('public.validate_and_prune_form_answers(jsonb, jsonb)') IS NULL THEN
     RAISE EXCEPTION 'public.validate_and_prune_form_answers(jsonb, jsonb) must exist';
@@ -268,6 +277,7 @@ DECLARE
   v_other_org_id uuid := 'e7100000-0000-4000-8000-000000000002';
   v_no_form_org_id uuid := 'e7100000-0000-4000-8000-000000000003';
   v_deleted_org_id uuid := 'e7100000-0000-4000-8000-000000000004';
+  v_paused_org_id uuid := 'e7100000-0000-4000-8000-000000000005';
 
   v_onsite_event_id uuid := 'e7200000-0000-4000-8000-000000000001';
   v_online_started_event_id uuid := 'e7200000-0000-4000-8000-000000000002';
@@ -289,6 +299,8 @@ DECLARE
   v_trimmed_form_id uuid;
   v_trimmed_title text;
   v_trimmed_schema jsonb;
+  v_paused_form_id uuid;
+  v_paused_form_schema jsonb;
   v_eval_form_id uuid;
   v_online_eval_form_id uuid;
   v_future_eval_form_id uuid;
@@ -297,10 +309,13 @@ DECLARE
   v_app_res jsonb;
   v_app_res_b jsonb;
   v_app_res_no_form jsonb;
+  v_paused_app_res jsonb;
   v_membership_a_id uuid;
   v_submission_a_id uuid;
   v_membership_b_id uuid;
+  v_other_org_membership_a_id uuid;
   v_no_form_membership_c_id uuid;
+  v_paused_membership_d_id uuid;
   v_old_created_at timestamptz;
   v_new_created_at timestamptz;
   v_apps_list jsonb;
@@ -355,12 +370,14 @@ BEGIN
     (v_host_org_id, NULL, 'Spec07 Robotics Guild', 'Active host org with membership form', NULL),
     (v_other_org_id, NULL, 'Spec07 Other Org', 'Unrelated active org', NULL),
     (v_no_form_org_id, NULL, 'Spec07 Open Org', 'Active org without membership form', NULL),
-    (v_deleted_org_id, NULL, 'Spec07 Deleted Org', 'Soft deleted org', now())
+    (v_deleted_org_id, NULL, 'Spec07 Deleted Org', 'Soft deleted org', now()),
+    (v_paused_org_id, NULL, 'Spec07 Paused Form Org', 'Active org whose membership form gets paused', NULL)
   ON CONFLICT (id) DO NOTHING;
 
   INSERT INTO public.org_memberships (profile_id, organization_id, role, status)
   VALUES
     (v_host_officer, v_host_org_id, 'officer', 'approved'),
+    (v_host_officer, v_paused_org_id, 'officer', 'approved'),
     (v_other_officer, v_other_org_id, 'officer', 'approved')
   ON CONFLICT (profile_id, organization_id) DO NOTHING;
 
@@ -523,6 +540,12 @@ BEGIN
     '{"version":1,"fields":[{"id":"c1","type":"single_choice","label":"Pick","required":true,"options":["OnlyOne"]}]}'::jsonb,
     -- Duplicate choice options after trim
     '{"version":1,"fields":[{"id":"c1","type":"multi_choice","label":"Pick","required":false,"options":["Web","  Web  "]}]}'::jsonb,
+    -- Duplicate choice options after tab/newline trim
+    '{"version":1,"fields":[{"id":"c1","type":"multi_choice","label":"Pick","required":false,"options":["Web","\tWeb\n"]}]}'::jsonb,
+    -- Tab/newline-only field label
+    '{"version":1,"fields":[{"id":"tab_lbl","type":"short_text","label":"\t\n","required":true}]}'::jsonb,
+    -- Tab/newline-only visibleIf.equals on short_text
+    '{"version":1,"fields":[{"id":"src","type":"short_text","label":"Src","required":false},{"id":"dep","type":"short_text","label":"Dep","required":false,"visibleIf":{"fieldId":"src","equals":"\t\n"}}]}'::jsonb,
     -- Self-referencing visibleIf
     '{"version":1,"fields":[{"id":"s1","type":"short_text","label":"Self","required":false,"visibleIf":{"fieldId":"s1","equals":"x"}}]}'::jsonb,
     -- Chained 2-level visibleIf
@@ -546,6 +569,18 @@ BEGIN
       RAISE EXCEPTION 'Invalid schema_json should fail check_violation (23514): %', v_bad_schema;
     END IF;
   END LOOP;
+
+  -- Tab/newline/formfeed/vertical-tab-only form title must fail with 23514.
+  BEGIN
+    INSERT INTO public.forms (organization_id, form_type, title, schema_json)
+    VALUES (v_host_org_id, 'membership', E'\t\r\n\f\v', v_membership_schema);
+    v_blocked := false;
+  EXCEPTION WHEN check_violation THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'Whitespace-only form title must fail check_violation (23514)';
+  END IF;
 
   -- Host officer creates valid 4-type + 1-level visibleIf membership form.
   INSERT INTO public.forms (organization_id, form_type, title, schema_json, is_active)
@@ -573,12 +608,12 @@ BEGIN
   VALUES (
     v_host_org_id,
     'membership',
-    '  Untrimmed Title  ',
+    E'\t\n  Untrimmed Title  \r\f\v',
     '{
       "version": 1,
       "fields": [
-        { "id": "pick", "type": "single_choice", "label": "  Pick One  ", "required": true, "options": ["  Alpha  ", "  Beta  "] },
-        { "id": "note", "type": "short_text", "label": "  Details  ", "required": false, "placeholder": "  Optional hint  ", "visibleIf": { "fieldId": "pick", "equals": "  Alpha  " } },
+        { "id": "pick", "type": "single_choice", "label": "\t  Pick One  \n", "required": true, "options": ["\tAlpha\n", "  Beta  "] },
+        { "id": "note", "type": "short_text", "label": "  Details  ", "required": false, "placeholder": "\tOptional hint\r\n", "visibleIf": { "fieldId": "pick", "equals": "\tAlpha\n" } },
         { "id": "score", "type": "rating_1_5", "label": "  Score  ", "required": false },
         { "id": "perfect", "type": "short_text", "label": "  Why 5?  ", "required": false, "visibleIf": { "fieldId": "score", "equals": 5 } }
       ]
@@ -692,7 +727,8 @@ BEGIN
 
   -- Direct org_memberships INSERT with submission_id = NULL stays compatible with spec-02 when no active membership form exists.
   INSERT INTO public.org_memberships (profile_id, organization_id, role, status)
-  VALUES (v_student_a, v_other_org_id, 'member', 'pending');
+  VALUES (v_student_a, v_other_org_id, 'member', 'pending')
+  RETURNING id INTO v_other_org_membership_a_id;
 
   -- Direct org_memberships INSERT with submission_id = NULL is blocked when an active membership form exists (42501).
   BEGIN
@@ -1255,7 +1291,191 @@ BEGIN
     RAISE EXCEPTION 'Admin metrics for deactivated form failed: %', v_metrics;
   END IF;
 
+  -- 2h. Whitespace-padded short_text visibleIf parity, paused membership intake guard,
+  --     and officer direct org_memberships status UPDATE restriction.
+  PERFORM set_config('request.jwt.claim.sub', v_host_officer::text, true);
+  INSERT INTO public.forms (organization_id, form_type, title, schema_json, is_active)
+  VALUES (
+    v_paused_org_id,
+    'membership',
+    E'\tPaused Org Intake\n',
+    '{
+      "version": 1,
+      "fields": [
+        { "id": "keyword", "type": "short_text", "label": "\tKeyword\n", "required": true },
+        { "id": "followup", "type": "short_text", "label": "Followup", "required": true, "visibleIf": { "fieldId": "keyword", "equals": "\tOpenSesame\n" } }
+      ]
+    }'::jsonb,
+    true
+  )
+  RETURNING id, schema_json INTO v_paused_form_id, v_paused_form_schema;
+
+  IF (v_paused_form_schema -> 'fields' -> 1 -> 'visibleIf' ->> 'equals') IS DISTINCT FROM 'OpenSesame' THEN
+    RAISE EXCEPTION 'Tab-padded short_text visibleIf.equals must normalize on save: %', v_paused_form_schema;
+  END IF;
+
+  -- Trimmed short_text answer matches normalized visibleIf.equals and requires dependent followup.
+  PERFORM set_config('request.jwt.claim.sub', v_student_d::text, true);
+  BEGIN
+    PERFORM public.submit_org_membership_application(
+      v_paused_org_id,
+      v_paused_form_id,
+      jsonb_build_object('keyword', E'\tOpenSesame\n')
+    );
+    v_blocked := false;
+  EXCEPTION WHEN invalid_parameter_value THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'Tab-padded short_text trigger matching normalized visibleIf.equals must require followup (22023)';
+  END IF;
+
+  -- Tab/formfeed/vertical-tab-only required short_text answer is rejected (22023).
+  BEGIN
+    PERFORM public.submit_org_membership_application(
+      v_paused_org_id,
+      v_paused_form_id,
+      jsonb_build_object('keyword', E'\tOpenSesame\n', 'followup', E'\t\r\n\f\v')
+    );
+    v_blocked := false;
+  EXCEPTION WHEN invalid_parameter_value THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'Whitespace-only required short_text answer must fail with 22023';
+  END IF;
+
+  v_paused_app_res := public.submit_org_membership_application(
+    v_paused_org_id,
+    v_paused_form_id,
+    jsonb_build_object('keyword', E'\tOpenSesame\n', 'followup', E'\tReady to join\f\v')
+  );
+  v_paused_membership_d_id := (v_paused_app_res -> 'membership' ->> 'id')::uuid;
+  IF (v_paused_app_res -> 'submission' -> 'answers_json') IS DISTINCT FROM '{"keyword":"OpenSesame","followup":"Ready to join"}'::jsonb THEN
+    RAISE EXCEPTION 'Expected trimmed short_text answers matching visibleIf.equals, got %', v_paused_app_res;
+  END IF;
+
+  -- Pausing the membership form keeps intake closed for both RPC and direct org_memberships INSERT.
+  PERFORM set_config('request.jwt.claim.sub', v_host_officer::text, true);
+  UPDATE public.forms
+  SET is_active = false
+  WHERE id = v_paused_form_id;
+
+  PERFORM set_config('request.jwt.claim.sub', v_student_a::text, true);
+  BEGIN
+    PERFORM public.submit_org_membership_application(v_paused_org_id, NULL, '{}'::jsonb);
+    v_blocked := false;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'Paused membership form must reject formless submit_org_membership_application with 42501';
+  END IF;
+
+  BEGIN
+    PERFORM public.submit_org_membership_application(
+      v_paused_org_id,
+      v_paused_form_id,
+      '{"keyword":"OpenSesame","followup":"Still trying"}'::jsonb
+    );
+    v_blocked := false;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'Paused membership form must reject submit_org_membership_application with 42501';
+  END IF;
+
+  BEGIN
+    INSERT INTO public.org_memberships (profile_id, organization_id, role, status)
+    VALUES (v_student_a, v_paused_org_id, 'member', 'pending');
+    v_blocked := false;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'Paused membership form must reject direct org_memberships INSERT with 42501';
+  END IF;
+
+  -- Officers cannot bypass review_org_membership_application or reverse decisions on form-backed orgs or decided memberships.
+  PERFORM set_config('request.jwt.claim.sub', v_host_officer::text, true);
+  BEGIN
+    UPDATE public.org_memberships
+    SET status = 'approved'
+    WHERE id = v_membership_b_id;
+    v_blocked := false;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'Officer direct status UPDATE on active-form org must fail with 42501';
+  END IF;
+
+  BEGIN
+    UPDATE public.org_memberships
+    SET status = 'rejected'
+    WHERE id = v_membership_a_id;
+    v_blocked := false;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'Officer direct status reversal on approved membership must fail with 42501';
+  END IF;
+
+  BEGIN
+    UPDATE public.org_memberships
+    SET status = 'approved'
+    WHERE id = v_paused_membership_d_id;
+    v_blocked := false;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'Officer direct status UPDATE on paused-form org must fail with 42501';
+  END IF;
+
+  v_review_res := public.review_org_membership_application(v_paused_membership_d_id, 'approved');
+  IF (v_review_res -> 'membership' ->> 'status') IS DISTINCT FROM 'approved' THEN
+    RAISE EXCEPTION 'SECURITY DEFINER review_org_membership_application must succeed on paused-form org: %', v_review_res;
+  END IF;
+
+  BEGIN
+    UPDATE public.org_memberships
+    SET status = 'rejected'
+    WHERE id = v_paused_membership_d_id;
+    v_blocked := false;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'Officer direct status reversal after RPC review must fail with 42501';
+  END IF;
+
+  -- Formless spec-02 org still permits pending -> approved direct officer UPDATE, then blocks reversal.
+  PERFORM set_config('request.jwt.claim.sub', v_other_officer::text, true);
+  UPDATE public.org_memberships
+  SET status = 'approved'
+  WHERE id = v_other_org_membership_a_id;
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  IF v_count <> 1 THEN
+    RAISE EXCEPTION 'Formless spec-02 org must still allow pending direct officer UPDATE, updated %', v_count;
+  END IF;
+
+  BEGIN
+    UPDATE public.org_memberships
+    SET status = 'rejected'
+    WHERE id = v_other_org_membership_a_id;
+    v_blocked := false;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'Officer direct status reversal on formless org must fail with 42501';
+  END IF;
+
   -- Admin can review remaining pending membership (Student B).
+  PERFORM set_config('request.jwt.claim.sub', v_admin_id::text, true);
   v_review_res := public.review_org_membership_application(v_membership_b_id, 'approved');
   IF (v_review_res -> 'membership' ->> 'status') IS DISTINCT FROM 'approved' THEN
     RAISE EXCEPTION 'Admin review failed: %', v_review_res;

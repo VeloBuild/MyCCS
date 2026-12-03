@@ -70,6 +70,7 @@ export interface OrgMembershipFormsBinding {
     title: string;
     schema_json: FormSchemaJson;
     is_active: boolean;
+    createNew?: boolean;
   }) => Promise<boolean> | Promise<void> | void;
   onSubmitApplication: (
     rawAnswers: Record<string, unknown>
@@ -867,7 +868,7 @@ export function OrgDetailView({
               <Text style={styles.mutedText}>Loading application form...</Text>
             ) : orgForm && orgForm.is_active ? (
               <ConditionalFormRenderer
-                key={orgForm.id}
+                key={`${orgForm.id}-${orgForm.updated_at}`}
                 title={orgForm.title}
                 schema={orgForm.schema_json}
                 initialAnswers={orgMySubmission?.answers_json}
@@ -889,6 +890,24 @@ export function OrgDetailView({
                   }
                 }}
               />
+            ) : orgForm && !orgForm.is_active ? (
+              <View style={styles.formStack} testID="org-apply-paused-notice">
+                <Text style={styles.sectionHeading}>
+                  Applications Paused
+                </Text>
+                <Text style={styles.mutedText}>
+                  Membership applications are currently paused by organization officers.
+                </Text>
+                {membershipForms.errorMessage ? (
+                  <Text
+                    style={styles.errorText}
+                    accessibilityRole="alert"
+                    testID="org-apply-error"
+                  >
+                    {membershipForms.errorMessage}
+                  </Text>
+                ) : null}
+              </View>
             ) : (
               <View style={styles.formStack}>
                 <Text style={styles.sectionHeading}>
@@ -898,7 +917,11 @@ export function OrgDetailView({
                   No additional questions are required. Submit your request for officer review.
                 </Text>
                 {membershipForms.errorMessage ? (
-                  <Text style={styles.errorText}>
+                  <Text
+                    style={styles.errorText}
+                    accessibilityRole="alert"
+                    testID="org-apply-error"
+                  >
                     {membershipForms.errorMessage}
                   </Text>
                 ) : null}

@@ -202,9 +202,7 @@ export function EventEvaluationMetricsPanel({
                   style={styles.totalResponsesText}
                   testID="event-metrics-total-responses"
                 >
-                  {`${metrics.totalResponses} ${
-                    metrics.totalResponses === 1 ? 'response' : 'responses'
-                  }`}
+                  {`Responses (Current Form): ${metrics.totalResponses}`}
                 </Text>
               </View>
             ) : null}
