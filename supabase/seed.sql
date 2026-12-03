@@ -18,8 +18,7 @@ BEGIN
     FOREACH v_secret_name IN ARRAY ARRAY[
       'myccs_pii_encryption_key',
       'myccs_email_blind_pepper',
-      'myccs_qr_hmac_secret',
-      'myccs_cert_key_encryption_key'
+      'myccs_qr_hmac_secret'
     ]
     LOOP
       IF NOT EXISTS (SELECT 1 FROM vault.decrypted_secrets WHERE name = v_secret_name) THEN
@@ -29,13 +28,6 @@ BEGIN
         );
       END IF;
     END LOOP;
-
-    IF NOT EXISTS (SELECT 1 FROM vault.decrypted_secrets WHERE name = 'myccs_supabase_public_url') THEN
-      PERFORM vault.create_secret(
-        'http://127.0.0.1:54321',
-        'myccs_supabase_public_url'
-      );
-    END IF;
   END IF;
 
   SELECT id
