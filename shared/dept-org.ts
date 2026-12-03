@@ -18,6 +18,14 @@ export type OrganizationTreeNode = {
   subOrgs: Organization[];
 };
 
+export type OrgDetailPanel =
+  | 'posts'
+  | 'edit_org'
+  | 'new_post'
+  | 'apply'
+  | 'membership_form'
+  | 'applications';
+
 export type MobileHubRoute =
   | { tab: 'feed' }
   | { tab: 'department'; mode: 'view' | 'edit' }
@@ -25,7 +33,7 @@ export type MobileHubRoute =
       tab: 'orgs';
       view:
         | { kind: 'directory' }
-        | { kind: 'detail'; orgId: string; panel: 'posts' | 'edit_org' | 'new_post' };
+        | { kind: 'detail'; orgId: string; panel: OrgDetailPanel };
     }
   | {
       tab: 'events';
@@ -168,6 +176,15 @@ export function formatManilaDate(iso: string): string {
     return iso.slice(0, 10);
   }
   return new Date(parsedMs + MANILA_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+export function formatManilaDateTime(iso: string): string {
+  const parsedMs = Date.parse(iso);
+  if (Number.isNaN(parsedMs)) {
+    return iso;
+  }
+  const manila = new Date(parsedMs + MANILA_OFFSET_MS).toISOString();
+  return `${manila.slice(0, 10)} ${manila.slice(11, 16)} PHT`;
 }
 
 function compareAnnouncementsNewestFirst(a: Announcement, b: Announcement): number {

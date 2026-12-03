@@ -6,6 +6,7 @@ import {
   ExpoPushTokenSchema,
   PushPlatformSchema,
   parseNotificationDeepLink,
+  type ParsedNotificationDeepLinkRoute,
   type PushPlatform,
 } from '../../shared/gmetrix';
 
@@ -48,7 +49,7 @@ export interface LinkingLike {
   ): { remove(): void };
 }
 
-export type NotificationDeepLinkRoute = { tab: 'keys'; section: 'my_keys' };
+export type NotificationDeepLinkRoute = ParsedNotificationDeepLinkRoute;
 
 export function adaptPushTokensRpcClient(
   client: SupabaseClient
