@@ -21,8 +21,10 @@ import {
   formatManilaDate,
   normalizeDepartmentContacts,
 } from '../../shared/dept-org';
+import { MailIcon, MapPinIcon, ShieldIcon } from './AppIcons';
 import {
   CCS_CREST_COLORS,
+  CCS_CREST_INTERACTION,
   CCS_CREST_RADII,
   CCS_CREST_SIZES,
   CCS_CREST_SPACING,
@@ -371,7 +373,11 @@ function DepartmentEditForm({
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.content}>
+    <ScrollView
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
+      <View style={styles.innerColumn}>
       <View style={styles.sheet} testID="department-edit-form">
         <Text style={styles.headline}>
           {isCreating ? 'Add Department Info' : 'Edit Department Info'}
@@ -383,6 +389,7 @@ function DepartmentEditForm({
           value={title}
           onChangeText={setTitle}
           placeholder="College of Information Technology and Computer Science"
+          placeholderTextColor={CCS_CREST_COLORS.inkMuted}
           testID="dept-edit-title-input"
         />
 
@@ -393,6 +400,7 @@ function DepartmentEditForm({
           onChangeText={setAboutMarkdown}
           multiline
           placeholder="Department mission, programs, and office notes"
+          placeholderTextColor={CCS_CREST_COLORS.inkMuted}
           testID="dept-edit-about-input"
         />
 
@@ -405,6 +413,7 @@ function DepartmentEditForm({
             setContactOffice(value);
           }}
           placeholder="CCS Faculty Room, 3F"
+          placeholderTextColor={CCS_CREST_COLORS.inkMuted}
           testID="dept-edit-office-input"
         />
 
@@ -419,6 +428,7 @@ function DepartmentEditForm({
           autoCapitalize="none"
           keyboardType="email-address"
           placeholder="ccs@lpunetwork.edu.ph"
+          placeholderTextColor={CCS_CREST_COLORS.inkMuted}
           testID="dept-edit-email-input"
         />
 
@@ -431,20 +441,32 @@ function DepartmentEditForm({
           onChangeText={setLeadershipText}
           multiline
           placeholder="Dr. Maria Santos | Dean | maria.santos@lpunetwork.edu.ph"
+          placeholderTextColor={CCS_CREST_COLORS.inkMuted}
           testID="dept-edit-leadership-input"
         />
 
         {validationError ? (
-          <Text style={styles.errorText} testID="dept-form-error">
+          <Text
+            style={styles.errorText}
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            testID="dept-form-error"
+          >
             {validationError}
           </Text>
         ) : null}
 
         <View style={styles.actionRow}>
           <Pressable
-            style={styles.primaryButton}
+            style={({ pressed }) => [
+              styles.primaryButton,
+              pressed && styles.primaryButtonPressed,
+              busy && styles.buttonDisabled,
+            ]}
             onPress={() => void handleSubmit()}
             disabled={busy}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: busy }}
             testID="dept-save-button"
           >
             <Text style={styles.primaryButtonText}>
@@ -452,14 +474,21 @@ function DepartmentEditForm({
             </Text>
           </Pressable>
           <Pressable
-            style={styles.secondaryButton}
+            style={({ pressed }) => [
+              styles.secondaryButton,
+              pressed && styles.pressed,
+              busy && styles.buttonDisabled,
+            ]}
             onPress={onCancelEdit}
             disabled={busy}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: busy }}
             testID="dept-cancel-button"
           >
             <Text style={styles.secondaryButtonText}>Cancel</Text>
           </Pressable>
         </View>
+      </View>
       </View>
     </ScrollView>
   );
@@ -500,9 +529,16 @@ export function DepartmentAboutView({
           </Text>
           {canEdit ? (
             <Pressable
-              style={[styles.primaryButton, styles.inlineEditButton]}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                styles.inlineEditButton,
+                pressed && styles.primaryButtonPressed,
+                busy && styles.buttonDisabled,
+              ]}
               onPress={onEnterEdit}
               disabled={busy}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: busy }}
               testID="dept-create-button"
             >
               <Text style={styles.primaryButtonText}>Add Department Info</Text>
@@ -517,6 +553,7 @@ export function DepartmentAboutView({
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
+      <View style={styles.innerColumn}>
       <View style={styles.sheet} testID="department-about-view">
         <View style={styles.sectionBlock}>
           <Text style={styles.displayTitle} testID="department-title">
@@ -527,9 +564,16 @@ export function DepartmentAboutView({
           </Text>
           {canEdit ? (
             <Pressable
-              style={[styles.primaryButton, styles.inlineEditButton]}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                styles.inlineEditButton,
+                pressed && styles.primaryButtonPressed,
+                busy && styles.buttonDisabled,
+              ]}
               onPress={onEnterEdit}
               disabled={busy}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: busy }}
               testID="dept-edit-button"
             >
               <Text style={styles.primaryButtonText}>Edit Department Info</Text>
@@ -538,7 +582,10 @@ export function DepartmentAboutView({
         </View>
 
         <View style={[styles.sectionBlock, styles.sectionRule]}>
-          <Text style={styles.sectionHeading}>Overview</Text>
+          <View style={styles.sectionHeadingRow}>
+            <ShieldIcon size={16} color={CCS_CREST_COLORS.crestNavy} />
+            <Text style={styles.sectionHeading}>Overview</Text>
+          </View>
           <Text style={styles.bodyText} testID="department-about-body">
             {departmentInfo.about_markdown}
           </Text>
@@ -574,12 +621,20 @@ export function DepartmentAboutView({
                 key={`${contact.label}-${index}`}
                 style={[styles.ledgerRow, index > 0 && styles.rowRule]}
               >
-                <Text style={styles.fieldLabel}>{contact.label}</Text>
+                <View style={styles.contactLabelRow}>
+                  {contact.label.toLowerCase().includes('email') ? (
+                    <MailIcon size={14} color={CCS_CREST_COLORS.circuitBlue} />
+                  ) : (
+                    <MapPinIcon size={14} color={CCS_CREST_COLORS.circuitBlue} />
+                  )}
+                  <Text style={styles.fieldLabel}>{contact.label}</Text>
+                </View>
                 <Text style={styles.bodyText}>{contact.value}</Text>
               </View>
             ))
           )}
         </View>
+      </View>
       </View>
     </ScrollView>
   );
@@ -589,6 +644,20 @@ const styles = StyleSheet.create({
   content: {
     padding: CCS_CREST_SPACING.xl,
     paddingBottom: CCS_CREST_SPACING.xxl,
+  },
+  innerColumn: {
+    width: '100%',
+    maxWidth: CCS_CREST_SIZES.maxContentWidth,
+    alignSelf: 'center',
+  },
+  pressed: {
+    opacity: CCS_CREST_INTERACTION.pressedOpacity,
+  },
+  primaryButtonPressed: {
+    backgroundColor: CCS_CREST_COLORS.circuitBlue,
+  },
+  buttonDisabled: {
+    opacity: CCS_CREST_INTERACTION.disabledOpacity,
   },
   sheet: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
@@ -621,6 +690,18 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: CCS_CREST_COLORS.crestNavy,
     marginBottom: CCS_CREST_SPACING.sm,
+  },
+  sectionHeadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: CCS_CREST_SPACING.sm,
+  },
+  contactLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: CCS_CREST_SPACING.xs,
   },
   rowTitle: {
     fontSize: 15,

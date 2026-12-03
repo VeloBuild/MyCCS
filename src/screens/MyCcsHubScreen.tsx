@@ -1,6 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 import type { PublicProfileDto } from '../../shared/auth';
+import {
+  CcsCrestMark,
+  CertsIcon,
+  EventsIcon,
+  HomeIcon,
+  OrgsIcon,
+  QrIcon,
+  RefreshIcon,
+  ShieldIcon,
+} from '../components/AppIcons';
+import { AnimatedPressable, FadeSlideView } from '../components/MotionPrimitives';
 import type {
   Announcement,
   AnnouncementCreateInput,
@@ -56,7 +73,9 @@ import {
 } from '../services/pushNotifications';
 import {
   CCS_CREST_COLORS,
+  CCS_CREST_INTERACTION,
   CCS_CREST_RADII,
+  CCS_CREST_SAFE_AREA,
   CCS_CREST_SIZES,
   CCS_CREST_SPACING,
 } from '../theme/ccsCrest';
@@ -97,6 +116,23 @@ const TAB_ITEMS: ReadonlyArray<{ id: HubTabId; label: string }> = [
   { id: 'keys', label: 'Keys' },
   { id: 'identity', label: 'Identity' },
 ];
+
+function renderTabIcon(tabId: HubTabId, color: string) {
+  switch (tabId) {
+    case 'feed':
+      return <HomeIcon size={20} color={color} />;
+    case 'department':
+      return <ShieldIcon size={20} color={color} />;
+    case 'orgs':
+      return <OrgsIcon size={20} color={color} />;
+    case 'events':
+      return <EventsIcon size={20} color={color} />;
+    case 'keys':
+      return <CertsIcon size={20} color={color} />;
+    case 'identity':
+      return <QrIcon size={20} color={color} />;
+  }
+}
 
 function getHeaderTitle(route: MobileHubRoute): string {
   switch (route.tab) {
@@ -724,6 +760,7 @@ export function MyCcsHubScreen({
     if (loading) {
       return (
         <View style={styles.loadingState} testID="hub-loading">
+          <ActivityIndicator size="small" color={CCS_CREST_COLORS.circuitBlue} />
           <Text style={styles.loadingText}>Loading MyCCS hub...</Text>
         </View>
       );
@@ -898,64 +935,134 @@ export function MyCcsHubScreen({
     }
   };
 
+  const isScannerDarkMode =
+    route.tab === 'events' && route.view.kind === 'scanner';
+  const refreshDisabled = loading || refreshing || mutating;
+
   return (
-    <View style={styles.screen} testID="myccs-hub-screen">
+    <View
+      style={[styles.screen, isScannerDarkMode && styles.screenDark]}
+      testID="myccs-hub-screen"
+    >
+      <StatusBar style={isScannerDarkMode ? 'light' : 'dark'} />
       {route.tab !== 'identity' ? (
-        <View style={styles.topBar}>
-          <View>
-            <Text style={styles.brandTitle}>MyCCS</Text>
-            <Text style={styles.sectionSubtitle}>{getHeaderTitle(route)}</Text>
+        <View style={[styles.topBar, isScannerDarkMode && styles.topBarDark]}>
+          <View style={styles.brandRow}>
+            <CcsCrestMark size={34} />
+            <View>
+              <Text
+                style={[
+                  styles.brandTitle,
+                  isScannerDarkMode && styles.brandTitleDark,
+                ]}
+              >
+                MyCCS
+              </Text>
+              <Text
+                style={[
+                  styles.sectionSubtitle,
+                  isScannerDarkMode && styles.sectionSubtitleDark,
+                ]}
+              >
+                {getHeaderTitle(route)}
+              </Text>
+            </View>
           </View>
-          <Pressable
-            style={styles.refreshButton}
+          <AnimatedPressable
+            style={({ pressed }) => [
+              styles.refreshButton,
+              isScannerDarkMode && styles.refreshButtonDark,
+              pressed && styles.buttonPressed,
+              refreshDisabled && styles.buttonDisabled,
+            ]}
             onPress={() => void refreshHub()}
-            disabled={loading || refreshing || mutating}
+            disabled={refreshDisabled}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: refreshDisabled }}
             testID="hub-refresh-button"
           >
-            <Text style={styles.refreshButtonText}>
-              {refreshing ? 'Refreshing...' : 'Refresh'}
-            </Text>
-          </Pressable>
+            <View style={styles.refreshInner}>
+              <RefreshIcon
+                size={15}
+                color={
+                  isScannerDarkMode
+                    ? CCS_CREST_COLORS.darkInk
+                    : CCS_CREST_COLORS.crestNavy
+                }
+              />
+              <Text
+                style={[
+                  styles.refreshButtonText,
+                  isScannerDarkMode && styles.refreshButtonTextDark,
+                ]}
+              >
+                {refreshing ? 'Refreshing...' : 'Refresh'}
+              </Text>
+            </View>
+          </AnimatedPressable>
         </View>
       ) : null}
 
       {hubError && route.tab !== 'identity' ? (
-        <View style={styles.errorBanner} testID="hub-error-banner">
+        <View
+          style={styles.errorBanner}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          testID="hub-error-banner"
+        >
           <Text style={styles.errorBannerText}>{hubError}</Text>
         </View>
       ) : null}
 
-      <View style={styles.body}>{renderBody()}</View>
+      <FadeSlideView key={route.tab} style={styles.body}>
+        {renderBody()}
+      </FadeSlideView>
 
       <View
-        style={styles.bottomNav}
+        style={[styles.bottomNav, isScannerDarkMode && styles.bottomNavDark]}
         accessibilityRole="tablist"
         testID="hub-bottom-nav"
       >
         {TAB_ITEMS.map((item) => {
           const isActive = route.tab === item.id;
+          const unreadSuffix =
+            item.id === 'keys' && unreadAlertsCount > 0
+              ? `, ${unreadAlertsCount} unread alerts`
+              : '';
+          const iconColor = isActive
+            ? isScannerDarkMode
+              ? CCS_CREST_COLORS.scannerBeam
+              : CCS_CREST_COLORS.circuitBlue
+            : isScannerDarkMode
+              ? CCS_CREST_COLORS.darkInkMuted
+              : CCS_CREST_COLORS.inkMuted;
           return (
-            <Pressable
+            <AnimatedPressable
               key={item.id}
-              style={styles.tabButton}
+              containerStyle={styles.tabSlot}
+              scaleTo={0.94}
+              style={({ pressed }) => [
+                styles.tabButton,
+                pressed && styles.tabButtonPressed,
+              ]}
               onPress={() => handleSelectTab(item.id)}
               accessibilityRole="tab"
+              accessibilityLabel={`${item.label}${unreadSuffix}`}
               accessibilityState={{ selected: isActive }}
               testID={`tab-${item.id}`}
             >
               <View
                 style={[
                   styles.activeBar,
-                  isActive ? styles.activeBarVisible : styles.activeBarHidden,
+                  isActive
+                    ? isScannerDarkMode
+                      ? styles.activeBarVisibleDark
+                      : styles.activeBarVisible
+                    : styles.activeBarHidden,
                 ]}
               />
-              <View style={styles.tabLabelRow}>
-                <Text
-                  style={[styles.tabLabel, isActive && styles.tabLabelActive]}
-                  numberOfLines={1}
-                >
-                  {item.label}
-                </Text>
+              <View style={styles.tabIconWrap}>
+                {renderTabIcon(item.id, iconColor)}
                 {item.id === 'keys' && unreadAlertsCount > 0 ? (
                   <View
                     style={styles.tabUnreadBadge}
@@ -967,7 +1074,20 @@ export function MyCcsHubScreen({
                   </View>
                 ) : null}
               </View>
-            </Pressable>
+              <Text
+                style={[
+                  styles.tabLabel,
+                  isScannerDarkMode && styles.tabLabelDark,
+                  isActive &&
+                    (isScannerDarkMode
+                      ? styles.tabLabelActiveDark
+                      : styles.tabLabelActive),
+                ]}
+                numberOfLines={1}
+              >
+                {item.label}
+              </Text>
+            </AnimatedPressable>
           );
         })}
       </View>
@@ -979,6 +1099,10 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: CCS_CREST_COLORS.crestCanvas,
+    paddingTop: CCS_CREST_SAFE_AREA.top,
+  },
+  screenDark: {
+    backgroundColor: CCS_CREST_COLORS.auditoriumNavy,
   },
   topBar: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
@@ -990,15 +1114,30 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  topBarDark: {
+    backgroundColor: CCS_CREST_COLORS.auditoriumNavy,
+    borderBottomColor: CCS_CREST_COLORS.auditoriumBorder,
+  },
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: CCS_CREST_SPACING.sm,
+  },
   brandTitle: {
     fontSize: 17,
     fontWeight: '700',
     color: CCS_CREST_COLORS.crestNavy,
   },
+  brandTitleDark: {
+    color: CCS_CREST_COLORS.darkInk,
+  },
   sectionSubtitle: {
     fontSize: 12,
     fontWeight: '600',
     color: CCS_CREST_COLORS.inkMuted,
+  },
+  sectionSubtitleDark: {
+    color: CCS_CREST_COLORS.darkInkMuted,
   },
   refreshButton: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
@@ -1006,13 +1145,31 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: CCS_CREST_RADII.pill,
     minHeight: CCS_CREST_SIZES.minTouchHeight,
-    paddingHorizontal: CCS_CREST_SPACING.lg,
+    paddingHorizontal: CCS_CREST_SPACING.md,
     justifyContent: 'center',
+  },
+  refreshInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  refreshButtonDark: {
+    backgroundColor: CCS_CREST_COLORS.auditoriumElevated,
+    borderColor: CCS_CREST_COLORS.auditoriumBorder,
   },
   refreshButtonText: {
     color: CCS_CREST_COLORS.inkPrimary,
     fontSize: 13,
     fontWeight: '600',
+  },
+  refreshButtonTextDark: {
+    color: CCS_CREST_COLORS.darkInk,
+  },
+  buttonPressed: {
+    opacity: CCS_CREST_INTERACTION.pressedOpacity,
+  },
+  buttonDisabled: {
+    opacity: CCS_CREST_INTERACTION.disabledOpacity,
   },
   errorBanner: {
     backgroundColor: CCS_CREST_COLORS.absentCrimsonSoft,
@@ -1034,6 +1191,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     padding: CCS_CREST_SPACING.xl,
+    gap: CCS_CREST_SPACING.sm,
   },
   loadingText: {
     color: CCS_CREST_COLORS.inkSecondary,
@@ -1041,58 +1199,85 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   bottomNav: {
-    height: CCS_CREST_SIZES.bottomNavHeight,
+    minHeight: CCS_CREST_SIZES.bottomNavHeight + CCS_CREST_SAFE_AREA.bottom,
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderTopWidth: 1,
     borderTopColor: CCS_CREST_COLORS.crestRule,
     flexDirection: 'row',
-    paddingHorizontal: 6,
-    paddingBottom: 8,
+    paddingHorizontal: 4,
+    paddingBottom: CCS_CREST_SAFE_AREA.bottom + 6,
+  },
+  bottomNavDark: {
+    backgroundColor: CCS_CREST_COLORS.auditoriumNavy,
+    borderTopColor: CCS_CREST_COLORS.auditoriumBorder,
+  },
+  tabSlot: {
+    flex: 1,
   },
   tabButton: {
     flex: 1,
+    minHeight: CCS_CREST_SIZES.minTouchHeight,
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
+    gap: 3,
     paddingTop: 4,
-    paddingBottom: 6,
+    paddingBottom: 2,
+  },
+  tabButtonPressed: {
+    opacity: CCS_CREST_INTERACTION.pressedOpacity,
   },
   activeBar: {
-    width: 26,
+    width: 24,
     height: 3,
     borderRadius: CCS_CREST_RADII.pill,
+    marginBottom: 2,
   },
   activeBarVisible: {
     backgroundColor: CCS_CREST_COLORS.circuitBlue,
   },
+  activeBarVisibleDark: {
+    backgroundColor: CCS_CREST_COLORS.scannerBeam,
+  },
   activeBarHidden: {
     backgroundColor: 'transparent',
   },
-  tabLabelRow: {
-    flexDirection: 'row',
+  tabIconWrap: {
+    position: 'relative',
     alignItems: 'center',
-    gap: 4,
+    justifyContent: 'center',
   },
   tabLabel: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '600',
     color: CCS_CREST_COLORS.inkMuted,
+  },
+  tabLabelDark: {
+    color: CCS_CREST_COLORS.darkInkMuted,
   },
   tabLabelActive: {
     color: CCS_CREST_COLORS.circuitBlue,
     fontWeight: '700',
   },
+  tabLabelActiveDark: {
+    color: CCS_CREST_COLORS.scannerBeam,
+    fontWeight: '700',
+  },
   tabUnreadBadge: {
-    backgroundColor: CCS_CREST_COLORS.laurelGoldSoft,
-    borderColor: CCS_CREST_COLORS.laurelGoldBorder,
-    borderWidth: 1,
+    position: 'absolute',
+    top: -4,
+    right: -10,
+    backgroundColor: CCS_CREST_COLORS.laurelGold,
     borderRadius: CCS_CREST_RADII.pill,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
+    minWidth: 15,
+    height: 15,
+    paddingHorizontal: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   tabUnreadBadgeText: {
-    color: CCS_CREST_COLORS.laurelGoldInk,
-    fontSize: 10,
-    fontWeight: '700',
+    color: CCS_CREST_COLORS.inkPrimary,
+    fontSize: 9.5,
+    fontWeight: '800',
     fontVariant: ['tabular-nums'],
   },
 });

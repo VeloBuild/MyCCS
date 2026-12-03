@@ -1,21 +1,98 @@
 {
-  "version": 2,
   "skills": {
+    "agent-device": {
+      "commit": "7c6ef4a2ed46b38cf8f75cb248670154e2d44c17",
+      "computedHash": "ab488fd302d9857e22f0bbdbd549539c0ab130c8a5e57bc61289c58cd3fb2179",
+      "skillPath": "skills/agent-device/SKILL.md",
+      "source": "callstack/agent-device",
+      "sourceType": "github"
+    },
+    "android-emulator": {
+      "commit": "7c6ef4a2ed46b38cf8f75cb248670154e2d44c17",
+      "computedHash": "23b464aa7326d680e2fbf6c007f9067a8aef9c460541406cb7f1461a192ffbb0",
+      "skillPath": "skills/android-emulator/SKILL.md",
+      "source": "callstack/agent-device",
+      "sourceType": "github"
+    },
+    "coderabbit-autofix": {
+      "commit": "52ba2a6c12d765d2c9caecb468b53f7eac5c477a",
+      "computedHash": "19a81a7062e1ab20afce185d71797a402d32af5abc3fd8d56d4ee79503566e35",
+      "skillPath": "skills/coderabbit-autofix/SKILL.md",
+      "source": "coderabbitai/skills",
+      "sourceType": "github"
+    },
+    "coderabbit-config": {
+      "commit": "52ba2a6c12d765d2c9caecb468b53f7eac5c477a",
+      "computedHash": "96bb1259a7668e6dd808b1e21c17a86b2764adc16a51e9398a2150f62f1bcdec",
+      "skillPath": "skills/coderabbit-config/SKILL.md",
+      "source": "coderabbitai/skills",
+      "sourceType": "github"
+    },
+    "coderabbit-review": {
+      "commit": "52ba2a6c12d765d2c9caecb468b53f7eac5c477a",
+      "computedHash": "a9085dd34461006272d9a8e2478bf6e38f2f4727eb77b8ac501d5b130f4ca4a4",
+      "skillPath": "skills/coderabbit-review/SKILL.md",
+      "source": "coderabbitai/skills",
+      "sourceType": "github"
+    },
+    "coderabbit-secure": {
+      "commit": "52ba2a6c12d765d2c9caecb468b53f7eac5c477a",
+      "computedHash": "1bf379b5f16bb295f9b8b9d905ef6738de1baa102cbdc05feb1094247ed6e0b4",
+      "skillPath": "skills/coderabbit-secure/SKILL.md",
+      "source": "coderabbitai/skills",
+      "sourceType": "github"
+    },
+    "dogfood": {
+      "commit": "7c6ef4a2ed46b38cf8f75cb248670154e2d44c17",
+      "computedHash": "6db40da0b5a6156f56770758df6dc95c651e001a1ced9b52e37fea6c9190c2c4",
+      "skillPath": "skills/dogfood/SKILL.md",
+      "source": "callstack/agent-device",
+      "sourceType": "github"
+    },
+    "frontend-design": {
+      "commit": "6e83444ffacecd38b93d1be8381967de84a427f6",
+      "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c",
+      "skillPath": "skills/frontend-design/SKILL.md",
+      "source": "anthropics/skills",
+      "sourceType": "github"
+    },
+    "ios-simulator": {
+      "commit": "7c6ef4a2ed46b38cf8f75cb248670154e2d44c17",
+      "computedHash": "64dd5f9588b2281054d2e2792f891f471e131eb97384817c31209252b6376c49",
+      "skillPath": "skills/ios-simulator/SKILL.md",
+      "source": "callstack/agent-device",
+      "sourceType": "github"
+    },
+    "mobile-app-ui-design": {
+      "commit": "0ad61f025fc647417d4b8fb0ca786cb493c5156a",
+      "computedHash": "a7f5257845f24d24195d41dd2be378dc30843e5a50536ad0e96ebd2c65021341",
+      "skillPath": "SKILL.md",
+      "source": "ceorkm/mobile-app-ui-design",
+      "sourceType": "github"
+    },
     "supabase": {
-      "source": "supabase/agent-skills",
       "commit": "c9be0e931b7930f7d02126d04774d904c381e7d7",
-      "sourceType": "github",
-      "skillPath": "skills/supabase/SKILL.md",
       "computedHash": "2fbff32fd63b7d31585cacf0ed43e5bf8d05dd20d6c0c751d256cb967a00eec1",
-      "installMode": "copy"
+      "installMode": "copy",
+      "skillPath": "skills/supabase/SKILL.md",
+      "source": "supabase/agent-skills",
+      "sourceType": "github"
     },
     "supabase-postgres-best-practices": {
-      "source": "supabase/agent-skills",
       "commit": "c9be0e931b7930f7d02126d04774d904c381e7d7",
-      "sourceType": "github",
-      "skillPath": "skills/supabase-postgres-best-practices/SKILL.md",
       "computedHash": "3eb972c2d7c818e544e35cc33ea8d7147d4d78ae08142ef40037b0fbac7a2505",
-      "installMode": "copy"
+      "installMode": "copy",
+      "skillPath": "skills/supabase-postgres-best-practices/SKILL.md",
+      "source": "supabase/agent-skills",
+      "sourceType": "github"
+    },
+    "ui-ux-pro-max": {
+      "commit": "5b829a25718a9156c809403bc09d259ca87e89b7",
+      "computedHash": "b4f1a766c13496140a75cae913925c22398f393cf068de5aba80c30f526ae327",
+      "skillPath": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }

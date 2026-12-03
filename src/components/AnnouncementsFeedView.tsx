@@ -22,8 +22,11 @@ import {
   parseOptionalExpiryInput,
   type AnnouncementFilter,
 } from '../../shared/dept-org';
+import { MegaphoneIcon, PlusIcon } from './AppIcons';
+import { AnimatedPressable } from './MotionPrimitives';
 import {
   CCS_CREST_COLORS,
+  CCS_CREST_INTERACTION,
   CCS_CREST_RADII,
   CCS_CREST_SIZES,
   CCS_CREST_SPACING,
@@ -144,14 +147,22 @@ export function AnnouncementsFeedView({
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.content}>
+    <ScrollView
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
+      <View style={styles.innerColumn}>
       <View style={styles.filterRow} accessibilityRole="tablist">
         {FILTER_OPTIONS.map((option) => {
           const active = filter === option.id;
           return (
             <Pressable
               key={option.id}
-              style={[styles.filterTab, active && styles.filterTabActive]}
+              style={({ pressed }) => [
+                styles.filterTab,
+                active && styles.filterTabActive,
+                pressed && styles.pressed,
+              ]}
               onPress={() => setFilter(option.id)}
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
@@ -172,19 +183,28 @@ export function AnnouncementsFeedView({
 
       {canPublishDepartment ? (
         <View style={styles.composerTriggerRow}>
-          <Pressable
-            style={styles.primaryButton}
+          <AnimatedPressable
+            style={({ pressed }) => [
+              styles.primaryButton,
+              pressed && styles.primaryButtonPressed,
+              busy && styles.buttonDisabled,
+            ]}
             onPress={() => {
               setFormError(null);
               setComposerOpen((open) => !open);
             }}
             disabled={busy}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: busy }}
             testID="dept-new-notice-button"
           >
-            <Text style={styles.primaryButtonText}>
-              {composerOpen ? 'Close Notice Composer' : 'New Department Notice'}
-            </Text>
-          </Pressable>
+            <View style={styles.inlineIconRow}>
+              <PlusIcon size={15} color={CCS_CREST_COLORS.paperWhite} />
+              <Text style={styles.primaryButtonText}>
+                {composerOpen ? 'Close Notice Composer' : 'New Department Notice'}
+              </Text>
+            </View>
+          </AnimatedPressable>
         </View>
       ) : null}
 
@@ -197,6 +217,7 @@ export function AnnouncementsFeedView({
             value={title}
             onChangeText={setTitle}
             placeholder="Announcement headline"
+            placeholderTextColor={CCS_CREST_COLORS.inkMuted}
             testID="dept-notice-title-input"
           />
 
@@ -207,6 +228,7 @@ export function AnnouncementsFeedView({
             onChangeText={setContent}
             multiline
             placeholder="Share department-wide details..."
+            placeholderTextColor={CCS_CREST_COLORS.inkMuted}
             testID="dept-notice-content-input"
           />
 
@@ -216,32 +238,50 @@ export function AnnouncementsFeedView({
             value={expiresInput}
             onChangeText={setExpiresInput}
             placeholder="YYYY-MM-DD or ISO timestamp"
+            placeholderTextColor={CCS_CREST_COLORS.inkMuted}
             autoCapitalize="none"
             testID="dept-notice-expires-input"
           />
 
           {formError ? (
-            <Text style={styles.errorText} testID="dept-notice-error">
+            <Text
+              style={styles.errorText}
+              accessibilityRole="alert"
+              accessibilityLiveRegion="polite"
+              testID="dept-notice-error"
+            >
               {formError}
             </Text>
           ) : null}
 
           <View style={styles.actionRow}>
             <Pressable
-              style={styles.primaryButton}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                pressed && styles.primaryButtonPressed,
+                busy && styles.buttonDisabled,
+              ]}
               onPress={() => void handlePublish()}
               disabled={busy}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: busy }}
               testID="dept-notice-publish-button"
             >
               <Text style={styles.primaryButtonText}>Publish Notice</Text>
             </Pressable>
             <Pressable
-              style={styles.secondaryButton}
+              style={({ pressed }) => [
+                styles.secondaryButton,
+                pressed && styles.pressed,
+                busy && styles.buttonDisabled,
+              ]}
               onPress={() => {
                 setFormError(null);
                 setComposerOpen(false);
               }}
               disabled={busy}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: busy }}
               testID="dept-notice-cancel-button"
             >
               <Text style={styles.secondaryButtonText}>Cancel</Text>
@@ -253,6 +293,9 @@ export function AnnouncementsFeedView({
       <View style={styles.sheet} testID="announcements-feed-list">
         {visibleAnnouncements.length === 0 ? (
           <View style={styles.emptyBlock} testID="announcements-empty">
+            <View style={styles.emptyIconCircle} accessibilityElementsHidden>
+              <MegaphoneIcon size={20} color={CCS_CREST_COLORS.crestNavy} />
+            </View>
             <Text style={styles.mutedText}>
               No announcements match this filter.
             </Text>
@@ -330,6 +373,7 @@ export function AnnouncementsFeedView({
           })
         )}
       </View>
+      </View>
     </ScrollView>
   );
 }
@@ -338,6 +382,36 @@ const styles = StyleSheet.create({
   content: {
     padding: CCS_CREST_SPACING.xl,
     paddingBottom: CCS_CREST_SPACING.xxl,
+  },
+  innerColumn: {
+    width: '100%',
+    maxWidth: CCS_CREST_SIZES.maxContentWidth,
+    alignSelf: 'center',
+  },
+  pressed: {
+    opacity: CCS_CREST_INTERACTION.pressedOpacity,
+  },
+  primaryButtonPressed: {
+    backgroundColor: CCS_CREST_COLORS.circuitBlue,
+  },
+  buttonDisabled: {
+    opacity: CCS_CREST_INTERACTION.disabledOpacity,
+  },
+  inlineIconRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  emptyIconCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 999,
+    backgroundColor: CCS_CREST_COLORS.slateWell,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.crestRule,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: CCS_CREST_SPACING.sm,
   },
   filterRow: {
     flexDirection: 'row',

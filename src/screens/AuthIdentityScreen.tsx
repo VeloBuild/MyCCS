@@ -1,6 +1,9 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import {
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -8,6 +11,8 @@ import {
 } from 'react-native';
 import type { PublicProfileDto } from '../../shared/auth';
 import { IdentityCard } from '../components/IdentityCard';
+import { CcsCrestMark, ShieldIcon } from '../components/AppIcons';
+import { AnimatedPressable, StackedCrestDeck } from '../components/MotionPrimitives';
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase';
 import {
   type AuthSupabaseClient,
@@ -18,6 +23,15 @@ import {
   signUpWithInstitutionalEmail,
   verifySignupOtpAndProvisionProfile,
 } from '../services/auth';
+import {
+  CCS_CREST_COLORS,
+  CCS_CREST_INTERACTION,
+  CCS_CREST_RADII,
+  CCS_CREST_SAFE_AREA,
+  CCS_CREST_SIZES,
+  CCS_CREST_SPACING,
+  CCS_CREST_TYPOGRAPHY,
+} from '../theme/ccsCrest';
 
 type AuthStep = 'signup' | 'signin' | 'otp';
 
@@ -225,256 +239,607 @@ export function AuthIdentityScreen({
 
   if (signedInEmail) {
     return (
-      <View style={styles.container} testID="complete-profile-form">
-        <Text style={styles.title}>Complete MyCCS Profile</Text>
-        <Text style={styles.meta}>{signedInEmail}</Text>
-        <TextInput
-          style={styles.input}
-          placeholder="Full Name"
-          value={fullName}
-          onChangeText={setFullName}
-          testID="complete-fullname-input"
-        />
-        <TextInput
-          style={styles.input}
-          placeholder="Private Student ID"
-          value={studentId}
-          onChangeText={setStudentId}
-          testID="complete-student-id-input"
-        />
-        <Pressable
-          style={styles.button}
-          onPress={handleCompleteProfile}
-          disabled={busy}
-          testID="complete-profile-button"
+      <View style={styles.safeArea}>
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
-          <Text style={styles.buttonText}>Complete Profile & Provision QR</Text>
-        </Pressable>
-        {errorMessage ? (
-          <Text style={styles.error} testID="error-text">
-            {errorMessage}
-          </Text>
-        ) : null}
-        <Pressable
-          style={styles.secondaryButton}
-          onPress={handleSignOut}
-          disabled={busy}
-          testID="signout-button"
-        >
-          <Text style={styles.secondaryButtonText}>Sign Out</Text>
-        </Pressable>
+          <ScrollView
+            contentContainerStyle={styles.scrollContent}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={styles.wrapper} testID="complete-profile-form">
+              <View style={styles.brandHeader}>
+                <View style={styles.crestStripeRow} accessibilityElementsHidden>
+                  <View style={styles.crestNavyStrip} />
+                  <View style={styles.crestCyanStrip} />
+                  <View style={styles.crestGoldStrip} />
+                </View>
+                <Text style={styles.title}>Complete MyCCS Profile</Text>
+                <Text style={styles.meta}>{signedInEmail}</Text>
+              </View>
+
+              <View style={styles.sheet}>
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.fieldLabel}>Full Name</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Juan Dela Cruz"
+                    placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                    autoComplete="name"
+                    textContentType="name"
+                    value={fullName}
+                    onChangeText={setFullName}
+                    testID="complete-fullname-input"
+                  />
+                </View>
+
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.fieldLabel}>Private Student ID</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="e.g. 2024-1-00123"
+                    placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                    autoCapitalize="characters"
+                    value={studentId}
+                    onChangeText={setStudentId}
+                    testID="complete-student-id-input"
+                  />
+                  <Text style={styles.helperText}>
+                    Encrypted at rest under RA 10173 and never shown to other users.
+                  </Text>
+                </View>
+
+                {errorMessage ? (
+                  <View
+                    style={styles.errorBanner}
+                    accessibilityRole="alert"
+                    accessibilityLiveRegion="polite"
+                  >
+                    <Text style={styles.error} testID="error-text">
+                      {errorMessage}
+                    </Text>
+                  </View>
+                ) : null}
+
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.button,
+                    pressed && styles.buttonPressed,
+                    busy && styles.buttonDisabled,
+                  ]}
+                  onPress={handleCompleteProfile}
+                  disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: busy }}
+                  testID="complete-profile-button"
+                >
+                  <Text style={styles.buttonText}>
+                    {busy ? 'Provisioning...' : 'Complete Profile & Provision QR'}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.secondaryButton,
+                    pressed && styles.secondaryButtonPressed,
+                    busy && styles.buttonDisabled,
+                  ]}
+                  onPress={handleSignOut}
+                  disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: busy }}
+                  testID="signout-button"
+                >
+                  <Text style={styles.secondaryButtonText}>Sign Out</Text>
+                </Pressable>
+              </View>
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </View>
     );
   }
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>MyCCS Institutional Auth</Text>
-      <View style={styles.tabRow}>
-        <Pressable
-          onPress={() => handleSwitchStep('signup')}
-          style={[styles.tab, step === 'signup' && styles.tabActive]}
-          testID="switch-signup-tab"
+    <View style={styles.safeArea}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
         >
-          <Text style={styles.tabText}>Sign Up</Text>
-        </Pressable>
-        <Pressable
-          onPress={() => handleSwitchStep('signin')}
-          style={[styles.tab, step === 'signin' && styles.tabActive]}
-          testID="switch-signin-tab"
-        >
-          <Text style={styles.tabText}>Sign In</Text>
-        </Pressable>
-      </View>
+          <View style={styles.wrapper}>
+            <StackedCrestDeck>
+              <View style={styles.deckHeaderRow}>
+                <CcsCrestMark size={38} />
+                <View style={styles.deckTextCol}>
+                  <Text style={styles.deckTitle}>MyCCS Institutional Auth</Text>
+                  <Text style={styles.deckSubtitle}>
+                    Use your verified @lpunetwork.edu.ph account for CCS announcements, events, and your offline QR pass.
+                  </Text>
+                </View>
+              </View>
+            </StackedCrestDeck>
 
-      <TextInput
-        style={styles.input}
-        placeholder="name@lpunetwork.edu.ph"
-        autoCapitalize="none"
-        keyboardType="email-address"
-        value={email}
-        onChangeText={setEmail}
-        testID="email-input"
-      />
+            <View style={styles.sheet}>
+              <View style={styles.tabRow} accessibilityRole="tablist">
+                <Pressable
+                  onPress={() => handleSwitchStep('signup')}
+                  style={({ pressed }) => [
+                    styles.tab,
+                    step === 'signup' && styles.tabActive,
+                    pressed && styles.tabPressed,
+                  ]}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: step === 'signup' }}
+                  testID="switch-signup-tab"
+                >
+                  <Text
+                    style={[
+                      styles.tabText,
+                      step === 'signup' && styles.tabTextActive,
+                    ]}
+                  >
+                    Sign Up
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => handleSwitchStep('signin')}
+                  style={({ pressed }) => [
+                    styles.tab,
+                    step === 'signin' && styles.tabActive,
+                    pressed && styles.tabPressed,
+                  ]}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: step === 'signin' }}
+                  testID="switch-signin-tab"
+                >
+                  <Text
+                    style={[
+                      styles.tabText,
+                      step === 'signin' && styles.tabTextActive,
+                    ]}
+                  >
+                    Sign In
+                  </Text>
+                </Pressable>
+              </View>
 
-      {step !== 'otp' ? (
-        <TextInput
-          style={styles.input}
-          placeholder="Password (min 8 chars)"
-          secureTextEntry
-          value={password}
-          onChangeText={setPassword}
-          testID="password-input"
-        />
-      ) : null}
+              <View style={styles.fieldGroup}>
+                <Text style={styles.fieldLabel}>Institutional Email</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="name@lpunetwork.edu.ph"
+                  placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="email"
+                  textContentType="emailAddress"
+                  keyboardType="email-address"
+                  value={email}
+                  onChangeText={setEmail}
+                  testID="email-input"
+                />
+              </View>
 
-      {step === 'signup' ? (
-        <>
-          <TextInput
-            style={styles.input}
-            placeholder="Full Name"
-            value={fullName}
-            onChangeText={setFullName}
-            testID="fullname-input"
-          />
-          <TextInput
-            style={styles.input}
-            placeholder="Private Student ID"
-            value={studentId}
-            onChangeText={setStudentId}
-            testID="student-id-input"
-          />
-          <Pressable
-            style={styles.button}
-            onPress={handleSignUp}
-            disabled={busy}
-            testID="signup-button"
-          >
-            <Text style={styles.buttonText}>Send 6-Digit OTP</Text>
-          </Pressable>
-          <Pressable
-            style={styles.linkButton}
-            onPress={handleEnterOtpStep}
-            disabled={busy}
-            testID="enter-otp-link"
-          >
-            <Text style={styles.linkText}>Already have a 6-digit OTP?</Text>
-          </Pressable>
-        </>
-      ) : null}
+              {step !== 'otp' ? (
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.fieldLabel}>Password</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Minimum 8 characters"
+                    placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                    secureTextEntry
+                    autoComplete={
+                      step === 'signup' ? 'new-password' : 'current-password'
+                    }
+                    textContentType={
+                      step === 'signup' ? 'newPassword' : 'password'
+                    }
+                    value={password}
+                    onChangeText={setPassword}
+                    testID="password-input"
+                  />
+                </View>
+              ) : null}
 
-      {step === 'otp' ? (
-        <>
-          <TextInput
-            style={styles.input}
-            placeholder="6-Digit Email OTP"
-            keyboardType="number-pad"
-            maxLength={6}
-            value={otpCode}
-            onChangeText={setOtpCode}
-            testID="otp-input"
-          />
-          <TextInput
-            style={styles.input}
-            placeholder="Full Name"
-            value={fullName}
-            onChangeText={setFullName}
-            testID="fullname-input"
-          />
-          <TextInput
-            style={styles.input}
-            placeholder="Private Student ID"
-            value={studentId}
-            onChangeText={setStudentId}
-            testID="student-id-input"
-          />
-          <Pressable
-            style={styles.button}
-            onPress={handleVerifyOtp}
-            disabled={busy}
-            testID="verify-otp-button"
-          >
-            <Text style={styles.buttonText}>Verify OTP & Provision QR</Text>
-          </Pressable>
-        </>
-      ) : null}
+              {step === 'signup' ? (
+                <>
+                  <View style={styles.fieldGroup}>
+                    <Text style={styles.fieldLabel}>Full Name</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Juan Dela Cruz"
+                      placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                      autoComplete="name"
+                      textContentType="name"
+                      value={fullName}
+                      onChangeText={setFullName}
+                      testID="fullname-input"
+                    />
+                  </View>
 
-      {step === 'signin' ? (
-        <Pressable
-          style={styles.button}
-          onPress={handleSignIn}
-          disabled={busy}
-          testID="signin-button"
-        >
-          <Text style={styles.buttonText}>Sign In</Text>
-        </Pressable>
-      ) : null}
+                  <View style={styles.fieldGroup}>
+                    <Text style={styles.fieldLabel}>Private Student ID</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="e.g. 2024-1-00123"
+                      placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                      autoCapitalize="characters"
+                      value={studentId}
+                      onChangeText={setStudentId}
+                      testID="student-id-input"
+                    />
+                    <Text style={styles.helperText}>
+                      Encrypted at rest (RA 10173). Never encoded in QR codes.
+                    </Text>
+                  </View>
 
-      {errorMessage ? (
-        <Text style={styles.error} testID="error-text">
-          {errorMessage}
-        </Text>
-      ) : null}
+                  <AnimatedPressable
+                    style={({ pressed }) => [
+                      styles.button,
+                      pressed && styles.buttonPressed,
+                      busy && styles.buttonDisabled,
+                    ]}
+                    onPress={handleSignUp}
+                    disabled={busy}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: busy }}
+                    testID="signup-button"
+                  >
+                    <Text style={styles.buttonText}>
+                      {busy ? 'Sending OTP...' : 'Send 6-Digit OTP'}
+                    </Text>
+                  </AnimatedPressable>
+
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.linkButton,
+                      pressed && styles.linkButtonPressed,
+                      busy && styles.buttonDisabled,
+                    ]}
+                    onPress={handleEnterOtpStep}
+                    disabled={busy}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: busy }}
+                    testID="enter-otp-link"
+                  >
+                    <Text style={styles.linkText}>
+                      Already have a 6-digit OTP?
+                    </Text>
+                  </Pressable>
+                </>
+              ) : null}
+
+              {step === 'otp' ? (
+                <>
+                  <View style={styles.fieldGroup}>
+                    <Text style={styles.fieldLabel}>6-Digit Email OTP</Text>
+                    <TextInput
+                      style={[styles.input, styles.otpInput]}
+                      placeholder="000000"
+                      placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                      keyboardType="number-pad"
+                      autoComplete="one-time-code"
+                      textContentType="oneTimeCode"
+                      maxLength={6}
+                      value={otpCode}
+                      onChangeText={setOtpCode}
+                      testID="otp-input"
+                    />
+                  </View>
+
+                  <View style={styles.fieldGroup}>
+                    <Text style={styles.fieldLabel}>Full Name</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="Juan Dela Cruz"
+                      placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                      autoComplete="name"
+                      textContentType="name"
+                      value={fullName}
+                      onChangeText={setFullName}
+                      testID="fullname-input"
+                    />
+                  </View>
+
+                  <View style={styles.fieldGroup}>
+                    <Text style={styles.fieldLabel}>Private Student ID</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="e.g. 2024-1-00123"
+                      placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                      autoCapitalize="characters"
+                      value={studentId}
+                      onChangeText={setStudentId}
+                      testID="student-id-input"
+                    />
+                  </View>
+
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.button,
+                      pressed && styles.buttonPressed,
+                      busy && styles.buttonDisabled,
+                    ]}
+                    onPress={handleVerifyOtp}
+                    disabled={busy}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: busy }}
+                    testID="verify-otp-button"
+                  >
+                    <Text style={styles.buttonText}>
+                      {busy ? 'Verifying...' : 'Verify OTP & Provision QR'}
+                    </Text>
+                  </Pressable>
+                </>
+              ) : null}
+
+              {step === 'signin' ? (
+                <AnimatedPressable
+                  style={({ pressed }) => [
+                    styles.button,
+                    pressed && styles.buttonPressed,
+                    busy && styles.buttonDisabled,
+                  ]}
+                  onPress={handleSignIn}
+                  disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: busy }}
+                  testID="signin-button"
+                >
+                  <Text style={styles.buttonText}>
+                    {busy ? 'Signing in...' : 'Sign In'}
+                  </Text>
+                </AnimatedPressable>
+              ) : null}
+
+              <View style={styles.privacyFooter}>
+                <ShieldIcon size={14} color={CCS_CREST_COLORS.inkMuted} />
+                <Text style={styles.privacyFooterText}>
+                  Protected under RA 10173 (Data Privacy Act of 2012).
+                </Text>
+              </View>
+
+              {errorMessage ? (
+                <View
+                  style={styles.errorBanner}
+                  accessibilityRole="alert"
+                  accessibilityLiveRegion="polite"
+                >
+                  <Text style={styles.error} testID="error-text">
+                    {errorMessage}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  safeArea: {
     flex: 1,
+    backgroundColor: CCS_CREST_COLORS.crestCanvas,
+    paddingTop: CCS_CREST_SAFE_AREA.top,
+    paddingBottom: CCS_CREST_SAFE_AREA.bottom,
+  },
+  flex: {
+    flex: 1,
+  },
+  scrollContent: {
+    flexGrow: 1,
     justifyContent: 'center',
-    padding: 24,
-    backgroundColor: '#ffffff',
+    padding: CCS_CREST_SPACING.xl,
+    paddingBottom: CCS_CREST_SPACING.xxl,
+  },
+  wrapper: {
+    width: '100%',
+    maxWidth: CCS_CREST_SIZES.maxContentWidth,
+    alignSelf: 'center',
+    gap: CCS_CREST_SPACING.lg,
+  },
+  brandHeader: {
+    gap: CCS_CREST_SPACING.sm,
+  },
+  deckHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: CCS_CREST_SPACING.md,
+  },
+  deckTextCol: {
+    flex: 1,
+    gap: CCS_CREST_SPACING.xs,
+  },
+  deckTitle: {
+    ...CCS_CREST_TYPOGRAPHY.display,
+    fontSize: 21,
+    lineHeight: 26,
+    color: CCS_CREST_COLORS.paperWhite,
+  },
+  deckSubtitle: {
+    ...CCS_CREST_TYPOGRAPHY.body,
+    fontSize: 13,
+    lineHeight: 19,
+    color: CCS_CREST_COLORS.darkInkMuted,
+  },
+  privacyFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingTop: CCS_CREST_SPACING.xs,
+  },
+  privacyFooterText: {
+    ...CCS_CREST_TYPOGRAPHY.label,
+    fontWeight: '400',
+    color: CCS_CREST_COLORS.inkMuted,
+  },
+  crestStripeRow: {
+    flexDirection: 'row',
+    height: 4,
+    borderRadius: CCS_CREST_RADII.pill,
+    overflow: 'hidden',
+    width: 72,
+  },
+  crestNavyStrip: {
+    flex: 3,
+    backgroundColor: CCS_CREST_COLORS.crestNavy,
+  },
+  crestCyanStrip: {
+    flex: 2,
+    backgroundColor: CCS_CREST_COLORS.shieldCyan,
+  },
+  crestGoldStrip: {
+    flex: 1,
+    backgroundColor: CCS_CREST_COLORS.laurelGold,
   },
   title: {
-    fontSize: 22,
-    fontWeight: '700',
-    marginBottom: 16,
-    color: '#111827',
+    ...CCS_CREST_TYPOGRAPHY.display,
+    color: CCS_CREST_COLORS.crestNavy,
+  },
+  subtitle: {
+    ...CCS_CREST_TYPOGRAPHY.body,
+    color: CCS_CREST_COLORS.inkSecondary,
+  },
+  meta: {
+    ...CCS_CREST_TYPOGRAPHY.body,
+    fontWeight: '600',
+    color: CCS_CREST_COLORS.inkSecondary,
+  },
+  sheet: {
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    borderRadius: CCS_CREST_RADII.lg,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.crestRule,
+    padding: CCS_CREST_SPACING.xl,
+    gap: CCS_CREST_SPACING.md,
   },
   tabRow: {
     flexDirection: 'row',
-    gap: 8,
-    marginBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: CCS_CREST_COLORS.crestRule,
+    marginBottom: CCS_CREST_SPACING.xs,
   },
   tab: {
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-    borderRadius: 6,
-    backgroundColor: '#e5e7eb',
+    flex: 1,
+    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderBottomWidth: 2.5,
+    borderBottomColor: 'transparent',
   },
   tabActive: {
-    backgroundColor: '#cbd5e1',
+    borderBottomColor: CCS_CREST_COLORS.circuitBlue,
+  },
+  tabPressed: {
+    opacity: CCS_CREST_INTERACTION.pressedOpacity,
   },
   tabText: {
+    ...CCS_CREST_TYPOGRAPHY.title,
     fontWeight: '600',
-    color: '#111827',
+    color: CCS_CREST_COLORS.inkMuted,
+  },
+  tabTextActive: {
+    color: CCS_CREST_COLORS.crestNavy,
+    fontWeight: '700',
+  },
+  fieldGroup: {
+    gap: CCS_CREST_SPACING.xs,
+  },
+  fieldLabel: {
+    ...CCS_CREST_TYPOGRAPHY.label,
+    color: CCS_CREST_COLORS.crestNavy,
+  },
+  helperText: {
+    ...CCS_CREST_TYPOGRAPHY.label,
+    fontWeight: '400',
+    color: CCS_CREST_COLORS.inkMuted,
   },
   input: {
     borderWidth: 1,
-    borderColor: '#d1d5db',
-    borderRadius: 8,
-    padding: 12,
-    marginBottom: 10,
+    borderColor: CCS_CREST_COLORS.crestRuleStrong,
+    borderRadius: CCS_CREST_RADII.md,
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    paddingHorizontal: CCS_CREST_SPACING.md,
+    paddingVertical: CCS_CREST_SPACING.sm,
+    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    fontSize: 14,
+    color: CCS_CREST_COLORS.inkPrimary,
+  },
+  otpInput: {
+    ...CCS_CREST_TYPOGRAPHY.dataMono,
+    fontSize: 18,
+    letterSpacing: 6,
+    fontVariant: ['tabular-nums'],
   },
   button: {
-    backgroundColor: '#1d4ed8',
-    paddingVertical: 12,
-    borderRadius: 8,
+    backgroundColor: CCS_CREST_COLORS.crestNavy,
+    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    borderRadius: CCS_CREST_RADII.pill,
+    paddingHorizontal: CCS_CREST_SPACING.lg,
     alignItems: 'center',
-    marginTop: 6,
+    justifyContent: 'center',
+    marginTop: CCS_CREST_SPACING.xs,
+  },
+  buttonPressed: {
+    backgroundColor: CCS_CREST_COLORS.circuitBlue,
+  },
+  buttonDisabled: {
+    opacity: CCS_CREST_INTERACTION.disabledOpacity,
   },
   buttonText: {
-    color: '#ffffff',
-    fontWeight: '600',
+    ...CCS_CREST_TYPOGRAPHY.title,
+    color: CCS_CREST_COLORS.paperWhite,
   },
   secondaryButton: {
-    backgroundColor: '#e5e7eb',
-    paddingVertical: 12,
-    borderRadius: 8,
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.crestRuleStrong,
+    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    borderRadius: CCS_CREST_RADII.pill,
+    paddingHorizontal: CCS_CREST_SPACING.lg,
     alignItems: 'center',
-    marginTop: 10,
+    justifyContent: 'center',
+  },
+  secondaryButtonPressed: {
+    backgroundColor: CCS_CREST_COLORS.slateWell,
+    opacity: CCS_CREST_INTERACTION.pressedOpacity,
   },
   secondaryButtonText: {
-    color: '#111827',
+    ...CCS_CREST_TYPOGRAPHY.title,
     fontWeight: '600',
+    color: CCS_CREST_COLORS.inkPrimary,
   },
   linkButton: {
+    minHeight: CCS_CREST_SIZES.minTouchHeight,
     alignItems: 'center',
-    paddingVertical: 10,
-    marginTop: 4,
+    justifyContent: 'center',
+    paddingHorizontal: CCS_CREST_SPACING.md,
+  },
+  linkButtonPressed: {
+    opacity: CCS_CREST_INTERACTION.pressedOpacity,
   },
   linkText: {
-    color: '#1d4ed8',
+    ...CCS_CREST_TYPOGRAPHY.body,
+    color: CCS_CREST_COLORS.circuitBlue,
     fontWeight: '600',
   },
-  error: {
-    color: '#b91c1c',
-    marginTop: 12,
+  errorBanner: {
+    backgroundColor: CCS_CREST_COLORS.absentCrimsonSoft,
+    borderColor: CCS_CREST_COLORS.absentCrimson,
+    borderWidth: 1,
+    borderRadius: CCS_CREST_RADII.md,
+    padding: CCS_CREST_SPACING.md,
   },
-  meta: {
-    color: '#4b5563',
-    marginTop: 4,
-    marginBottom: 16,
+  error: {
+    ...CCS_CREST_TYPOGRAPHY.label,
+    color: CCS_CREST_COLORS.absentCrimson,
   },
 });

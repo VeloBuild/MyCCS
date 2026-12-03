@@ -4,7 +4,10 @@
 
 ## Platform
 
-web
+adaptive
+
+- **Mobile App (`src/`):** Expo React Native (TypeScript) for iOS & Android (`student` and `officer` roles).
+- **Web Admin Portal (`web-admin/`):** Standalone Vite + React SPA deployed independently to Cloudflare Pages (`admin` / faculty role).
 
 ## Users
 
@@ -32,7 +35,7 @@ Unlike generic campus social apps or cloud-only event check-in tools, MyCCS comb
 - **Student Journey (9 screens):** (1) Sign up (`FR-AUTH-01`), (2) Verify 6-digit OTP (`FR-AUTH-01/02`), (3) Home feed with department/org announcements and key-ready alert (`FR-DEPT-02`, `FR-CERT-05`), (4) Org page + sub-orgs (`FR-ORG-01/02`), (5) Conditional membership application form with 4 field types and 1-level `visibleIf` (`FR-ORG-03`, `FR-FORM-01`), (6) Event detail + attendance rules (`FR-EVT-01/03`), (7) Permanent personal QR ID lanyard badge with offline indicator & flip (`FR-ATT-01`), (8) Certifications directory + masked My Keys (`FR-CERT-01/05`), (9) Post-event evaluation form (`FR-FORM-02`).
 - **Org Officer Journey (5 screens):** (1) Manage org dashboard with org switcher and offline-ready readiness card (`FR-ATT-03`), (2) Create event + onsite attendance rules or online meeting link (`FR-EVT-01/02/03`), (3) Offline QR scanner with live queue count, check-in/late/cooldown/check-out states (`FR-ATT-02/04/05`), (4) Review conditional membership applicants (`FR-ORG-03`), (5) Post-event evaluation metrics (`FR-FORM-03`).
 - **Hard MVP boundaries:** Read-only org posts (no likes, comments, or chat); 4 form field types (`short_text`, `single_choice`, `multi_choice`, `rating_1_5`) + 1-level `visibleIf`; raw GMetrix keys never appear in push alerts; `student_id` is never shown to other users; QR tokens contain no raw PII; all fonts must be bundled/self-hosted locally (no external font CDNs) for GDPR & RA 10173 compliance and offline reliability.
-- **Target production stack:** Expo React Native (TypeScript) for mobile; standalone browser prototype for the current 14-screen demo and `DESIGN.md` establishment.
+- **Production stack:** Expo React Native (TypeScript) in `src/` for the mobile app (`student` and `officer` roles); standalone Vite + React SPA in `web-admin/` for the faculty/admin portal; browser prototype in `docs/user-journey/demo/index.html` for reference.
 
 ## Brand Commitments
 

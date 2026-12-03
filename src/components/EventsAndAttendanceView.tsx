@@ -28,7 +28,16 @@ import {
 } from '../../shared/events';
 import type { CompressImageResponse } from '../../shared/media-upload';
 import {
+  BackIcon,
+  ChevronIcon,
+  EventsIcon,
+  PlusIcon,
+  ScanIcon,
+} from './AppIcons';
+import { AnimatedPressable } from './MotionPrimitives';
+import {
   CCS_CREST_COLORS,
+  CCS_CREST_INTERACTION,
   CCS_CREST_RADII,
   CCS_CREST_SIZES,
   CCS_CREST_SPACING,
@@ -852,20 +861,34 @@ export function EventsAndAttendanceView({
     return (
       <ScrollView
         contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
         testID="event-detail-view"
       >
+        <View style={styles.innerColumn}>
         <View style={styles.headerRow}>
-          <Pressable
-            style={styles.secondaryButton}
+          <AnimatedPressable
+            style={({ pressed }) => [
+              styles.secondaryButton,
+              pressed && styles.pressed,
+            ]}
             onPress={() => onNavigate({ kind: 'list' })}
+            accessibilityRole="button"
             testID="event-detail-back-button"
           >
-            <Text style={styles.secondaryButtonText}>Back</Text>
-          </Pressable>
+            <View style={styles.buttonInlineRow}>
+              <BackIcon size={15} color={CCS_CREST_COLORS.crestNavy} />
+              <Text style={styles.secondaryButtonText}>Back</Text>
+            </View>
+          </AnimatedPressable>
         </View>
 
         {errorMessage || linkError ? (
-          <View style={styles.errorBanner} testID="events-error-banner">
+          <View
+            style={styles.errorBanner}
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            testID="events-error-banner"
+          >
             <Text style={styles.errorBannerText}>
               {errorMessage ?? linkError}
             </Text>
@@ -873,7 +896,12 @@ export function EventsAndAttendanceView({
         ) : null}
 
         {actionMessage ? (
-          <View style={styles.successBanner} testID="events-action-banner">
+          <View
+            style={styles.successBanner}
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            testID="events-action-banner"
+          >
             <Text style={styles.successBannerText}>{actionMessage}</Text>
           </View>
         ) : null}
@@ -1038,23 +1066,30 @@ export function EventsAndAttendanceView({
 
             {canScan || canOpenSyncOnly ? (
               scannerStorageAvailable ? (
-                <Pressable
-                  style={styles.primaryButton}
+                <AnimatedPressable
+                  style={({ pressed }) => [
+                    styles.primaryButton,
+                    pressed && styles.primaryButtonPressed,
+                  ]}
                   onPress={() =>
                     onNavigate({ kind: 'scanner', eventId: event.id })
                   }
+                  accessibilityRole="button"
                   testID={
                     canScan
                       ? 'event-open-scanner-button'
                       : 'event-open-sync-only-button'
                   }
                 >
-                  <Text style={styles.primaryButtonText}>
-                    {canScan
-                      ? 'Open Offline QR Scanner'
-                      : `Sync Pending Scans (${detailPendingCount})`}
-                  </Text>
-                </Pressable>
+                  <View style={styles.buttonInlineRow}>
+                    <ScanIcon size={16} color={CCS_CREST_COLORS.paperWhite} />
+                    <Text style={styles.primaryButtonText}>
+                      {canScan
+                        ? 'Open Offline QR Scanner'
+                        : `Sync Pending Scans (${detailPendingCount})`}
+                    </Text>
+                  </View>
+                </AnimatedPressable>
               ) : (
                 <Text
                   style={styles.mutedText}
@@ -1120,6 +1155,7 @@ export function EventsAndAttendanceView({
             )}
           </View>
         ) : null}
+        </View>
       </ScrollView>
     );
   }
@@ -1127,50 +1163,76 @@ export function EventsAndAttendanceView({
   return (
     <ScrollView
       contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
       testID="events-list-view"
     >
-      <View style={styles.toolbarRow}>
-        <View style={styles.pillRow}>
-          {MODALITY_FILTERS.map((filter) => {
-            const active = modalityFilter === filter.id;
-            return (
-              <Pressable
-                key={filter.id}
-                style={[styles.pill, active && styles.pillActive]}
-                onPress={() => setModalityFilter(filter.id)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                testID={`events-filter-${filter.id}`}
+      <View style={styles.innerColumn}>
+      <View style={styles.filterTabBar} accessibilityRole="tablist">
+        {MODALITY_FILTERS.map((filter) => {
+          const active = modalityFilter === filter.id;
+          return (
+            <Pressable
+              key={filter.id}
+              style={({ pressed }) => [
+                styles.filterTab,
+                active && styles.filterTabActive,
+                pressed && styles.pressed,
+              ]}
+              onPress={() => setModalityFilter(filter.id)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              testID={`events-filter-${filter.id}`}
+            >
+              <Text
+                style={[
+                  styles.filterTabText,
+                  active && styles.filterTabTextActive,
+                ]}
               >
-                <Text
-                  style={[styles.pillText, active && styles.pillTextActive]}
-                >
-                  {filter.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        {canCreateEvents ? (
-          <Pressable
-            style={styles.primaryButton}
-            onPress={() => onNavigate({ kind: 'create' })}
-            testID="events-new-button"
-          >
-            <Text style={styles.primaryButtonText}>+ New Event</Text>
-          </Pressable>
-        ) : null}
+                {filter.label}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
 
+      {canCreateEvents ? (
+        <View style={styles.toolbarRow}>
+          <AnimatedPressable
+            style={({ pressed }) => [
+              styles.primaryButton,
+              pressed && styles.primaryButtonPressed,
+            ]}
+            onPress={() => onNavigate({ kind: 'create' })}
+            accessibilityRole="button"
+            testID="events-new-button"
+          >
+            <View style={styles.buttonInlineRow}>
+              <PlusIcon size={15} color={CCS_CREST_COLORS.paperWhite} />
+              <Text style={styles.primaryButtonText}>+ New Event</Text>
+            </View>
+          </AnimatedPressable>
+        </View>
+      ) : null}
+
       {errorMessage ? (
-        <View style={styles.errorBanner} testID="events-error-banner">
+        <View
+          style={styles.errorBanner}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          testID="events-error-banner"
+        >
           <Text style={styles.errorBannerText}>{errorMessage}</Text>
         </View>
       ) : null}
 
       {actionMessage ? (
-        <View style={styles.successBanner} testID="events-action-banner">
+        <View
+          style={styles.successBanner}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          testID="events-action-banner"
+        >
           <Text style={styles.successBannerText}>{actionMessage}</Text>
         </View>
       ) : null}
@@ -1188,51 +1250,64 @@ export function EventsAndAttendanceView({
           </Text>
         </View>
       ) : (
-        filteredEvents.map((event) => {
-          const statusBadge = getStatusBadgeStyle(event.status);
-          return (
-            <Pressable
-              key={event.id}
-              style={styles.card}
-              onPress={() =>
-                onNavigate({ kind: 'detail', eventId: event.id })
-              }
-              accessibilityRole="button"
-              testID={`event-card-${event.id}`}
-            >
-              <View style={styles.badgeRow}>
-                <View style={styles.circuitBadge}>
-                  <Text style={styles.circuitBadgeText}>
-                    {event.modality === 'online' ? 'Online' : 'Onsite'}
-                  </Text>
-                </View>
-                <View style={[styles.statusBadge, statusBadge.badge]}>
-                  <Text style={[styles.statusBadgeText, statusBadge.text]}>
-                    {event.status}
-                  </Text>
-                </View>
-                {event.is_registered ? (
-                  <View
-                    style={styles.emeraldBadge}
-                    testID={`event-registered-badge-${event.id}`}
-                  >
-                    <Text style={styles.emeraldBadgeText}>Registered</Text>
+        <View style={styles.sheet}>
+          {filteredEvents.map((event, index) => {
+            const statusBadge = getStatusBadgeStyle(event.status);
+            return (
+              <Pressable
+                key={event.id}
+                style={({ pressed }) => [
+                  styles.eventLedgerRow,
+                  index > 0 && styles.rowRule,
+                  pressed && styles.pressed,
+                ]}
+                onPress={() =>
+                  onNavigate({ kind: 'detail', eventId: event.id })
+                }
+                accessibilityRole="button"
+                testID={`event-card-${event.id}`}
+              >
+                <View style={styles.badgeRow}>
+                  <View style={styles.circuitBadge}>
+                    <Text style={styles.circuitBadgeText}>
+                      {event.modality === 'online' ? 'Online' : 'Onsite'}
+                    </Text>
                   </View>
-                ) : null}
-              </View>
+                  <View style={[styles.statusBadge, statusBadge.badge]}>
+                    <Text style={[styles.statusBadgeText, statusBadge.text]}>
+                      {event.status}
+                    </Text>
+                  </View>
+                  {event.is_registered ? (
+                    <View
+                      style={styles.emeraldBadge}
+                      testID={`event-registered-badge-${event.id}`}
+                    >
+                      <Text style={styles.emeraldBadgeText}>Registered</Text>
+                    </View>
+                  ) : null}
+                </View>
 
-              <Text style={styles.cardTitle}>{event.title}</Text>
-              <Text style={styles.metaText}>
-                {getOrgName(organizations, event.organization_id)}
-              </Text>
-              <Text style={styles.metaLine}>
-                {formatManilaDateTime(event.starts_at)}
-              </Text>
-              <Text style={styles.metaLine}>{getCapacityLabel(event)}</Text>
-            </Pressable>
-          );
-        })
+                <View style={styles.eventTitleRow}>
+                  <Text style={styles.cardTitle}>{event.title}</Text>
+                  <ChevronIcon size={16} color={CCS_CREST_COLORS.inkMuted} />
+                </View>
+                <Text style={styles.metaText}>
+                  {getOrgName(organizations, event.organization_id)}
+                </Text>
+                <View style={styles.metaIconRow}>
+                  <EventsIcon size={13} color={CCS_CREST_COLORS.inkMuted} />
+                  <Text style={styles.metaLine}>
+                    {formatManilaDateTime(event.starts_at)}
+                  </Text>
+                </View>
+                <Text style={styles.metaLine}>{getCapacityLabel(event)}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
       )}
+      </View>
     </ScrollView>
   );
 }
@@ -1241,7 +1316,71 @@ const styles = StyleSheet.create({
   content: {
     padding: CCS_CREST_SPACING.xl,
     paddingBottom: CCS_CREST_SPACING.xxl,
+  },
+  innerColumn: {
+    width: '100%',
+    maxWidth: CCS_CREST_SIZES.maxContentWidth,
+    alignSelf: 'center',
     gap: CCS_CREST_SPACING.md,
+  },
+  sheet: {
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    borderRadius: CCS_CREST_RADII.lg,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.crestRule,
+    paddingHorizontal: CCS_CREST_SPACING.lg,
+  },
+  eventLedgerRow: {
+    paddingVertical: CCS_CREST_SPACING.lg,
+    gap: CCS_CREST_SPACING.xs,
+    minHeight: CCS_CREST_SIZES.minTouchHeight,
+  },
+  pressed: {
+    opacity: CCS_CREST_INTERACTION.pressedOpacity,
+  },
+  primaryButtonPressed: {
+    backgroundColor: CCS_CREST_COLORS.circuitBlue,
+  },
+  buttonInlineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  filterTabBar: {
+    flexDirection: 'row',
+    borderBottomWidth: 1,
+    borderBottomColor: CCS_CREST_COLORS.crestRule,
+  },
+  filterTab: {
+    flex: 1,
+    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderBottomWidth: 2.5,
+    borderBottomColor: 'transparent',
+  },
+  filterTabActive: {
+    borderBottomColor: CCS_CREST_COLORS.circuitBlue,
+  },
+  filterTabText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: CCS_CREST_COLORS.inkMuted,
+  },
+  filterTabTextActive: {
+    color: CCS_CREST_COLORS.crestNavy,
+    fontWeight: '700',
+  },
+  eventTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: CCS_CREST_SPACING.sm,
+  },
+  metaIconRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   toolbarRow: {
     flexDirection: 'row',
