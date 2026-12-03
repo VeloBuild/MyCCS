@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import {
-  Platform,
+  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,8 +16,12 @@ import {
   type Notification,
   type NotificationType,
 } from '../../shared/gmetrix';
+import { BellIcon, CertsIcon, ChevronIcon, KeyIcon } from './AppIcons';
+import { AnimatedPressable } from './MotionPrimitives';
 import {
   CCS_CREST_COLORS,
+  CCS_CREST_INTERACTION,
+  CCS_CREST_MONO_FONT,
   CCS_CREST_RADII,
   CCS_CREST_SIZES,
   CCS_CREST_SPACING,
@@ -45,11 +49,7 @@ const SECTION_TABS: ReadonlyArray<{ id: KeysSectionId; label: string }> = [
   { id: 'notifications', label: 'Alerts' },
 ];
 
-const MONO_FONT_FAMILY = Platform.select({
-  ios: 'Menlo',
-  android: 'monospace',
-  default: 'monospace',
-});
+const MONO_FONT_FAMILY = CCS_CREST_MONO_FONT;
 
 function formatNotificationTypeLabel(type: NotificationType): string {
   switch (type) {
@@ -106,7 +106,12 @@ export function CertificationsAndKeysView({
   const renderMyKeysSection = () => (
     <View testID="keys-section-view-my_keys">
       {keysError ? (
-        <View style={styles.errorBanner} testID="keys-error-banner">
+        <View
+          style={styles.errorBanner}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          testID="keys-error-banner"
+        >
           <Text style={styles.errorBannerText}>{keysError}</Text>
         </View>
       ) : null}
@@ -114,10 +119,14 @@ export function CertificationsAndKeysView({
       <View style={styles.sheet} testID="my-keys-list">
         {loading && keys.length === 0 ? (
           <View style={styles.emptyBlock} testID="keys-loading">
+            <ActivityIndicator size="small" color={CCS_CREST_COLORS.circuitBlue} />
             <Text style={styles.mutedText}>Loading your GMetrix keys...</Text>
           </View>
         ) : keys.length === 0 ? (
           <View style={styles.emptyBlock} testID="keys-empty">
+            <View style={styles.emptyIconCircle} accessibilityElementsHidden>
+              <KeyIcon size={22} color={CCS_CREST_COLORS.crestNavy} />
+            </View>
             <Text style={styles.emptyTitle}>No GMetrix keys assigned yet</Text>
             <Text style={styles.mutedText}>
               Assigned certification access keys for your institutional account
@@ -185,24 +194,39 @@ export function CertificationsAndKeysView({
                     ) : null}
                   </View>
 
-                  <Pressable
-                    style={
-                      isRevealed ? styles.secondaryButton : styles.primaryButton
-                    }
+                  <AnimatedPressable
+                    style={({ pressed }) => [
+                      isRevealed ? styles.secondaryButton : styles.primaryButton,
+                      pressed &&
+                        (isRevealed
+                          ? styles.pressed
+                          : styles.primaryButtonPressed),
+                    ]}
                     onPress={() => handleToggleReveal(key)}
                     accessibilityRole="button"
+                    accessibilityState={{ expanded: isRevealed }}
                     testID={`reveal-key-${key.id}`}
                   >
-                    <Text
-                      style={
-                        isRevealed
-                          ? styles.secondaryButtonText
-                          : styles.primaryButtonText
-                      }
-                    >
-                      {isRevealed ? 'Hide Key' : 'Reveal Key'}
-                    </Text>
-                  </Pressable>
+                    <View style={styles.inlineIconRow}>
+                      <KeyIcon
+                        size={14}
+                        color={
+                          isRevealed
+                            ? CCS_CREST_COLORS.inkPrimary
+                            : CCS_CREST_COLORS.paperWhite
+                        }
+                      />
+                      <Text
+                        style={
+                          isRevealed
+                            ? styles.secondaryButtonText
+                            : styles.primaryButtonText
+                        }
+                      >
+                        {isRevealed ? 'Hide Key' : 'Reveal Key'}
+                      </Text>
+                    </View>
+                  </AnimatedPressable>
                 </View>
               </View>
             );
@@ -215,7 +239,12 @@ export function CertificationsAndKeysView({
   const renderDirectorySection = () => (
     <View testID="keys-section-view-directory">
       {certificationsError ? (
-        <View style={styles.errorBanner} testID="certifications-error-banner">
+        <View
+          style={styles.errorBanner}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          testID="certifications-error-banner"
+        >
           <Text style={styles.errorBannerText}>{certificationsError}</Text>
         </View>
       ) : null}
@@ -223,12 +252,16 @@ export function CertificationsAndKeysView({
       <View style={styles.sheet} testID="certifications-directory-list">
         {loading && certifications.length === 0 ? (
           <View style={styles.emptyBlock} testID="certifications-loading">
+            <ActivityIndicator size="small" color={CCS_CREST_COLORS.circuitBlue} />
             <Text style={styles.mutedText}>
               Loading certification directory...
             </Text>
           </View>
         ) : certifications.length === 0 ? (
           <View style={styles.emptyBlock} testID="certifications-empty">
+            <View style={styles.emptyIconCircle} accessibilityElementsHidden>
+              <CertsIcon size={22} color={CCS_CREST_COLORS.crestNavy} />
+            </View>
             <Text style={styles.emptyTitle}>No active certifications</Text>
             <Text style={styles.mutedText}>
               Department-supported certification programs will appear here when
@@ -261,7 +294,12 @@ export function CertificationsAndKeysView({
   const renderNotificationsSection = () => (
     <View testID="keys-section-view-notifications">
       {notificationsError ? (
-        <View style={styles.errorBanner} testID="notifications-error-banner">
+        <View
+          style={styles.errorBanner}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          testID="notifications-error-banner"
+        >
           <Text style={styles.errorBannerText}>{notificationsError}</Text>
         </View>
       ) : null}
@@ -269,10 +307,14 @@ export function CertificationsAndKeysView({
       <View style={styles.sheet} testID="notifications-list">
         {loading && notifications.length === 0 ? (
           <View style={styles.emptyBlock} testID="notifications-loading">
+            <ActivityIndicator size="small" color={CCS_CREST_COLORS.circuitBlue} />
             <Text style={styles.mutedText}>Loading alerts...</Text>
           </View>
         ) : notifications.length === 0 ? (
           <View style={styles.emptyBlock} testID="notifications-empty">
+            <View style={styles.emptyIconCircle} accessibilityElementsHidden>
+              <BellIcon size={22} color={CCS_CREST_COLORS.crestNavy} />
+            </View>
             <Text style={styles.emptyTitle}>No alerts yet</Text>
             <Text style={styles.mutedText}>
               Certification key releases and department updates will show up in
@@ -288,7 +330,11 @@ export function CertificationsAndKeysView({
             return (
               <Pressable
                 key={item.id}
-                style={[styles.notificationRow, index > 0 && styles.rowRule]}
+                style={({ pressed }) => [
+                  styles.notificationRow,
+                  index > 0 && styles.rowRule,
+                  pressed && styles.pressed,
+                ]}
                 onPress={() => void onOpenNotification(item)}
                 accessibilityRole="button"
                 testID={`notification-item-${item.id}`}
@@ -327,7 +373,10 @@ export function CertificationsAndKeysView({
                     {formatManilaDate(item.created_at)}
                   </Text>
                   {opensMyKeys ? (
-                    <Text style={styles.actionLinkText}>Open My Keys</Text>
+                    <View style={styles.inlineIconRow}>
+                      <Text style={styles.actionLinkText}>Open My Keys</Text>
+                      <ChevronIcon size={14} color={CCS_CREST_COLORS.circuitBlue} />
+                    </View>
                   ) : null}
                 </View>
               </Pressable>
@@ -343,13 +392,18 @@ export function CertificationsAndKeysView({
       contentContainerStyle={styles.content}
       testID="certifications-and-keys-view"
     >
+      <View style={styles.innerColumn}>
       <View style={styles.subTabRow} accessibilityRole="tablist">
         {SECTION_TABS.map((tab) => {
           const active = section === tab.id;
           return (
             <Pressable
               key={tab.id}
-              style={[styles.subTab, active && styles.subTabActive]}
+              style={({ pressed }) => [
+                styles.subTab,
+                active && styles.subTabActive,
+                pressed && styles.pressed,
+              ]}
               onPress={() => onSelectSection(tab.id)}
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
@@ -378,6 +432,7 @@ export function CertificationsAndKeysView({
       {section === 'my_keys' ? renderMyKeysSection() : null}
       {section === 'directory' ? renderDirectorySection() : null}
       {section === 'notifications' ? renderNotificationsSection() : null}
+      </View>
     </ScrollView>
   );
 }
@@ -386,6 +441,33 @@ const styles = StyleSheet.create({
   content: {
     padding: CCS_CREST_SPACING.xl,
     paddingBottom: CCS_CREST_SPACING.xxl,
+  },
+  innerColumn: {
+    width: '100%',
+    maxWidth: CCS_CREST_SIZES.maxContentWidth,
+    alignSelf: 'center',
+  },
+  pressed: {
+    opacity: CCS_CREST_INTERACTION.pressedOpacity,
+  },
+  primaryButtonPressed: {
+    backgroundColor: CCS_CREST_COLORS.circuitBlue,
+  },
+  inlineIconRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  emptyIconCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 999,
+    backgroundColor: CCS_CREST_COLORS.slateWell,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.crestRule,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: CCS_CREST_SPACING.xs,
   },
   subTabRow: {
     flexDirection: 'row',

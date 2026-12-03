@@ -30,8 +30,11 @@ import {
   parseOptionalExpiryInput,
 } from '../../shared/dept-org';
 import type { CompressImageResponse } from '../../shared/media-upload';
+import { BackIcon, ChevronIcon } from './AppIcons';
+import { AnimatedPressable } from './MotionPrimitives';
 import {
   CCS_CREST_COLORS,
+  CCS_CREST_INTERACTION,
   CCS_CREST_RADII,
   CCS_CREST_SIZES,
   CCS_CREST_SPACING,
@@ -279,17 +282,29 @@ function OrgEditPanel({
 
       <View style={styles.actionRow}>
         <Pressable
-          style={styles.primaryButton}
+          style={({ pressed }) => [
+            styles.primaryButton,
+            pressed && styles.primaryButtonPressed,
+            controlsDisabled && styles.buttonDisabled,
+          ]}
           onPress={() => void handleSaveOrgDetails()}
           disabled={controlsDisabled}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: controlsDisabled }}
           testID="org-edit-save-button"
         >
           <Text style={styles.primaryButtonText}>Save Changes</Text>
         </Pressable>
         <Pressable
-          style={styles.secondaryButton}
+          style={({ pressed }) => [
+            styles.secondaryButton,
+            pressed && styles.pressed,
+            controlsDisabled && styles.buttonDisabled,
+          ]}
           onPress={() => onChangePanel('posts')}
           disabled={controlsDisabled}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: controlsDisabled }}
           testID="org-edit-cancel-button"
         >
           <Text style={styles.secondaryButtonText}>Cancel</Text>
@@ -394,6 +409,7 @@ function OrgPostComposer({
         value={postTitle}
         onChangeText={setPostTitle}
         placeholder="Post headline"
+        placeholderTextColor={CCS_CREST_COLORS.inkMuted}
         testID="org-post-title-input"
       />
 
@@ -404,6 +420,7 @@ function OrgPostComposer({
         onChangeText={setPostContent}
         multiline
         placeholder="Share an update with members..."
+        placeholderTextColor={CCS_CREST_COLORS.inkMuted}
         testID="org-post-content-input"
       />
 
@@ -414,28 +431,46 @@ function OrgPostComposer({
         onChangeText={setPostExpiresInput}
         autoCapitalize="none"
         placeholder="YYYY-MM-DD or ISO timestamp"
+        placeholderTextColor={CCS_CREST_COLORS.inkMuted}
         testID="org-post-expires-input"
       />
 
       {postError ? (
-        <Text style={styles.errorText} testID="org-post-error">
+        <Text
+          style={styles.errorText}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          testID="org-post-error"
+        >
           {postError}
         </Text>
       ) : null}
 
       <View style={styles.actionRow}>
         <Pressable
-          style={styles.primaryButton}
+          style={({ pressed }) => [
+            styles.primaryButton,
+            pressed && styles.primaryButtonPressed,
+            busy && styles.buttonDisabled,
+          ]}
           onPress={() => void handlePublishOrgPost()}
           disabled={busy}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: busy }}
           testID="org-post-publish-button"
         >
           <Text style={styles.primaryButtonText}>Publish Post</Text>
         </Pressable>
         <Pressable
-          style={styles.secondaryButton}
+          style={({ pressed }) => [
+            styles.secondaryButton,
+            pressed && styles.pressed,
+            busy && styles.buttonDisabled,
+          ]}
           onPress={() => onChangePanel('posts')}
           disabled={busy}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: busy }}
           testID="org-post-cancel-button"
         >
           <Text style={styles.secondaryButtonText}>Cancel</Text>
@@ -506,14 +541,26 @@ export function OrgDetailView({
   );
 
   return (
-    <ScrollView contentContainerStyle={styles.content} testID="org-detail-view">
-      <Pressable
-        style={styles.backButton}
+    <ScrollView
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      testID="org-detail-view"
+    >
+      <View style={styles.innerColumn}>
+      <AnimatedPressable
+        style={({ pressed }) => [
+          styles.backButton,
+          pressed && styles.pressed,
+        ]}
         onPress={onBack}
+        accessibilityRole="button"
         testID="org-detail-back-button"
       >
-        <Text style={styles.backButtonText}>Back to Organizations</Text>
-      </Pressable>
+        <View style={styles.inlineIconRow}>
+          <BackIcon size={15} color={CCS_CREST_COLORS.crestNavy} />
+          <Text style={styles.backButtonText}>Back to Organizations</Text>
+        </View>
+      </AnimatedPressable>
 
       <View style={styles.sheet}>
         {organization.cover_url ? (
@@ -599,11 +646,17 @@ export function OrgDetailView({
             <View style={styles.actionRow}>
               {canCustomize ? (
                 <Pressable
-                  style={styles.primaryButton}
+                  style={({ pressed }) => [
+                    styles.primaryButton,
+                    pressed && styles.primaryButtonPressed,
+                    busy && styles.buttonDisabled,
+                  ]}
                   onPress={() =>
                     onChangePanel(panel === 'edit_org' ? 'posts' : 'edit_org')
                   }
                   disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: busy }}
                   testID="org-customize-button"
                 >
                   <Text style={styles.primaryButtonText}>
@@ -613,11 +666,17 @@ export function OrgDetailView({
               ) : null}
               {canPost ? (
                 <Pressable
-                  style={styles.secondaryButton}
+                  style={({ pressed }) => [
+                    styles.secondaryButton,
+                    pressed && styles.pressed,
+                    busy && styles.buttonDisabled,
+                  ]}
                   onPress={() =>
                     onChangePanel(panel === 'new_post' ? 'posts' : 'new_post')
                   }
                   disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: busy }}
                   testID="org-new-post-button"
                 >
                   <Text style={styles.secondaryButtonText}>New Org Post</Text>
@@ -655,19 +714,28 @@ export function OrgDetailView({
           <View style={styles.sectionBlock}>
             <Text style={styles.sectionHeading}>Sub-organizations</Text>
             {subOrgs.map((subOrg, index) => (
-              <Pressable
+              <AnimatedPressable
                 key={subOrg.id}
-                style={[styles.subOrgRow, index > 0 && styles.sectionRule]}
+                scaleTo={0.985}
+                style={({ pressed }) => [
+                  styles.subOrgRow,
+                  index > 0 && styles.sectionRule,
+                  pressed && styles.pressed,
+                ]}
                 onPress={() => onSelectOrg(subOrg.id)}
+                accessibilityRole="button"
                 testID={`org-suborg-row-${subOrg.id}`}
               >
-                <Text style={styles.rowTitle}>{subOrg.name}</Text>
+                <View style={styles.subOrgHeaderRow}>
+                  <Text style={styles.rowTitle}>{subOrg.name}</Text>
+                  <ChevronIcon size={16} color={CCS_CREST_COLORS.inkMuted} />
+                </View>
                 {subOrg.details.trim().length > 0 ? (
                   <Text style={styles.mutedText} numberOfLines={2}>
                     {subOrg.details}
                   </Text>
                 ) : null}
-              </Pressable>
+              </AnimatedPressable>
             ))}
           </View>
         </View>
@@ -723,6 +791,7 @@ export function OrgDetailView({
           )}
         </View>
       </View>
+      </View>
     </ScrollView>
   );
 }
@@ -731,7 +800,32 @@ const styles = StyleSheet.create({
   content: {
     padding: CCS_CREST_SPACING.xl,
     paddingBottom: CCS_CREST_SPACING.xxl,
+  },
+  innerColumn: {
+    width: '100%',
+    maxWidth: CCS_CREST_SIZES.maxContentWidth,
+    alignSelf: 'center',
     gap: CCS_CREST_SPACING.lg,
+  },
+  pressed: {
+    opacity: CCS_CREST_INTERACTION.pressedOpacity,
+  },
+  primaryButtonPressed: {
+    backgroundColor: CCS_CREST_COLORS.circuitBlue,
+  },
+  buttonDisabled: {
+    opacity: CCS_CREST_INTERACTION.disabledOpacity,
+  },
+  inlineIconRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  subOrgHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: CCS_CREST_SPACING.sm,
   },
   backButton: {
     alignSelf: 'flex-start',
