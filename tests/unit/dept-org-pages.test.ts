@@ -950,7 +950,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       expect(CCS_CREST_COLORS.circuitBlue).toBe('#0052CC');
       expect(CCS_CREST_COLORS.laurelGoldInk).toBe('#856404');
       expect(CCS_CREST_RADII.pill).toBe(999);
-      expect(CCS_CREST_RADII.lg).toBe(18);
+      expect(CCS_CREST_RADII.lg).toBe(20);
     });
 
     it('builds sorted Main -> Sub-Org trees excluding soft-deleted and orphan orgs', () => {

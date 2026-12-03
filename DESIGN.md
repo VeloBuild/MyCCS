@@ -3,6 +3,8 @@ name: MyCCS
 description: Centralized College of Information Technology and Computer Science (CCS — IT, CS, and LIS) mobile & admin design system derived from the official CCS department crest (Deep Crest Navy, Circuit Royal Blue, Shield Cyan, and Laurel Gold).
 colors:
   crest-navy: "#0B2E59"
+  hero-blue: "#0B2E59"
+  hero-blue-deep: "#0052CC"
   circuit-blue: "#0052CC"
   circuit-blue-deep: "#003E9E"
   circuit-tint: "#EBF3FF"
@@ -67,10 +69,11 @@ typography:
     lineHeight: 1.35
     letterSpacing: "0.04em"
 rounded:
-  sm: "8px"
-  md: "12px"
-  lg: "18px"
-  deck: "20px"
+  sm: "10px"
+  md: "14px"
+  lg: "20px"
+  xl: "24px"
+  hero: "28px"
   pill: "999px"
 spacing:
   xs: "4px"
@@ -81,53 +84,60 @@ spacing:
   xxl: "24px"
 components:
   button-primary:
-    backgroundColor: "{colors.crest-navy}"
+    backgroundColor: "{colors.hero-blue}"
     textColor: "{colors.paper-white}"
-    rounded: "{rounded.pill}"
+    rounded: "{rounded.md}"
     padding: "0 16px"
-    height: "44px"
+    height: "52px"
   button-primary-hover:
-    backgroundColor: "{colors.circuit-blue}"
+    backgroundColor: "{colors.hero-blue-deep}"
     textColor: "{colors.paper-white}"
   button-secondary:
     backgroundColor: "{colors.paper-white}"
     textColor: "{colors.ink-primary}"
-    rounded: "{rounded.pill}"
+    rounded: "{rounded.md}"
     padding: "0 16px"
-    height: "44px"
+    height: "50px"
   button-dark:
     backgroundColor: "{colors.auditorium-navy}"
     textColor: "{colors.dark-ink}"
-    rounded: "{rounded.pill}"
+    rounded: "{rounded.md}"
     padding: "0 16px"
-    height: "44px"
+    height: "48px"
   input-field:
-    backgroundColor: "{colors.paper-white}"
+    backgroundColor: "#F8FAFE"
     textColor: "{colors.ink-primary}"
     rounded: "{rounded.md}"
     padding: "10px 12px"
-    height: "44px"
+    height: "50px"
   passbook-sheet:
     backgroundColor: "{colors.paper-white}"
     textColor: "{colors.ink-primary}"
     rounded: "{rounded.lg}"
-    padding: "14px 16px"
+    padding: "16px 20px"
   bottom-nav:
     backgroundColor: "{colors.paper-white}"
     textColor: "{colors.ink-muted}"
-    height: "64px"
-    padding: "4px 6px 8px"
+    height: "68px"
+    padding: "8px 6px 6px"
 ---
 
 # Design System: MyCCS
 
 ## Overview
 
-**Creative North Star: "The CCS Crest & Editorial Lanyard"** *(Locked Default — CCS Crest)*
+**Creative North Star: "CCS Crest & Elevated Campus Pass"** *(Official CCS Crest Palette + UX Laws)*
 
-MyCCS translates the official College of Information Technology and Computer Science (CCS — IT, CS, and LIS) crest—Deep Crest Navy, Circuit Royal Blue, Shield Cyan, and Laurel Gold—into a crisp, high-contrast academic utility built for sunlit hallways and zero-connectivity auditorium doors. Every screen follows a strict **60:30:10 color ratio**: 60% calm ice-white and white surfaces, 30% Deep Crest Navy structure and slate typography, and ≤10% Circuit Royal Blue, Shield Cyan, and Laurel Gold focal accents.
+MyCCS pairs the official College of Information Technology and Computer Science (CCS) crest palette—Deep Crest Navy (`#0B2E59`), Circuit Royal Blue (`#0052CC`), Shield Cyan (`#0EA5E9`), and Laurel Gold (`#D4A500`)—over an ice-white daylight canvas (`#F6F9FD`) and soft-shadowed `#FFFFFF` elevated cards (`20–24px` radii), switching into glare-free Auditorium Navy (`#0B2545`) for offline QR door scanning. Profile ID Pass defaults to a lightweight 2D Digital Card with optional 3D Lanyard and full-screen presentation mode.
 
-Calm daylight workflows sit on cool ice-white surfaces (`#F6F9FD` canvas, `#FFFFFF` ruled sheets) with crisp hairline dividers (`#DCE5F2`) and underline category tabs. When officers open the offline QR door scanner, the interface switches cleanly into Auditorium Navy (`#0B2545`) with a `#38BDF8` cyan scan beam and gold offline-queue pill (`#FDE047` on translucent gold) for glare-free legibility in dim venues.
+### UX Laws Embedded Across Every Surface
+- **Jakob's Law:** Familiar mobile patterns — curved hero greetings with top-right profile avatar, icon-prefixed inputs with password visibility toggles, search fields on list screens, circular back buttons, 6-box standalone OTP verification (`Check your email`), right chevrons on navigable rows, and a bottom soft-rose Sign Out button.
+- **Hick's Law:** Pill-in-track `SegmentedControl` switches (`<=3` primary modes), single focal primary CTA per card/dock, and focused standalone OTP verification separate from Sign Up/Sign In.
+- **Fitts's Law:** `52px` primary buttons, `50px` inputs, `44px+` icon hit targets, full-card tappable event/org/alert rows, and thumb-zone bottom action docks & navigation.
+- **Miller's Law:** 3-column `StatStripCard` metrics, 2-column event schedule/capacity info tiles, chunked form groups, and 3 numbered `After you verify` onboarding steps.
+- **Law of Proximity:** Strict 4pt/8pt spatial rhythm (`6px` label-to-input, `16–20px` card separation, hairline dividers grouping metadata footers).
+- **Peak-End Rule:** Celebratory `PeakSuccessBanner` ("You're In!") on event registration, cobalt-highlighted unlocked GMetrix key wells, high-contrast scanner decision cards, and an elevated 3D QR Pass & Profile ending.
+- **Aesthetic-Usability Effect:** Unified Cobalt Daylight palette, soft blue-tinted card elevation, consistent `1.8px` SVG icons, tabular numerals, and spring micro-interactions across mobile and web-admin.
 
 **Key Characteristics:**
 - Official CCS crest color grammar: Deep Crest Navy (`#0B2E59`), Circuit Royal Blue (`#0052CC`), Shield Cyan (`#0EA5E9`), and Laurel Gold (`#D4A500`).

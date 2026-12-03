@@ -553,32 +553,32 @@
   },
   "supabase/migrations/20261123000001_spec01_auth_identity.sql": {
     "mtime": 1795602990.6592996,
-    "seen": 1795872204.2483928,
-    "ast_hash": "",
+    "seen": 1796303186.2420282,
+    "ast_hash": "b75309a0fd94e13f3f1f280da6ce6f04",
     "semantic_hash": ""
   },
   "supabase/migrations/20261125000001_spec02_core_schema_rls.sql": {
     "mtime": 1795602990.6603007,
-    "seen": 1795872204.2483966,
-    "ast_hash": "",
+    "seen": 1796303186.2420347,
+    "ast_hash": "54dc79e35684c9b3242111878ee27515",
     "semantic_hash": ""
   },
   "supabase/seed.sql": {
-    "mtime": 1795602990.660806,
-    "seen": 1795779927.5350304,
-    "ast_hash": "",
+    "mtime": 1796291903.435493,
+    "seen": 1796303186.24205,
+    "ast_hash": "d820116c81079242fa1def27d8bffe64",
     "semantic_hash": ""
   },
   "tests/api/auth-identity-rls.sql": {
     "mtime": 1795602990.6618152,
-    "seen": 1795872204.2484012,
-    "ast_hash": "",
+    "seen": 1796303186.2424183,
+    "ast_hash": "6a9d0b6b5d27df8eb89100ac60947d89",
     "semantic_hash": ""
   },
   "tests/api/core-schema-rls.sql": {
     "mtime": 1795602990.6628149,
-    "seen": 1795872204.2488275,
-    "ast_hash": "",
+    "seen": 1796303186.2439706,
+    "ast_hash": "e6c9c07e4f022142fdca04d640d124f2",
     "semantic_hash": ""
   },
   ".agents/rules/coderabbit-pr-gate.md": {
@@ -912,9 +912,9 @@
     "semantic_hash": ""
   },
   "supabase/development/01_web_admin_placeholder_data.sql": {
-    "mtime": 1795753937.656285,
-    "seen": 1795779927.5350227,
-    "ast_hash": "",
+    "mtime": 1796291903.4299777,
+    "seen": 1796303186.2346458,
+    "ast_hash": "285ebbe88d734a08364daa1446e88c21",
     "semantic_hash": ""
   },
   "docs/user-journey/personas/student/README.md": {
@@ -1224,15 +1224,15 @@
     "semantic_hash": ""
   },
   "supabase/migrations/20261127000001_spec04_org_media_storage.sql": {
-    "mtime": 1795840805.671654,
-    "seen": 1795872204.2483985,
-    "ast_hash": "",
+    "mtime": 1796291899.6855392,
+    "seen": 1796303186.2420385,
+    "ast_hash": "f4beae08fc512c9c898a888366f54c94",
     "semantic_hash": ""
   },
   "tests/api/org-media-storage.sql": {
-    "mtime": 1795840805.6969082,
-    "seen": 1795872204.2490323,
-    "ast_hash": "",
+    "mtime": 1796291899.691156,
+    "seen": 1796303186.2447217,
+    "ast_hash": "b8a4fb4906de27f8f81753bd73768357",
     "semantic_hash": ""
   },
   ".lean-ctx/overlays.json": {
@@ -1533,6 +1533,30 @@
     "mtime": 1796303060.4516027,
     "seen": 1796303080.6963625,
     "ast_hash": "4cd80b825dd939df8346041d1ec8923f",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20261128000001_spec05_gmetrix_csv_and_push.sql": {
+    "mtime": 1796291899.6866317,
+    "seen": 1796303186.2420428,
+    "ast_hash": "491a54acf74d0289a2ef25702d68b2dd",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20261202000001_spec06_events_and_offline_qr.sql": {
+    "mtime": 1796291903.4339874,
+    "seen": 1796303186.242046,
+    "ast_hash": "0423e76711c1eb26c850d2f0612dff6c",
+    "semantic_hash": ""
+  },
+  "tests/api/events-offline-qr-rls.sql": {
+    "mtime": 1796291903.4370584,
+    "seen": 1796303186.2439756,
+    "ast_hash": "7d634feaa738512fd21ff9bd2ad24e3e",
+    "semantic_hash": ""
+  },
+  "tests/api/gmetrix-csv-push-rls.sql": {
+    "mtime": 1796291899.6896384,
+    "seen": 1796303186.2443502,
+    "ast_hash": "1c19af00b173918457807a9fa9f4b1dd",
     "semantic_hash": ""
   }
 }

@@ -799,6 +799,8 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
       await fireEvent.press(screen.getByTestId('signup-button'));
 
       await waitFor(() => {
+        expect(screen.getByTestId('otp-verification-screen')).toBeTruthy();
+        expect(screen.getByText('Check your email')).toBeTruthy();
         expect(screen.getByTestId('otp-input')).toBeTruthy();
       });
 
@@ -939,6 +941,66 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
       });
       expect(completeScreen.getByTestId('qr-token-text').props.children).toBe(qrToken);
       expect(completeScreen.queryByText(/2026-4321/)).toBeNull();
+    });
+
+    it('supports 2D/3D pass mode switching, 2D flip, and full-screen ID pass modal', async () => {
+      const qrToken = await generateOpaqueQrToken(TEST_PROFILE_ID, TEST_QR_SECRET);
+      const { client, mocks } = createMockSupabaseClient();
+      mocks.getSession.mockResolvedValueOnce({
+        data: {
+          session: {
+            access_token: 'jwt-pass-mode',
+            user: { id: TEST_PROFILE_ID, email: 'stu@lpunetwork.edu.ph' },
+          },
+        },
+        error: null,
+      });
+      mocks.rpc.mockResolvedValueOnce({
+        data: {
+          id: TEST_PROFILE_ID,
+          email: 'stu@lpunetwork.edu.ph',
+          fullName: 'Juan Dela Cruz',
+          role: 'student',
+          qrToken,
+          keyVersion: 1,
+        },
+        error: null,
+      });
+
+      const screen = await render(createElement(AuthIdentityScreen, { client }));
+      await waitFor(() => {
+        expect(screen.getByTestId('identity-card')).toBeTruthy();
+      });
+
+      // Default lightweight 2D card active for low-spec accessibility; can switch to 3D lanyard
+      expect(screen.getByTestId('pass-2d-card')).toBeTruthy();
+      expect(screen.getByTestId('qr-code-svg')).toBeTruthy();
+      expect(screen.queryByTestId('lanyard-interactive')).toBeNull();
+
+      // Flip 2D card shows verified back without raw PII
+      await fireEvent.press(screen.getByTestId('lanyard-flip-button'));
+      expect(screen.getByTestId('pass-2d-back')).toBeTruthy();
+      await fireEvent.press(screen.getByTestId('lanyard-flip-button'));
+      expect(screen.getByTestId('pass-2d-front')).toBeTruthy();
+
+      // Switch to 3D lanyard: dragging the 3D lanyard locks parent scroll
+      await fireEvent.press(screen.getByTestId('pass-mode-3d'));
+      expect(screen.getByTestId('lanyard-interactive')).toBeTruthy();
+      expect(screen.queryByTestId('pass-2d-card')).toBeNull();
+      expect(screen.getByTestId('identity-card').props.scrollEnabled).toBe(true);
+      await fireEvent(screen.getByTestId('lanyard-stage'), 'touchStart');
+      expect(screen.getByTestId('identity-card').props.scrollEnabled).toBe(false);
+      await fireEvent(screen.getByTestId('lanyard-stage'), 'touchEnd');
+      expect(screen.getByTestId('identity-card').props.scrollEnabled).toBe(true);
+      await fireEvent.press(screen.getByTestId('pass-mode-2d'));
+      expect(screen.getByTestId('pass-2d-card')).toBeTruthy();
+
+      // Open full-screen pass modal and close cleanly
+      await fireEvent.press(screen.getByTestId('pass-fullscreen-button'));
+      expect(screen.getByTestId('pass-fullscreen-modal')).toBeTruthy();
+      expect(screen.getByTestId('pass-2d-fullscreen-card')).toBeTruthy();
+      await fireEvent.press(screen.getByTestId('pass-fullscreen-close-button'));
+      expect(screen.queryByTestId('pass-fullscreen-modal')).toBeNull();
     });
   });
 
