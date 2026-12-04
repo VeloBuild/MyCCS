@@ -1,0 +1,10 @@
+# Tasks: QA Hardening, Security Key-Rotation Audit & v1.0.0 Release Pipeline (`spec-08-qa-security-release`)
+
+- [x] 1. Implement PostgreSQL multi-version PII decryption & `service_role`-only `rotate_profiles_pii_key_version` migration (`supabase/migrations/20261204000001_spec08_qa_security_key_rotation.sql`) and SQL contract test (`tests/api/security-key-rotation-rls.sql`, wired into `package.json` `db:test`).
+- [x] 2. Implement automated RA 10173 security, RLS, isolation, and key-rotation dry-run verifier (`scripts/verify/security-release-audit.mjs`) and wire npm scripts in `package.json`.
+- [x] 3. Configure `eas.json` (`development`, `preview`, `production`), implement `scripts/run-newman-suite.mjs` (replacing Newman echo stubs), add optional staging Playwright smoke check (`tests/e2e/web-admin-staging-smoke.spec.ts`), wire `.github/workflows/ci.yml` Phases 2–5, and author `docs/release/v1.0.0-qa-release-checklist.md`.
+- [x] 4. Add comprehensive unit, integration, and smoke tests (`tests/unit/qa-security-release.test.ts`) covering key-rotation dry run, offline QR -> SQLite -> `sync-attendance-scans` integration, GMetrix CSV -> content-free push -> `myccs://keys` deep link -> `my-certification-keys` integration, Newman collection integrity, and CI/CD release invariants.
+- [x] 5. Run `ponytail-audit` across the repository, log confirmed findings in `openspec/ROADMAP.md`, and apply the smallest verified fixes.
+- [x] 6. Run full verification: `npx tsc --noEmit`, `web-admin:typecheck`, `web-admin:build`, `npm test -- --coverage --ci`, `secure-store.verify.ts`, `security-release-audit.mjs`, `run-newman-suite.mjs`, Playwright E2E, and Android Emulator smoke verification (`agent-device`).
+- [x] 7. Run WSL `coderabbit` review (`coderabbit auth status --agent` -> `coderabbit review --agent`) per `coderabbit-review` skill, apply validated fixes, and re-run verification checks.
+- [x] 8. Run `openspec validate spec-08-qa-security-release`, `graphify update .`, update `openspec/ROADMAP.md` (`spec-08` status + shortcut ledger + bug log), and create clean atomic `SCRUM-17` commit(s) (pausing before irreversible production deploy/merge/tag).

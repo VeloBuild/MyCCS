@@ -3,8 +3,11 @@ import { defineConfig, devices } from '@playwright/test';
 declare const process: {
   env: {
     CI?: string;
+    PLAYWRIGHT_SKIP_WEBSERVER?: string;
   };
 };
+
+const skipWebServer = process.env.PLAYWRIGHT_SKIP_WEBSERVER === '1';
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -23,13 +26,17 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
   ],
-  webServer: {
-    command: 'npm --prefix web-admin run dev -- --host 127.0.0.1 --port 4174 --strictPort',
-    url: 'http://127.0.0.1:4174',
-    reuseExistingServer: false,
-    env: {
-      VITE_SUPABASE_URL: 'https://e2e.supabase.co',
-      VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_e2e_synthetic_key',
-    },
-  },
+  ...(skipWebServer
+    ? {}
+    : {
+        webServer: {
+          command: 'npm --prefix web-admin run dev -- --host 127.0.0.1 --port 4174 --strictPort',
+          url: 'http://127.0.0.1:4174',
+          reuseExistingServer: false,
+          env: {
+            VITE_SUPABASE_URL: 'https://e2e.supabase.co',
+            VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_e2e_synthetic_key',
+          },
+        },
+      }),
 });
