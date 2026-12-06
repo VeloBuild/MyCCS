@@ -559,7 +559,7 @@ export async function signOutCurrentSession(
   } finally {
     // Cache wipe must not depend on network success (BUG-017 precedent): a
     // shared device must never serve the next account this user's cached data.
-    void clearPersistedQueryCache();
+    await clearPersistedQueryCache();
   }
 }
 

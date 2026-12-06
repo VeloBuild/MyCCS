@@ -70,7 +70,7 @@ describe('org membership forms cached reads (spec-09)', () => {
     }
 
     await act(async () => {
-      renderWithQueryClient(createElement(Harness), client);
+      await renderWithQueryClient(createElement(Harness), client);
       await Promise.resolve();
     });
 

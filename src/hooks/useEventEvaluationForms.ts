@@ -78,6 +78,7 @@ export function useEventEvaluationForms({
   const [mySubmission, setMySubmission] = useState<FormSubmission | null>(null);
   const [metrics, setMetrics] = useState<EventEvaluationMetrics | null>(null);
   const [mutating, setMutating] = useState(false);
+  const [mutationFinishedTick, setMutationFinishedTick] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -101,7 +102,8 @@ export function useEventEvaluationForms({
     eventId: string | null;
     profileId: string;
     client: FormsSupabaseClient | null;
-  }>({ eventId, profileId, client });
+    canManage: boolean;
+  }>({ eventId, profileId, client, canManage });
   const formRef = useRef<Form | null>(form);
   formRef.current = form;
 
@@ -181,9 +183,10 @@ export function useEventEvaluationForms({
     const scopeChanged =
       prevScopeRef.current.eventId !== eventId ||
       prevScopeRef.current.profileId !== profileId ||
-      prevScopeRef.current.client !== client;
+      prevScopeRef.current.client !== client ||
+      prevScopeRef.current.canManage !== canManage;
     if (scopeChanged) {
-      prevScopeRef.current = { eventId, profileId, client };
+      prevScopeRef.current = { eventId, profileId, client, canManage };
       mutationEpochRef.current += 1;
       inFlightMutationEpochRef.current = null;
       mutatingRef.current = false;
@@ -201,32 +204,34 @@ export function useEventEvaluationForms({
       setFieldErrors({});
     }
     void reload();
-  }, [client, eventId, profileId, reload]);
+  }, [canManage, client, eventId, profileId, reload]);
 
   // A mutation in flight owns the states; a fetch that started before a
   // committed mutation predates it and must not clobber the committed value.
   const canApplyFormFetch = (): boolean =>
     mountedRef.current &&
+    hasEventScope &&
     inFlightMutationEpochRef.current === null &&
     lastMutationCommitRef.current <= formFetchBaselineRef.current;
 
   const canApplySubmissionFetch = (): boolean =>
     mountedRef.current &&
+    hasEventScope &&
     inFlightMutationEpochRef.current === null &&
     lastMutationCommitRef.current <= submissionFetchBaselineRef.current;
 
   const formData = formQuery.data;
   useEffect(() => {
-    if (formData === undefined || !canApplyFormFetch()) {
+    if (!hasEventScope || formData === undefined || !canApplyFormFetch()) {
       return;
     }
     setForm(formData);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formData, eventId, profileId, client]);
+  }, [formData, hasEventScope, canManage, eventId, profileId, client, mutationFinishedTick]);
 
   const submissionData = submissionQuery.data;
   useEffect(() => {
-    if (formData === undefined) {
+    if (!hasEventScope || formData === undefined) {
       return;
     }
     if (formData === null) {
@@ -240,11 +245,11 @@ export function useEventEvaluationForms({
     }
     setMySubmission(submissionData ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formData, submissionData, eventId, profileId, client]);
+  }, [formData, submissionData, hasEventScope, canManage, eventId, profileId, client, mutationFinishedTick]);
 
   const metricsData = metricsQuery.data;
   useEffect(() => {
-    if (metricsData === undefined) {
+    if (!hasEventScope || !canManage || metricsData === undefined) {
       return;
     }
     if (
@@ -255,7 +260,7 @@ export function useEventEvaluationForms({
       setMetrics(metricsData);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [metricsData, eventId, profileId, client]);
+  }, [metricsData, hasEventScope, canManage, eventId, profileId, client, mutationFinishedTick]);
 
   // Query load failures surface as recoverable errors; mutation errors are set
   // by the mutations themselves and are never overwritten mid-flight.
@@ -336,6 +341,7 @@ export function useEventEvaluationForms({
           mutatingRef.current = false;
           if (mountedRef.current) {
             setMutating(false);
+            setMutationFinishedTick((tick) => tick + 1);
           }
         }
       }
@@ -519,9 +525,9 @@ export function useEventEvaluationForms({
   );
 
   return {
-    form,
-    mySubmission,
-    metrics,
+    form: hasEventScope ? form : null,
+    mySubmission: hasEventScope ? mySubmission : null,
+    metrics: hasEventScope && canManage ? metrics : null,
     loading:
       isPendingFetch(formQuery) ||
       isPendingFetch(submissionQuery) ||

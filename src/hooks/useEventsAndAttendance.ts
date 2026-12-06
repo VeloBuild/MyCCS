@@ -227,6 +227,19 @@ export function useEventsAndAttendance({
     enabled: isEventsTab && canQueryEvents,
   });
 
+  const prevActorProfileIdRef = useRef(actor.profileId);
+
+  useEffect(() => {
+    if (prevActorProfileIdRef.current !== actor.profileId) {
+      prevActorProfileIdRef.current = actor.profileId;
+      lastMutationSeqRef.current = 0;
+      eventsFetchBaselineRef.current = 0;
+      setEvents([]);
+      setEventsError(null);
+      setEventActionMessage(null);
+    }
+  }, [actor.profileId]);
+
   const eventsData = eventsQuery.data;
   useEffect(() => {
     if (!mountedRef.current || !eventsData) {
@@ -239,7 +252,7 @@ export function useEventsAndAttendance({
     }
     setEvents(eventsData);
     setEventsError(null);
-  }, [eventsData]);
+  }, [eventsData, actor.profileId]);
 
   useEffect(() => {
     if (eventsQuery.error && mountedRef.current) {
@@ -642,7 +655,7 @@ export function useEventsAndAttendance({
         }
       });
     },
-    [resolveEventsClient, runEventMutation]
+    [commitEventsUpdate, resolveEventsClient, runEventMutation]
   );
 
   const handleRetryMeetingUrl = useCallback(
@@ -748,7 +761,7 @@ export function useEventsAndAttendance({
               ...current.filter((item) => item.id !== created.id),
             ]);
           }
-          await queryClientInstance
+          void queryClientInstance
             .refetchQueries({ queryKey: ['events', actor.profileId] })
             .catch(() => undefined);
 
@@ -806,7 +819,7 @@ export function useEventsAndAttendance({
               )
             );
           }
-          await queryClientInstance
+          void queryClientInstance
             .refetchQueries({ queryKey: ['events', actor.profileId] })
             .catch(() => undefined);
 

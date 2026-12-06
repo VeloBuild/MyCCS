@@ -7,8 +7,14 @@ export const QUERY_CACHE_STORAGE_KEY = 'MYCCS_QUERY_CACHE';
 export const QUERY_CACHE_BUSTER = 'client-query-cache-v1';
 export const QUERY_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
-// Decrypted GMetrix certification keys must never be persisted to unencrypted AsyncStorage.
-const SENSITIVE_QUERY_KEY_PREFIXES = new Set(['cert-keys']);
+// Sensitive or free-text PII query families remain in-memory only and must
+// never be persisted to unencrypted AsyncStorage.
+const SENSITIVE_QUERY_KEY_PREFIXES = new Set([
+  'cert-keys',
+  'membership-applications',
+  'form-submission',
+  'evaluation-submission',
+]);
 
 // shortcut: corrupt persisted JSON degrades to a cold fetch; no repair attempted, replace when payload shapes grow
 const safeDeserialize = (cachedString: string): PersistedClient => {
@@ -38,21 +44,29 @@ export function createAppQueryClient(): QueryClient {
 export const queryClient = createAppQueryClient();
 
 // Monotonic generation barrier prevents a throttled or in-flight AsyncStorage
-// write from resurrecting the previous account's cache after sign-out removal.
+// write (or an overlapping startup restore) from resurrecting a previous
+// account's cache after sign-out.
 let persistGeneration = 0;
-let pendingPersistGeneration = 0;
 let clearingCache = false;
+let clearFailed = false;
+const payloadGeneration = new WeakMap<PersistedClient, number>();
+let activeWriteGeneration = 0;
 
 const guardedStorage = {
   getItem: (key: string) => AsyncStorage.getItem(key),
   setItem: async (key: string, value: string) => {
-    const gen = pendingPersistGeneration;
+    if (!value) {
+      return;
+    }
+    const gen = activeWriteGeneration;
     if (gen !== persistGeneration) {
       return;
     }
     await AsyncStorage.setItem(key, value);
     if (gen !== persistGeneration) {
-      await AsyncStorage.removeItem(key).catch(() => undefined);
+      await AsyncStorage.removeItem(key).catch(() => {
+        clearFailed = true;
+      });
     }
   },
   removeItem: (key: string) => AsyncStorage.removeItem(key),
@@ -62,6 +76,14 @@ const basePersister = createAsyncStoragePersister({
   storage: guardedStorage,
   key: QUERY_CACHE_STORAGE_KEY,
   throttleTime: 1_000,
+  serialize: (client: PersistedClient) => {
+    const gen = payloadGeneration.get(client) ?? persistGeneration;
+    if (gen !== persistGeneration) {
+      return '';
+    }
+    activeWriteGeneration = gen;
+    return JSON.stringify(client);
+  },
   deserialize: safeDeserialize,
 });
 
@@ -70,17 +92,39 @@ export const asyncStoragePersister = {
     if (clearingCache) {
       return;
     }
-    pendingPersistGeneration = persistGeneration;
+    payloadGeneration.set(client, persistGeneration);
     return basePersister.persistClient(client);
   },
-  restoreClient: () => basePersister.restoreClient(),
-  removeClient: () => {
+  restoreClient: async () => {
+    const gen = persistGeneration;
+    if (clearFailed) {
+      try {
+        await basePersister.removeClient();
+        clearFailed = false;
+      } catch {
+        // Leave clearFailed set so we never hydrate a stale account snapshot.
+      }
+      return undefined;
+    }
+    const restored = await basePersister.restoreClient();
+    if (gen !== persistGeneration || clearFailed) {
+      return undefined;
+    }
+    return restored;
+  },
+  removeClient: async () => {
     persistGeneration += 1;
-    return basePersister.removeClient();
+    try {
+      await basePersister.removeClient();
+      clearFailed = false;
+    } catch (err) {
+      clearFailed = true;
+      throw err;
+    }
   },
 };
 
-export function clearPersistedQueryCache(): Promise<void> {
+export async function clearPersistedQueryCache(): Promise<void> {
   persistGeneration += 1;
   clearingCache = true;
   try {
@@ -88,7 +132,12 @@ export function clearPersistedQueryCache(): Promise<void> {
   } finally {
     clearingCache = false;
   }
-  return Promise.resolve(basePersister.removeClient()).catch(() => undefined);
+  try {
+    await basePersister.removeClient();
+    clearFailed = false;
+  } catch {
+    clearFailed = true;
+  }
 }
 
 export const persistOptions = {

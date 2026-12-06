@@ -425,13 +425,14 @@ export function MyCcsHubScreen({
   const hubSnapshotQuery = useQuery({
     queryKey: ['hub-snapshot', profile.id],
     queryFn: async () => {
-      fetchStartSeqsRef.current = {
+      const startSeqs = {
         org: orgMutationSeqRef.current,
         dept: deptMutationSeqRef.current,
         ann: annMutationSeqRef.current,
         membership: membershipMutationSeqRef.current,
       };
-      return loadHubSnapshot(resolveClient(), profile.id);
+      const snapshot = await loadHubSnapshot(resolveClient(), profile.id);
+      return { snapshot, startSeqs };
     },
     enabled: canFetchDeptOrg,
   });
@@ -442,7 +443,7 @@ export function MyCcsHubScreen({
       : null;
 
   const orgPostsQuery = useQuery({
-    queryKey: ['org-posts', activeOrgId],
+    queryKey: ['org-posts', profile.id, activeOrgId],
     queryFn: () => fetchOrganizationAnnouncements(resolveClient(), activeOrgId!),
     enabled: Boolean(activeOrgId) && canFetchDeptOrg,
   });
@@ -451,12 +452,19 @@ export function MyCcsHubScreen({
 
 
   const applySnapshot = useCallback(
-    (snapshot: HubSnapshot) => {
+    (
+      snapshot: HubSnapshot,
+      startSeqs: { org: number; dept: number; ann: number; membership: number }
+    ) => {
       if (!mountedRef.current) {
         return;
       }
-      const { org: startOrgSeq, dept: startDeptSeq, ann: startAnnSeq, membership: startMembershipSeq } =
-        fetchStartSeqsRef.current;
+      const {
+        org: startOrgSeq,
+        dept: startDeptSeq,
+        ann: startAnnSeq,
+        membership: startMembershipSeq,
+      } = startSeqs;
 
       const pendingDept = mutatedDeptRef.current;
       if (pendingDept && pendingDept.seq > startDeptSeq) {
@@ -524,14 +532,22 @@ export function MyCcsHubScreen({
     [profile.id]
   );
 
-  const hubSnapshot = hubSnapshotQuery.data;
+  const hubSnapshotEntry = hubSnapshotQuery.data;
   useEffect(() => {
-    if (hubSnapshot) {
-      applySnapshot(hubSnapshot);
+    if (hubSnapshotEntry) {
+      const snapshot =
+        'snapshot' in hubSnapshotEntry
+          ? hubSnapshotEntry.snapshot
+          : (hubSnapshotEntry as unknown as HubSnapshot);
+      const startSeqs =
+        'startSeqs' in hubSnapshotEntry
+          ? hubSnapshotEntry.startSeqs
+          : { org: 0, dept: 0, ann: 0, membership: 0 };
+      applySnapshot(snapshot, startSeqs);
       hasLoadedRef.current = true;
       setLoading(false);
     }
-  }, [applySnapshot, hubSnapshot]);
+  }, [applySnapshot, hubSnapshotEntry]);
 
   const refreshHub = useCallback(async () => {
     if (!deptOrgClient && !isSupabaseConfigured()) {
@@ -606,7 +622,7 @@ export function MyCcsHubScreen({
         activeDetailOrgId
           ? queryClientInstance.refetchQueries(
               {
-                queryKey: ['org-posts', activeDetailOrgId],
+                queryKey: ['org-posts', profile.id, activeDetailOrgId],
                 exact: true,
               },
               { cancelRefetch: false }
@@ -640,12 +656,26 @@ export function MyCcsHubScreen({
       // Inline merge (idempotent under seq guards): structural sharing can keep
       // the data reference unchanged across fetches, so the data-change effect
       // alone would skip baseline reconciliation.
-      const snapshot = queryClientInstance.getQueryData<HubSnapshot>([
-        'hub-snapshot',
-        profile.id,
-      ]);
-      if (snapshot) {
-        applySnapshot(snapshot);
+      const cachedEntry = queryClientInstance.getQueryData<
+        | {
+            snapshot: HubSnapshot;
+            startSeqs: {
+              org: number;
+              dept: number;
+              ann: number;
+              membership: number;
+            };
+          }
+        | HubSnapshot
+      >(['hub-snapshot', profile.id]);
+      if (cachedEntry) {
+        const snapshot =
+          'snapshot' in cachedEntry ? cachedEntry.snapshot : cachedEntry;
+        const startSeqs =
+          'startSeqs' in cachedEntry
+            ? cachedEntry.startSeqs
+            : { org: 0, dept: 0, ann: 0, membership: 0 };
+        applySnapshot(snapshot, startSeqs);
       }
     } catch (err) {
       if (mountedRef.current) {
@@ -817,7 +847,7 @@ export function MyCcsHubScreen({
             { seq, post: created },
           ];
           queryClientInstance.setQueryData<Announcement[]>(
-            ['org-posts', orgId],
+            ['org-posts', profile.id, orgId],
             (current) => [
               created,
               ...(current ?? []).filter((item) => item.id !== created.id),
@@ -945,13 +975,13 @@ export function MyCcsHubScreen({
           }
         }
         queryClientInstance.setQueryData<Announcement[]>(
-          ['org-posts', orgId],
+          ['org-posts', profile.id, orgId],
           (existing) =>
             existing ? existing.filter((row) => row.id !== item.id) : existing
         );
       }
     },
-    [queryClientInstance]
+    [profile.id, queryClientInstance]
   );
 
   const restoreAnnouncementInState = useCallback(
@@ -976,7 +1006,7 @@ export function MyCcsHubScreen({
           }
         }
         queryClientInstance.setQueryData<Announcement[]>(
-          ['org-posts', orgId],
+          ['org-posts', profile.id, orgId],
           (existing) => {
             const list = existing ?? [];
             if (list.some((row) => row.id === item.id)) {
@@ -987,7 +1017,7 @@ export function MyCcsHubScreen({
         );
       }
     },
-    [queryClientInstance]
+    [profile.id, queryClientInstance]
   );
 
   const handleArchiveAnnouncement = useCallback(
@@ -1216,6 +1246,7 @@ export function MyCcsHubScreen({
                     ? activeOrgPosts
                     : (queryClientInstance.getQueryData<Announcement[]>([
                         'org-posts',
+                        profile.id,
                         selectedOrg.id,
                       ]) ?? [])
                 }

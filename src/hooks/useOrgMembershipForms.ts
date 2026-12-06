@@ -95,6 +95,7 @@ export function useOrgMembershipForms({
     []
   );
   const [mutating, setMutating] = useState(false);
+  const [mutationFinishedTick, setMutationFinishedTick] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -203,16 +204,25 @@ export function useOrgMembershipForms({
   const reload = useCallback(async (): Promise<void> => {
     await Promise.all([
       queryClientInstance
-        .refetchQueries({ queryKey: ['membership-form', organizationId] })
+        .refetchQueries({
+          queryKey: ['membership-form', organizationId],
+          type: 'active',
+        })
         .catch(() => undefined),
       queryClientInstance
-        .refetchQueries({ queryKey: ['form-submission', organizationId] })
+        .refetchQueries({
+          queryKey: ['form-submission', organizationId],
+          type: 'active',
+        })
         .catch(() => undefined),
       queryClientInstance
-        .refetchQueries({ queryKey: ['membership-applications', organizationId] })
+        .refetchQueries({
+          queryKey: ['membership-applications', organizationId, profileId],
+          type: 'active',
+        })
         .catch(() => undefined),
     ]);
-  }, [organizationId, queryClientInstance]);
+  }, [organizationId, profileId, queryClientInstance]);
 
   useEffect(() => {
     const scopeChanged =
@@ -241,18 +251,24 @@ export function useOrgMembershipForms({
     void reload();
   }, [client, organizationId, profileId, reload]);
 
+  useEffect(() => {
+    if (!canManage) {
+      setApplications([]);
+    }
+  }, [canManage]);
+
   const formData = formQuery.data;
   useEffect(() => {
-    if (formData === undefined || !canApplyFormFetch()) {
+    if (!hasOrgScope || formData === undefined || !canApplyFormFetch()) {
       return;
     }
     setForm(formData);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formData, organizationId, profileId, client]);
+  }, [formData, hasOrgScope, organizationId, profileId, client, mutationFinishedTick]);
 
   const submissionData = submissionQuery.data;
   useEffect(() => {
-    if (formData === undefined) {
+    if (!hasOrgScope || formData === undefined) {
       return;
     }
     if (formData === null) {
@@ -266,11 +282,11 @@ export function useOrgMembershipForms({
     }
     setMySubmission(submissionData ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formData, submissionData, organizationId, profileId, client]);
+  }, [formData, submissionData, hasOrgScope, organizationId, profileId, client, mutationFinishedTick]);
 
   const applicationsData = applicationsQuery.data;
   useEffect(() => {
-    if (applicationsData === undefined) {
+    if (!hasOrgScope || !canManage || applicationsData === undefined) {
       return;
     }
     if (
@@ -281,7 +297,7 @@ export function useOrgMembershipForms({
       setApplications(applicationsData);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [applicationsData, organizationId, profileId, client]);
+  }, [applicationsData, hasOrgScope, canManage, organizationId, profileId, client, mutationFinishedTick]);
 
   // Query load failures surface as recoverable errors; mutation errors are set
   // by the mutations themselves and are never overwritten mid-flight.
@@ -332,13 +348,31 @@ export function useOrgMembershipForms({
   const loadApplications = useCallback(
     async (status?: OrgMembershipStatus): Promise<void> => {
       setApplicationsStatus(status);
+      if (!hasOrgScope || !canManage || !client || !organizationId) {
+        return;
+      }
       await queryClientInstance
-        .refetchQueries({
-          queryKey: ['membership-applications', organizationId],
+        .fetchQuery({
+          queryKey: [
+            'membership-applications',
+            organizationId,
+            profileId,
+            status,
+          ],
+          queryFn: () => {
+            applicationsFetchBaselineRef.current =
+              lastMutationCommitRef.current;
+            return listOrgMembershipApplications(
+              client,
+              organizationId,
+              status
+            );
+          },
+          staleTime: 0,
         })
         .catch(() => undefined);
     },
-    [organizationId, queryClientInstance]
+    [canManage, client, hasOrgScope, organizationId, profileId, queryClientInstance]
   );
 
   const runMutation = useCallback(
@@ -374,6 +408,7 @@ export function useOrgMembershipForms({
           mutatingRef.current = false;
           if (mountedRef.current) {
             setMutating(false);
+            setMutationFinishedTick((tick) => tick + 1);
           }
         }
       }
@@ -619,9 +654,9 @@ export function useOrgMembershipForms({
   );
 
   return {
-    form,
-    mySubmission,
-    applications,
+    form: hasOrgScope ? form : null,
+    mySubmission: hasOrgScope ? mySubmission : null,
+    applications: hasOrgScope && canManage ? applications : [],
     loading:
       isPendingFetch(formQuery) ||
       isPendingFetch(submissionQuery) ||
