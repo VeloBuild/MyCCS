@@ -86,4 +86,36 @@ describe('sign-out cache invalidation', () => {
       AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)
     ).resolves.toBeNull();
   });
+
+  it('prevents an in-flight AsyncStorage write from resurrecting cached data after sign-out', async () => {
+    let releaseDelayedWrite!: () => void;
+    const writeStarted = new Promise<void>((resolve) => {
+      const originalSetItem = AsyncStorage.setItem;
+      jest.spyOn(AsyncStorage, 'setItem').mockImplementationOnce(async (key, value) => {
+        resolve();
+        await new Promise<void>((done) => {
+          releaseDelayedWrite = done;
+        });
+        return originalSetItem(key, value);
+      });
+    });
+
+    queryClient.setQueryData(['dept-info'], { title: 'User A Dept' });
+    const pendingPersist = persistQueryClientSave({
+      queryClient,
+      persister: asyncStoragePersister,
+      buster: QUERY_CACHE_BUSTER,
+    });
+
+    await writeStarted;
+    const client = clientWithSignOut(() => Promise.resolve({ error: null }));
+    await expect(signOutCurrentSession(client)).resolves.toBeUndefined();
+
+    releaseDelayedWrite();
+    await pendingPersist;
+
+    await expect(
+      AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)
+    ).resolves.toBeNull();
+  });
 });

@@ -43,7 +43,7 @@ function failingFormsClient(): FormsSupabaseClient {
     eq: () => chain,
     is: () => chain,
     order: () => chain,
-    limit: () => chain,
+    limit: () => failure,
     maybeSingle: () => failure,
   };
   return {

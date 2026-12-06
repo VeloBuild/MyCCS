@@ -528,6 +528,8 @@ export function MyCcsHubScreen({
   useEffect(() => {
     if (hubSnapshot) {
       applySnapshot(hubSnapshot);
+      hasLoadedRef.current = true;
+      setLoading(false);
     }
   }, [applySnapshot, hubSnapshot]);
 
@@ -920,11 +922,28 @@ export function MyCcsHubScreen({
     });
   };
 
+  const suppressedOrgPostAcksRef = useRef<
+    Record<string, { seq: number; post: Announcement }>
+  >({});
+
   const removeAnnouncementFromState = useCallback(
     (item: Announcement) => {
       setAnnouncements((current) => current.filter((row) => row.id !== item.id));
+      acknowledgedHubPostsRef.current = acknowledgedHubPostsRef.current.filter(
+        (entry) => entry.post.id !== item.id
+      );
       if (item.organization_id !== null) {
         const orgId = item.organization_id;
+        const orgAcks = acknowledgedOrgPostsRef.current[orgId];
+        if (orgAcks) {
+          const matched = orgAcks.find((entry) => entry.post.id === item.id);
+          if (matched) {
+            suppressedOrgPostAcksRef.current[item.id] = matched;
+            acknowledgedOrgPostsRef.current[orgId] = orgAcks.filter(
+              (entry) => entry.post.id !== item.id
+            );
+          }
+        }
         queryClientInstance.setQueryData<Announcement[]>(
           ['org-posts', orgId],
           (existing) =>
@@ -945,6 +964,17 @@ export function MyCcsHubScreen({
       });
       if (item.organization_id !== null) {
         const orgId = item.organization_id;
+        const suppressed = suppressedOrgPostAcksRef.current[item.id];
+        if (suppressed) {
+          delete suppressedOrgPostAcksRef.current[item.id];
+          const existingAcks = acknowledgedOrgPostsRef.current[orgId] ?? [];
+          if (!existingAcks.some((entry) => entry.post.id === item.id)) {
+            acknowledgedOrgPostsRef.current[orgId] = [
+              suppressed,
+              ...existingAcks,
+            ];
+          }
+        }
         queryClientInstance.setQueryData<Announcement[]>(
           ['org-posts', orgId],
           (existing) => {

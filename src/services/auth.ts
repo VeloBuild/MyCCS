@@ -22,7 +22,7 @@ import {
   VerifyOtpRequestSchema,
   type VerifyOtpRequest,
 } from '../../shared/auth';
-import { asyncStoragePersister, queryClient } from '../lib/queryClient';
+import { clearPersistedQueryCache } from '../lib/queryClient';
 
 export type AuthSessionUser = Pick<User, 'id' | 'email'>;
 export type AuthSession = Partial<Pick<Session, 'access_token'>> & {
@@ -559,10 +559,7 @@ export async function signOutCurrentSession(
   } finally {
     // Cache wipe must not depend on network success (BUG-017 precedent): a
     // shared device must never serve the next account this user's cached data.
-    queryClient.clear();
-    void Promise.resolve(asyncStoragePersister.removeClient()).catch(
-      () => undefined
-    );
+    void clearPersistedQueryCache();
   }
 }
 

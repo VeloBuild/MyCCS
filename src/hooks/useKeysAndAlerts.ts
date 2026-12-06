@@ -132,6 +132,9 @@ export function useKeysAndAlerts({
   const [readNotifOverrides, setReadNotifOverrides] = useState<
     ReadonlyMap<string, string>
   >(new Map());
+  const [notificationsActionError, setNotificationsActionError] = useState<
+    string | null
+  >(null);
 
   const mountedRef = useRef(true);
   const routeRef = useRef(route);
@@ -213,6 +216,7 @@ export function useKeysAndAlerts({
   });
 
   const loadKeysHubData = useCallback(async () => {
+    setNotificationsActionError(null);
     await Promise.all([
       queryClientInstance
         .refetchQueries({ queryKey: ['certifications'] })
@@ -348,8 +352,8 @@ export function useKeysAndAlerts({
           next.set(notification.id, nextReadAt);
           return next;
         });
-      } catch (err) {
         if (mountedRef.current) {
+          setNotificationsActionError(null);
           queryClientInstance.setQueryData<Notification[]>(
             ['notifications', profileId],
             (current) =>
@@ -358,6 +362,15 @@ export function useKeysAndAlerts({
                   ? { ...item, read_at: nextReadAt }
                   : item
               )
+          );
+        }
+      } catch (err) {
+        if (mountedRef.current) {
+          setNotificationsActionError(
+            formatUserFacingError(
+              err,
+              'We could not mark that notification as read. Please try again.'
+            )
           );
         }
       }
@@ -404,6 +417,7 @@ export function useKeysAndAlerts({
         return next;
       });
       if (mountedRef.current) {
+        setNotificationsActionError(null);
         queryClientInstance.setQueryData<Notification[]>(
           ['notifications', profileId],
           (current) =>
@@ -412,8 +426,15 @@ export function useKeysAndAlerts({
             )
         );
       }
-    } catch {
-      // Best-effort mark-all-read; query cache remains untouched on failure.
+    } catch (err) {
+      if (mountedRef.current) {
+        setNotificationsActionError(
+          formatUserFacingError(
+            err,
+            'We could not mark all notifications as read. Please try again.'
+          )
+        );
+      }
     }
   }, [certificationsClient, notifications, profileId, queryClientInstance, resolveCertificationsClient]);
 
@@ -451,10 +472,9 @@ export function useKeysAndAlerts({
       certificationsQuery.error,
       'Failed to load certification directory.'
     ),
-    notificationsError: errorText(
-      notificationsQuery.error,
-      'Failed to load alerts.'
-    ),
+    notificationsError:
+      notificationsActionError ??
+      errorText(notificationsQuery.error, 'Failed to load alerts.'),
     unreadAlertsCount: notifications.filter((item) => item.read_at === null)
       .length,
     loadKeysHubData,

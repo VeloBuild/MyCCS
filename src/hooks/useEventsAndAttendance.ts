@@ -136,7 +136,6 @@ export function useEventsAndAttendance({
   nowMs,
 }: UseEventsAndAttendanceParams): UseEventsAndAttendanceResult {
   const [events, setEvents] = useState<VisibleEvent[]>([]);
-  const [eventsLoading, setEventsLoading] = useState(false);
   const [eventsError, setEventsError] = useState<string | null>(null);
   const [eventMutating, setEventMutating] = useState(false);
   const [eventActionMessage, setEventActionMessage] = useState<string | null>(
@@ -266,6 +265,21 @@ export function useEventsAndAttendance({
       return storePromiseRef.current;
     }, [offlineStore]);
 
+  const commitEventsUpdate = useCallback(
+    (updater: (current: VisibleEvent[]) => VisibleEvent[]) => {
+      lastMutationSeqRef.current += 1;
+      void queryClientInstance.cancelQueries({
+        queryKey: ['events', actor.profileId],
+      });
+      setEvents(updater);
+      queryClientInstance.setQueryData<VisibleEvent[]>(
+        ['events', actor.profileId],
+        (existing) => (existing ? updater(existing) : existing)
+      );
+    },
+    [actor.profileId, queryClientInstance]
+  );
+
   const runEventMutation = useCallback(
     async <T,>(
       work: () => Promise<T>
@@ -274,7 +288,6 @@ export function useEventsAndAttendance({
         return { acquired: false };
       }
       eventMutatingRef.current = true;
-      lastMutationSeqRef.current += 1;
       if (mountedRef.current) {
         setEventMutating(true);
         setEventsError(null);
@@ -575,7 +588,7 @@ export function useEventsAndAttendance({
           target = eventsRef.current.find((item) => item.id === eventId);
 
           if (mountedRef.current) {
-            setEvents((current) =>
+            commitEventsUpdate((current) =>
               current.map((item) =>
                 item.id === eventId
                   ? {
@@ -605,7 +618,7 @@ export function useEventsAndAttendance({
               eventId
             );
             if (mountedRef.current) {
-              setEvents((current) =>
+              commitEventsUpdate((current) =>
                 current.map((item) =>
                   item.id === eventId && item.modality === 'online'
                     ? { ...item, meeting_url: unlockedMeetingUrl }
@@ -643,7 +656,7 @@ export function useEventsAndAttendance({
           const client = resolveEventsClient();
           const unlockedMeetingUrl = await fetchEventMeetingUrl(client, eventId);
           if (mountedRef.current) {
-            setEvents((current) =>
+            commitEventsUpdate((current) =>
               current.map((item) =>
                 item.id === eventId && item.modality === 'online'
                   ? { ...item, meeting_url: unlockedMeetingUrl }
@@ -664,7 +677,7 @@ export function useEventsAndAttendance({
         }
       });
     },
-    [resolveEventsClient, runEventMutation]
+    [commitEventsUpdate, resolveEventsClient, runEventMutation]
   );
 
   const handleCancelRegistration = useCallback(
@@ -680,7 +693,7 @@ export function useEventsAndAttendance({
           const currentActor = actorRef.current;
 
           if (mountedRef.current) {
-            setEvents((current) =>
+            commitEventsUpdate((current) =>
               current.map((item) => {
                 if (item.id !== eventId) {
                   return item;
@@ -712,7 +725,7 @@ export function useEventsAndAttendance({
         }
       });
     },
-    [resolveEventsClient, runEventMutation]
+    [commitEventsUpdate, resolveEventsClient, runEventMutation]
   );
 
   const handleCreateEvent = useCallback(
@@ -726,7 +739,7 @@ export function useEventsAndAttendance({
           const client = resolveEventsClient();
           const created = await createEvent(client, input);
           if (mountedRef.current) {
-            setEvents((current) => [
+            commitEventsUpdate((current) => [
               {
                 ...created,
                 registration_count: 0,
@@ -757,7 +770,14 @@ export function useEventsAndAttendance({
       });
       return result.acquired ? result.value : false;
     },
-    [actor.profileId, queryClientInstance, resolveEventsClient, runEventMutation, setRoute]
+    [
+      actor.profileId,
+      commitEventsUpdate,
+      queryClientInstance,
+      resolveEventsClient,
+      runEventMutation,
+      setRoute,
+    ]
   );
 
   const handleUpdateEvent = useCallback(
@@ -771,7 +791,7 @@ export function useEventsAndAttendance({
           const client = resolveEventsClient();
           const updated = await updateEvent(client, eventId, input);
           if (mountedRef.current) {
-            setEvents((current) =>
+            commitEventsUpdate((current) =>
               current.map((item) =>
                 item.id === eventId
                   ? {
@@ -1156,7 +1176,8 @@ export function useEventsAndAttendance({
 
   return {
     events,
-    eventsLoading,
+    eventsLoading:
+      eventsQuery.isPending && eventsQuery.fetchStatus === 'fetching',
     eventsError,
     eventMutating,
     eventActionMessage,

@@ -11,6 +11,7 @@ import {
   QUERY_CACHE_MAX_AGE_MS,
   asyncStoragePersister,
   createAppQueryClient,
+  persistOptions,
 } from '../../src/lib/queryClient';
 
 jest.mock('@react-native-async-storage/async-storage', () => {
@@ -128,5 +129,26 @@ describe('client query cache persistence', () => {
 
     expect(defaults?.networkMode).toBe('offlineFirst');
     expect(defaults?.retry).toBe(2);
+  });
+
+  it('excludes decrypted cert-keys queries from unencrypted AsyncStorage persistence', async () => {
+    const source = trackedClient();
+    source.setQueryData(QUERY_KEY, { title: 'CCS Department' });
+    source.setQueryData(['cert-keys', 'profile-a'], [
+      { id: 'k1', key_code: 'GMX-SECRET-9999' },
+    ]);
+
+    await persistQueryClientSave({
+      queryClient: source,
+      persister: asyncStoragePersister,
+      buster: QUERY_CACHE_BUSTER,
+      dehydrateOptions: persistOptions.dehydrateOptions,
+    });
+
+    const raw = await AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY);
+    expect(raw).not.toBeNull();
+    expect(raw).not.toContain('GMX-SECRET-9999');
+    expect(raw).not.toContain('cert-keys');
+    expect(raw).toContain('CCS Department');
   });
 });
