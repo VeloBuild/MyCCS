@@ -1,11 +1,14 @@
 import { StatusBar } from 'expo-status-bar';
+import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { AuthIdentityScreen } from './src/screens/AuthIdentityScreen';
 import { MyCcsHubScreen } from './src/screens/MyCcsHubScreen';
 import { AppPreferencesProvider } from './src/theme/appPreferences';
+import { persistOptions, queryClient } from './src/lib/queryClient';
 
 export default function App() {
   return (
-    <AppPreferencesProvider>
+    <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
+      <AppPreferencesProvider>
       <AuthIdentityScreen
         renderAuthenticated={({
           profile,
@@ -24,6 +27,7 @@ export default function App() {
         )}
       />
       <StatusBar style="light" />
-    </AppPreferencesProvider>
+      </AppPreferencesProvider>
+    </PersistQueryClientProvider>
   );
 }

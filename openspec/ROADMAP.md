@@ -101,6 +101,13 @@ Single living tracker for implementing MyCCS spec-by-spec using OpenSpec (`schem
   - [x] Security audit: CodeQL (`+security-extended`), Snyk (`continue-on-error: false`), RA 10173 PII audit (`scripts/verify/security-release-audit.mjs`), and multi-version key rotation dry-run/live RPC (`rotate_profiles_pii_key_version`)
   - [ ] Release PR `develop` -> `main`, post-merge Phase 5 CD verification, tag `v1.0.0` via `gh-release.sh`
 
+- [ ] **`spec-09-client-query-cache`** (`FR-DEPT`, `FR-ORG`, `FR-EVT`, `FR-ATT`, `FR-CERT`, `FR-FORM`, `FR-AUTH`) — *SCRUM-18; post-MVP perceived-performance hardening (campus-WiFi slow loads, cold starts)*
+  - [ ] TanStack Query v5 data layer with stale-while-revalidate defaults (`src/lib/queryClient.ts`, `PersistQueryClientProvider` in `App.tsx`)
+  - [ ] AsyncStorage-persisted cache surviving cold starts (24 h retention, `buster: 'client-query-cache-v1'`, corrupt-payload cold-fetch degradation)
+  - [ ] Read-path migration to `useQuery` (dept/org, certification keys, events, forms) replacing manual request-ID race guards; spec-06 SQLite scan queue untouched
+  - [ ] Sign-out/account-switch cache invalidation (`queryClient.clear()` + persister removal, network-independent)
+  - [ ] Tests: rehydration/buster/expiry/corrupt-payload, sign-out clear, single-flight, refetch-failure resilience + gates green
+
 ---
 
 ## Implementation Bug Log

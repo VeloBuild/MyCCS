@@ -24,6 +24,9 @@ import {
 } from '../../src/components/CertificationsAndKeysView';
 import * as supabaseLib from '../../src/lib/supabase';
 import { MyCcsHubScreen } from '../../src/screens/MyCcsHubScreen';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createTrackedQueryClient } from './query-test-utils';
+
 import {
   DEFAULT_NOTIFICATIONS_LIMIT,
   MAX_NOTIFICATIONS_LIMIT,
@@ -1057,7 +1060,7 @@ describe('spec-05-gmetrix-csv-and-push (SCRUM-14) — Mobile Keys, Alerts & Push
       };
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: STUDENT_PROFILE,
           busy: false,
           errorMessage: null,
@@ -1152,7 +1155,7 @@ describe('spec-05-gmetrix-csv-and-push (SCRUM-14) — Mobile Keys, Alerts & Push
         .mockResolvedValue([SAMPLE_KEYS[0]]);
 
       const initialScreen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: STUDENT_PROFILE,
           busy: false,
           errorMessage: null,
@@ -1188,7 +1191,7 @@ describe('spec-05-gmetrix-csv-and-push (SCRUM-14) — Mobile Keys, Alerts & Push
         });
 
       const liveScreen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: STUDENT_PROFILE,
           busy: false,
           errorMessage: null,
@@ -1224,7 +1227,7 @@ describe('spec-05-gmetrix-csv-and-push (SCRUM-14) — Mobile Keys, Alerts & Push
       });
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: STUDENT_PROFILE,
           busy: false,
           errorMessage: null,
@@ -1305,7 +1308,7 @@ describe('spec-05-gmetrix-csv-and-push (SCRUM-14) — Mobile Keys, Alerts & Push
 
       try {
         const screen = await render(
-          createElement(MyCcsHubScreen, {
+          createElement(HubUnderTest, {
             profile: STUDENT_PROFILE,
             busy: false,
             errorMessage: null,
@@ -1363,7 +1366,7 @@ describe('spec-05-gmetrix-csv-and-push (SCRUM-14) — Mobile Keys, Alerts & Push
         .mockResolvedValueOnce([SAMPLE_KEYS[0]]);
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: STUDENT_PROFILE,
           busy: false,
           errorMessage: null,
@@ -1410,6 +1413,70 @@ describe('spec-05-gmetrix-csv-and-push (SCRUM-14) — Mobile Keys, Alerts & Push
       expect(screen.getByTestId(`cert-key-item-${KEY_NEW_ID}`)).toBeTruthy();
     });
 
+    it('renders cached keys during a deep-link refetch and converges to fresh data (spec-09 stale-while-revalidate)', async () => {
+      let urlListener: ((event: { url: string }) => void) | null = null;
+      jest.spyOn(Linking, 'getInitialURL').mockResolvedValue(null);
+      jest
+        .spyOn(Linking, 'addEventListener')
+        .mockImplementation((_type, handler) => {
+          urlListener = handler as (event: { url: string }) => void;
+          return { remove: jest.fn() } as ReturnType<
+            typeof Linking.addEventListener
+          >;
+        });
+
+      const { client: certClient } = createMockCertificationsClient({
+        certifications: SAMPLE_CERTIFICATIONS,
+        notifications: [SAMPLE_NOTIFICATIONS[1]],
+        keyViewedAtById: {
+          [KEY_VIEWED_ID]: '2026-11-21T09:30:00.000Z',
+          [KEY_NEW_ID]: null,
+        },
+      });
+      const deepLinkFetch = createDeferred<DecryptedCertificationKey[]>();
+      const onFetchMyCertificationKeys = jest
+        .fn()
+        .mockResolvedValueOnce([SAMPLE_KEYS[1]])
+        .mockImplementationOnce(() => deepLinkFetch.promise);
+
+      const screen = await render(
+        createElement(HubUnderTest, {
+          profile: STUDENT_PROFILE,
+          busy: false,
+          errorMessage: null,
+          onSignOut: jest.fn(),
+          certificationsClient: certClient,
+          onFetchMyCertificationKeys,
+        })
+      );
+
+      await fireEvent.press(screen.getByTestId('tab-keys'));
+      await waitFor(() => {
+        expect(
+          screen.getByTestId(`cert-key-item-${KEY_VIEWED_ID}`)
+        ).toBeTruthy();
+      });
+      expect(onFetchMyCertificationKeys).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        urlListener?.({ url: GMETRIX_MY_KEYS_DEEP_LINK });
+      });
+      expect(onFetchMyCertificationKeys).toHaveBeenCalledTimes(2);
+
+      // Cached content stays on screen while the deep-link refetch is pending.
+      expect(screen.getByTestId(`cert-key-item-${KEY_VIEWED_ID}`)).toBeTruthy();
+
+      await act(async () => {
+        deepLinkFetch.resolve([SAMPLE_KEYS[0]]);
+      });
+      await waitFor(() => {
+        expect(screen.getByTestId(`cert-key-item-${KEY_NEW_ID}`)).toBeTruthy();
+      });
+      expect(
+        screen.queryByTestId(`cert-key-item-${KEY_VIEWED_ID}`)
+      ).toBeNull();
+    });
+
     it('unregisters synced Expo push token before invoking onSignOut and still signs out if cleanup fails', async () => {
       const deleteDeferred = createDeferred<{ error: { message: string } | null }>();
       const {
@@ -1426,7 +1493,7 @@ describe('spec-05-gmetrix-csv-and-push (SCRUM-14) — Mobile Keys, Alerts & Push
       const onSignOut = jest.fn();
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: STUDENT_PROFILE,
           busy: false,
           errorMessage: null,
@@ -1473,7 +1540,7 @@ describe('spec-05-gmetrix-csv-and-push (SCRUM-14) — Mobile Keys, Alerts & Push
       const failingSignOut = jest.fn();
 
       const failingScreen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: STUDENT_PROFILE,
           busy: false,
           errorMessage: null,
@@ -1521,7 +1588,7 @@ describe('spec-05-gmetrix-csv-and-push (SCRUM-14) — Mobile Keys, Alerts & Push
         .mockResolvedValue([SAMPLE_KEYS[0]]);
 
       const raceScreen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: STUDENT_PROFILE,
           busy: false,
           errorMessage: null,
@@ -1534,20 +1601,22 @@ describe('spec-05-gmetrix-csv-and-push (SCRUM-14) — Mobile Keys, Alerts & Push
       expect(notifFetchCount).toBe(1);
 
       await fireEvent.press(raceScreen.getByTestId('tab-keys'));
+      // Keys-tab load coalesces into the in-flight mount fetch (single-flight);
+      // there is no second fetch to race the slow one (BUG-022 class removed).
+      expect(notifFetchCount).toBe(1);
+
+      await act(async () => {
+        slowMountNotifs.resolve({
+          data: [SAMPLE_NOTIFICATIONS[0]] as unknown as unknown[],
+          error: null,
+        });
+        await Promise.resolve();
+      });
       await waitFor(() => {
         expect(
           within(raceScreen.getByTestId('tab-keys-unread-badge')).getByText('1')
         ).toBeTruthy();
       });
-
-      await act(async () => {
-        slowMountNotifs.resolve({ data: [], error: null });
-        await Promise.resolve();
-      });
-
-      expect(
-        within(raceScreen.getByTestId('tab-keys-unread-badge')).getByText('1')
-      ).toBeTruthy();
       await fireEvent.press(
         raceScreen.getByTestId('keys-section-notifications')
       );
@@ -1555,6 +1624,12 @@ describe('spec-05-gmetrix-csv-and-push (SCRUM-14) — Mobile Keys, Alerts & Push
         raceScreen.getByTestId(`notification-item-${NOTIF_UNREAD_ID}`)
       ).toBeTruthy();
       await raceScreen.unmount();
+
+      // Fresh-alerts session: drop the cached notifications query so the badge
+      // starts empty (the cache deliberately survives hub re-mounts).
+      hubClient.removeQueries({
+        queryKey: ['notifications', STUDENT_PROFILE.id],
+      });
 
       const { client: feedRefreshClient, state: feedRefreshState } =
         createMockCertificationsClient({
@@ -1587,7 +1662,7 @@ describe('spec-05-gmetrix-csv-and-push (SCRUM-14) — Mobile Keys, Alerts & Push
       };
 
       const feedScreen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: STUDENT_PROFILE,
           busy: false,
           errorMessage: null,
@@ -1616,6 +1691,15 @@ describe('spec-05-gmetrix-csv-and-push (SCRUM-14) — Mobile Keys, Alerts & Push
       });
       await feedScreen.unmount();
 
+      // Fresh-keys session: drop cached notifications + keys so the reload
+      // sequence (empty -> repopulated) is observable again.
+      hubClient.removeQueries({
+        queryKey: ['notifications', STUDENT_PROFILE.id],
+      });
+      hubClient.removeQueries({
+        queryKey: ['cert-keys', STUDENT_PROFILE.id],
+      });
+
       const { client: reloadClient } = createMockCertificationsClient({
         certifications: SAMPLE_CERTIFICATIONS,
         notifications: [SAMPLE_NOTIFICATIONS[0]],
@@ -1627,7 +1711,7 @@ describe('spec-05-gmetrix-csv-and-push (SCRUM-14) — Mobile Keys, Alerts & Push
         .mockResolvedValueOnce([SAMPLE_KEYS[0]]);
 
       const alertReloadScreen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: STUDENT_PROFILE,
           busy: false,
           errorMessage: null,
@@ -1655,4 +1739,18 @@ describe('spec-05-gmetrix-csv-and-push (SCRUM-14) — Mobile Keys, Alerts & Push
       expect(reloadFetchKeys).toHaveBeenCalledTimes(2);
     });
   });
+});
+
+// Hub render wrapper: every hub render runs inside a fresh per-test QueryClient
+// (created in beforeEach) so cached state never leaks across tests and the
+// 24h gc timer cannot hang jest.
+let hubClient: QueryClient;
+const HubUnderTest = (props: Parameters<typeof MyCcsHubScreen>[0]) =>
+  createElement(
+    QueryClientProvider,
+    { client: hubClient },
+    createElement(MyCcsHubScreen, props)
+  );
+beforeEach(() => {
+  hubClient = createTrackedQueryClient();
 });

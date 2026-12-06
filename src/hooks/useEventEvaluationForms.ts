@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   EventEvaluationMetrics,
   Form,
@@ -60,6 +61,12 @@ function isStaleFormErrorMessage(message: string): boolean {
   );
 }
 
+function isPendingFetch(
+  query: { isPending: boolean; fetchStatus: string }
+): boolean {
+  return query.isPending && query.fetchStatus === 'fetching';
+}
+
 export function useEventEvaluationForms({
   client,
   eventId,
@@ -70,21 +77,22 @@ export function useEventEvaluationForms({
   const [form, setForm] = useState<Form | null>(null);
   const [mySubmission, setMySubmission] = useState<FormSubmission | null>(null);
   const [metrics, setMetrics] = useState<EventEvaluationMetrics | null>(null);
-  const [loading, setLoading] = useState(false);
   const [mutating, setMutating] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const mountedRef = useRef(true);
-  const loadReqIdRef = useRef(0);
-  const metricsReqIdRef = useRef(0);
   const mutatingRef = useRef(false);
   const mutationEpochRef = useRef(0);
   const inFlightMutationEpochRef = useRef<number | null>(null);
   const activeEventIdRef = useRef<string | null>(eventId);
   const activeProfileIdRef = useRef<string>(profileId);
-  const activeClientRef = useRef<FormsSupabaseClient | null>(client);
+  // Mutation sequence guard: a fetch only overwrites state when no mutation
+  // committed after the fetch started (its data predates the mutation).
+  const lastMutationStartRef = useRef(0);
+  const formFetchBaselineRef = useRef(0);
+  const metricsFetchBaselineRef = useRef(0);
   const prevScopeRef = useRef<{
     eventId: string | null;
     profileId: string;
@@ -92,6 +100,8 @@ export function useEventEvaluationForms({
   }>({ eventId, profileId, client });
   const formRef = useRef<Form | null>(form);
   formRef.current = form;
+
+  const queryClientInstance = useQueryClient();
 
   useEffect(() => {
     mountedRef.current = true;
@@ -106,133 +116,139 @@ export function useEventEvaluationForms({
     setFieldErrors({});
   }, []);
 
-  const runReload = useCallback(
-    async (options?: { preserveError?: boolean }): Promise<void> => {
-      const requestId = ++loadReqIdRef.current;
-      const metricsRequestId = ++metricsReqIdRef.current;
-      const targetEventId = eventId;
-      const targetProfileId = profileId;
-      const activeClient = client;
+  const hasEventScope = Boolean(eventId) && Boolean(client);
 
-      const isStaleLoad = () =>
-        !mountedRef.current ||
-        loadReqIdRef.current !== requestId ||
-        activeEventIdRef.current !== targetEventId ||
-        activeProfileIdRef.current !== targetProfileId ||
-        activeClientRef.current !== activeClient;
-
-      if (!targetEventId || !activeClient) {
-        if (mountedRef.current) {
-          setForm(null);
-          setMySubmission(null);
-          setMetrics(null);
-          setLoading(false);
-          if (!options?.preserveError) {
-            setErrorMessage(null);
-          }
-          setActionMessage(null);
-          setFieldErrors({});
-        }
-        return;
-      }
-
-      if (mountedRef.current) {
-        setLoading(true);
-        if (!options?.preserveError) {
-          setErrorMessage(null);
-        }
-      }
-
-      try {
-        const [formResult, metricsResult] = await Promise.allSettled([
-          fetchEventEvaluationForm(activeClient, targetEventId, {
-            includeInactive: canManage,
-          }),
-          canManage
-            ? fetchEventEvaluationMetrics(activeClient, targetEventId)
-            : Promise.resolve<EventEvaluationMetrics | null>(null),
-        ]);
-
-        if (isStaleLoad()) {
-          return;
-        }
-
-        let submissionErr: unknown = null;
-        if (formResult.status === 'fulfilled') {
-          const fetchedForm = formResult.value;
-          let fetchedSubmission: FormSubmission | null = null;
-          if (fetchedForm && targetProfileId.trim().length > 0) {
-            try {
-              fetchedSubmission = await fetchMyFormSubmission(
-                activeClient,
-                fetchedForm.id,
-                targetProfileId
-              );
-            } catch (err) {
-              submissionErr = err;
-            }
-          }
-
-          if (isStaleLoad()) {
-            return;
-          }
-
-          setForm(fetchedForm);
-          setMySubmission(fetchedSubmission);
-        }
-
-        if (
-          metricsResult.status === 'fulfilled' &&
-          metricsReqIdRef.current === metricsRequestId
-        ) {
-          setMetrics(metricsResult.value);
-        }
-
-        if (formResult.status === 'rejected') {
-          setErrorMessage(
-            formatFormServiceError(
-              formResult.reason,
-              'Failed to load event evaluation form.'
-            )
-          );
-        } else if (submissionErr !== null) {
-          setErrorMessage(
-            formatFormServiceError(
-              submissionErr,
-              'Failed to load event evaluation form.'
-            )
-          );
-        } else if (metricsResult.status === 'rejected') {
-          setErrorMessage(
-            formatFormServiceError(
-              metricsResult.reason,
-              'Failed to load event evaluation metrics.'
-            )
-          );
-        }
-      } finally {
-        if (mountedRef.current && loadReqIdRef.current === requestId) {
-          setLoading(false);
-        }
-      }
+  const formQuery = useQuery({
+    queryKey: ['evaluation-form', eventId, canManage],
+    queryFn: async () => {
+      formFetchBaselineRef.current = lastMutationStartRef.current;
+      return fetchEventEvaluationForm(client!, eventId!, {
+        includeInactive: canManage,
+      });
     },
-    [canManage, client, eventId, profileId]
-  );
+    enabled: hasEventScope,
+  });
+
+  const submissionQuery = useQuery({
+    queryKey: ['evaluation-submission', eventId, profileId],
+    queryFn: () => fetchMyFormSubmission(client!, formQuery.data!.id, profileId),
+    enabled:
+      hasEventScope && Boolean(formQuery.data) && profileId.trim().length > 0,
+  });
+
+  const metricsQuery = useQuery({
+    queryKey: ['evaluation-metrics', eventId],
+    queryFn: () => {
+      metricsFetchBaselineRef.current = lastMutationStartRef.current;
+      return fetchEventEvaluationMetrics(client!, eventId!);
+    },
+    enabled: hasEventScope && canManage,
+  });
+
+  // A mutation in flight owns the states; a fetch that started before a
+  // committed mutation predates it and must not clobber the optimistic value.
+  const canApplyFetch = (): boolean =>
+    mountedRef.current &&
+    inFlightMutationEpochRef.current === null &&
+    lastMutationStartRef.current <= formFetchBaselineRef.current;
+
+  const formData = formQuery.data;
+  useEffect(() => {
+    if (formData === undefined || !canApplyFetch()) {
+      return;
+    }
+    setForm(formData);
+  }, [formData]);
+
+  const submissionData = submissionQuery.data;
+  useEffect(() => {
+    if (formData === undefined || !canApplyFetch()) {
+      return;
+    }
+    // No form (or disabled dependent) means no submission either.
+    setMySubmission(submissionData ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formData, submissionData]);
+
+  const metricsData = metricsQuery.data;
+  useEffect(() => {
+    if (metricsData === undefined) {
+      return;
+    }
+    if (
+      inFlightMutationEpochRef.current === null &&
+      lastMutationStartRef.current <= metricsFetchBaselineRef.current &&
+      mountedRef.current
+    ) {
+      setMetrics(metricsData);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [metricsData]);
+
+  // Query load failures surface as recoverable errors; mutation errors are set
+  // by the mutations themselves and are never overwritten mid-flight.
+  useEffect(() => {
+    const loadError = formQuery.error ?? submissionQuery.error;
+    if (
+      loadError &&
+      inFlightMutationEpochRef.current === null &&
+      mountedRef.current
+    ) {
+      setErrorMessage(
+        formatFormServiceError(
+          loadError,
+          'Failed to load event evaluation form.'
+        )
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formQuery.error, submissionQuery.error]);
+
+  useEffect(() => {
+    if (
+      metricsQuery.error &&
+      inFlightMutationEpochRef.current === null &&
+      mountedRef.current
+    ) {
+      setActionMessage(null);
+      setErrorMessage(
+        formatFormServiceError(
+          metricsQuery.error,
+          'Failed to load event evaluation metrics.'
+        )
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [metricsQuery.error]);
 
   const reload = useCallback(async (): Promise<void> => {
-    await runReload();
-  }, [runReload]);
+    await Promise.all([
+      queryClientInstance
+        .refetchQueries({ queryKey: ['evaluation-form', eventId] })
+        .catch(() => undefined),
+      queryClientInstance
+        .refetchQueries({ queryKey: ['evaluation-submission', eventId] })
+        .catch(() => undefined),
+      queryClientInstance
+        .refetchQueries({ queryKey: ['evaluation-metrics', eventId] })
+        .catch(() => undefined),
+    ]);
+  }, [eventId, queryClientInstance]);
+
+  const refreshMetrics = useCallback(async (): Promise<void> => {
+    await queryClientInstance
+      .refetchQueries({ queryKey: ['evaluation-metrics', eventId] })
+      .catch(() => undefined);
+  }, [eventId, queryClientInstance]);
 
   useEffect(() => {
     activeEventIdRef.current = eventId;
     activeProfileIdRef.current = profileId;
-    activeClientRef.current = client;
-    const prevScope = prevScopeRef.current;
-    if (
-      prevScope.eventId !== eventId ||
-      prevScope.profileId !== profileId ||
-      prevScope.client !== client
-    ) {
+    const scopeChanged =
+      prevScopeRef.current.eventId !== eventId ||
+      prevScopeRef.current.profileId !== profileId ||
+      prevScopeRef.current.client !== client;
+    if (scopeChanged) {
       prevScopeRef.current = { eventId, profileId, client };
       mutationEpochRef.current += 1;
       inFlightMutationEpochRef.current = null;
@@ -246,61 +262,7 @@ export function useEventEvaluationForms({
       setFieldErrors({});
     }
     void reload();
-    return () => {
-      loadReqIdRef.current += 1;
-      metricsReqIdRef.current += 1;
-      if (mountedRef.current) {
-        setLoading(false);
-      }
-    };
   }, [client, eventId, profileId, reload]);
-
-  const refreshMetrics = useCallback(async (): Promise<void> => {
-    const requestId = ++metricsReqIdRef.current;
-    const targetEventId = eventId;
-    const targetProfileId = profileId;
-    const activeClient = client;
-
-    if (!targetEventId || !activeClient) {
-      if (mountedRef.current) {
-        setMetrics(null);
-      }
-      return;
-    }
-
-    try {
-      const fetchedMetrics = await fetchEventEvaluationMetrics(
-        activeClient,
-        targetEventId
-      );
-      if (
-        !mountedRef.current ||
-        metricsReqIdRef.current !== requestId ||
-        activeEventIdRef.current !== targetEventId ||
-        activeProfileIdRef.current !== targetProfileId ||
-        activeClientRef.current !== activeClient
-      ) {
-        return;
-      }
-      setMetrics(fetchedMetrics);
-    } catch (err) {
-      if (
-        mountedRef.current &&
-        metricsReqIdRef.current === requestId &&
-        activeEventIdRef.current === targetEventId &&
-        activeProfileIdRef.current === targetProfileId &&
-        activeClientRef.current === activeClient
-      ) {
-        setActionMessage(null);
-        setErrorMessage(
-          formatFormServiceError(
-            err,
-            'Failed to load event evaluation metrics.'
-          )
-        );
-      }
-    }
-  }, [client, eventId, profileId]);
 
   const runMutation = useCallback(
     async <T,>(
@@ -317,6 +279,7 @@ export function useEventEvaluationForms({
       const epoch = mutationEpochRef.current;
       inFlightMutationEpochRef.current = epoch;
       mutatingRef.current = true;
+      lastMutationStartRef.current += 1;
       if (mountedRef.current) {
         setMutating(true);
         setErrorMessage(null);
@@ -380,12 +343,10 @@ export function useEventEvaluationForms({
               mutationEpochRef.current === epoch &&
               activeEventIdRef.current === targetEventId
             ) {
-              loadReqIdRef.current += 1;
               setForm(saved);
               if (isCreating) {
                 setMySubmission(null);
               }
-              setLoading(false);
               setActionMessage(
                 isCreating
                   ? 'Evaluation form created.'
@@ -408,7 +369,7 @@ export function useEventEvaluationForms({
               );
               setErrorMessage(message);
               if (isStaleFormErrorMessage(message)) {
-                void runReload({ preserveError: true });
+                void reload();
               }
             }
             return false;
@@ -418,7 +379,7 @@ export function useEventEvaluationForms({
 
       return outcome.acquired ? outcome.value : false;
     },
-    [canManage, eventId, organizationId, refreshMetrics, runMutation, runReload]
+    [canManage, eventId, organizationId, refreshMetrics, reload, runMutation]
   );
 
   const submitEvaluation = useCallback(
@@ -445,9 +406,7 @@ export function useEventEvaluationForms({
               mutationEpochRef.current === epoch &&
               activeEventIdRef.current === targetEventId
             ) {
-              loadReqIdRef.current += 1;
               setMySubmission(submission);
-              setLoading(false);
               setFieldErrors({});
               setActionMessage('Event evaluation submitted.');
             }
@@ -467,7 +426,7 @@ export function useEventEvaluationForms({
               );
               setErrorMessage(message);
               if (isStaleFormErrorMessage(message)) {
-                void runReload({ preserveError: true });
+                void reload();
               }
             }
             return false;
@@ -477,14 +436,17 @@ export function useEventEvaluationForms({
 
       return outcome.acquired ? outcome.value : false;
     },
-    [eventId, runMutation, runReload]
+    [eventId, reload, runMutation]
   );
 
   return {
     form,
     mySubmission,
     metrics,
-    loading,
+    loading:
+      isPendingFetch(formQuery) ||
+      isPendingFetch(submissionQuery) ||
+      isPendingFetch(metricsQuery),
     mutating,
     errorMessage,
     actionMessage,

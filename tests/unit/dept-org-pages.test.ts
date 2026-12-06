@@ -38,6 +38,9 @@ import {
 import { OrgDetailView } from '../../src/components/OrgDetailView';
 import * as supabaseLib from '../../src/lib/supabase';
 import { MyCcsHubScreen } from '../../src/screens/MyCcsHubScreen';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createTrackedQueryClient } from './query-test-utils';
+
 import {
   createAnnouncement,
   createDepartmentInfo,
@@ -2113,7 +2116,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       const onSignOut = jest.fn();
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: STUDENT_PROFILE,
           busy: false,
           errorMessage: null,
@@ -2246,7 +2249,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       );
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: OFFICER_PROFILE,
           busy: false,
           errorMessage: null,
@@ -2386,7 +2389,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       });
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: ADMIN_PROFILE,
           busy: false,
           errorMessage: null,
@@ -2496,7 +2499,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       });
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: STUDENT_PROFILE,
           busy: false,
           errorMessage: null,
@@ -2609,7 +2612,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       });
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: OFFICER_PROFILE,
           busy: false,
           errorMessage: null,
@@ -2698,7 +2701,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       });
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: ADMIN_PROFILE,
           busy: false,
           errorMessage: null,
@@ -2821,51 +2824,52 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
     });
 
     it('guards async races: overlapping refreshHub, rapid double-tap publish, tab switch during save, org switch draft reset, and mid-upload unmount (Findings 9, 13, 14, 17)', async () => {
-      const firstFetch = createDeferred<{
+      // Overlapping refreshes coalesce into a single in-flight snapshot fetch
+      // (React Query single-flight); the latest resolved data wins.
+      const gatedFetch = createDeferred<{
         data: Announcement[] | null;
         error: { message: string } | null;
       }>();
-      const secondFetch = createDeferred<{
-        data: Announcement[] | null;
-        error: { message: string } | null;
-      }>();
+      let feedFetchCount = 0;
 
-      const firstMock = createMockDeptOrgClient({
+      const singleMock = createMockDeptOrgClient({
         departmentInfo: SAMPLE_DEPT,
         organizations: [SAMPLE_ORG_A],
         memberships: [],
-        announcements: [],
-        onFetchAnnouncements: () => firstFetch.promise,
-      });
-      const secondMock = createMockDeptOrgClient({
-        departmentInfo: SAMPLE_DEPT,
-        organizations: [SAMPLE_ORG_A],
-        memberships: [],
-        announcements: [],
-        onFetchAnnouncements: () => secondFetch.promise,
+        announcements: [SAMPLE_ANNOUNCEMENTS[0]],
       });
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: ADMIN_PROFILE,
           busy: false,
           errorMessage: null,
           onSignOut: jest.fn(),
-          deptOrgClient: firstMock.client,
+          deptOrgClient: singleMock.client,
           now: NOW,
         })
       );
 
-      await screen.rerender(
-        createElement(MyCcsHubScreen, {
-          profile: ADMIN_PROFILE,
-          busy: false,
-          errorMessage: null,
-          onSignOut: jest.fn(),
-          deptOrgClient: secondMock.client,
-          now: NOW,
-        })
-      );
+      await waitFor(() => {
+        expect(screen.getByTestId('announcements-feed-view')).toBeTruthy();
+      });
+
+      singleMock.state.onFetchAnnouncements = () => {
+        feedFetchCount += 1;
+        return gatedFetch.promise;
+      };
+
+      await act(async () => {
+        screen
+          .getByTestId('announcements-feed-view')
+          .props.refreshControl.props.onRefresh();
+      });
+      await act(async () => {
+        screen
+          .getByTestId('announcements-feed-view')
+          .props.refreshControl.props.onRefresh();
+      });
+      expect(feedFetchCount).toBe(1);
 
       const newerNotice: Announcement = {
         ...SAMPLE_ANNOUNCEMENTS[0],
@@ -2873,26 +2877,19 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
         title: 'Fresh Snapshot Notice',
       };
       await act(async () => {
-        secondFetch.resolve({ data: [newerNotice], error: null });
+        gatedFetch.resolve({ data: [newerNotice], error: null });
       });
       await waitFor(() => {
         expect(screen.getByTestId(`announcement-item-${ANN_NEW_ID}`)).toBeTruthy();
       });
-
-      await act(async () => {
-        firstFetch.resolve({ data: [SAMPLE_ANNOUNCEMENTS[0]], error: null });
-      });
-      expect(screen.getByTestId(`announcement-item-${ANN_NEW_ID}`)).toBeTruthy();
-      expect(
-        screen.queryByTestId(`announcement-item-${ANN_DEPT_ACTIVE_ID}`)
-      ).toBeNull();
+      expect(feedFetchCount).toBe(1);
 
       const publishDeferred = createDeferred<{
         data: Announcement | null;
         error: { message: string } | null;
       }>();
       const createdDoubleTapId = '77777777-7777-4777-8777-777777777780';
-      secondMock.state.onInsertAnnouncement = () => publishDeferred.promise;
+      singleMock.state.onInsertAnnouncement = () => publishDeferred.promise;
 
       await fireEvent.press(screen.getByTestId('dept-new-notice-button'));
       await fireEvent.changeText(
@@ -2908,7 +2905,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       await fireEvent.press(publishButton);
       await fireEvent.press(publishButton);
 
-      expect(secondMock.spies.insertAnnouncement).toHaveBeenCalledTimes(1);
+      expect(singleMock.spies.insertAnnouncement).toHaveBeenCalledTimes(1);
 
       await fireEvent.press(screen.getByTestId('tab-orgs'));
       await fireEvent.press(screen.getByTestId('open-department-button'));
@@ -2943,7 +2940,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
         data: DepartmentInfo | null;
         error: { message: string } | null;
       }>();
-      secondMock.state.onUpdateDepartment = () => deptSaveDeferred.promise;
+      singleMock.state.onUpdateDepartment = () => deptSaveDeferred.promise;
 
       await fireEvent.press(screen.getByTestId('tab-orgs'));
       await fireEvent.press(screen.getByTestId('open-department-button'));
@@ -3103,7 +3100,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
         .mockRejectedValue(new Error('Storage quota exceeded'));
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: ADMIN_PROFILE,
           busy: false,
           errorMessage: null,
@@ -3247,7 +3244,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       });
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: ADMIN_PROFILE,
           busy: false,
           errorMessage: null,
@@ -3307,17 +3304,20 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
         screen.getByTestId(`org-post-item-${deepOrgPost.id}`)
       ).toBeTruthy();
 
+      // Fresh screen with an org the query cache has never served: the initial
+      // org-posts load stays pending, so the spinner shows and no empty state
+      // flashes (spec: Cached reads render immediately / refetch failure).
       const pendingOrgPosts = createDeferred<DeptOrgQueryResult<Announcement[]>>();
       const loadingMock = createMockDeptOrgClient({
         departmentInfo: SAMPLE_DEPT,
-        organizations: [SAMPLE_ORG_A],
+        organizations: [SAMPLE_ORG_B],
         memberships: [],
         announcements: bulkGlobal,
         onFetchOrgAnnouncements: () => pendingOrgPosts.promise,
       });
 
       const loadingScreen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: ADMIN_PROFILE,
           busy: false,
           errorMessage: null,
@@ -3333,7 +3333,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       });
 
       await fireEvent.press(loadingScreen.getByTestId('tab-orgs'));
-      await fireEvent.press(loadingScreen.getByTestId(`org-row-${ORG_A_ID}`));
+      await fireEvent.press(loadingScreen.getByTestId(`org-row-${ORG_B_ID}`));
       expect(loadingScreen.getByTestId('org-posts-loading')).toBeTruthy();
       expect(loadingScreen.queryByTestId('org-posts-empty')).toBeNull();
 
@@ -3351,7 +3351,12 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       expect(loadingScreen.queryByTestId('org-posts-empty')).toBeNull();
 
       loadingMock.state.onFetchOrgAnnouncements = undefined;
-      loadingMock.state.announcements = [...bulkGlobal, deepOrgPost];
+      const orgBRecoveredPost: Announcement = {
+        ...deepOrgPost,
+        id: '66666666-6666-4666-8666-999999999903',
+        organization_id: ORG_B_ID,
+      };
+      loadingMock.state.announcements = [...bulkGlobal, orgBRecoveredPost];
       await act(async () => {
         loadingScreen
           .getByTestId('org-detail-view')
@@ -3359,7 +3364,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       });
       await waitFor(() => {
         expect(
-          loadingScreen.getByTestId(`org-post-item-${deepOrgPost.id}`)
+          loadingScreen.getByTestId(`org-post-item-${orgBRecoveredPost.id}`)
         ).toBeTruthy();
       });
       expect(loadingScreen.queryByTestId('org-posts-error')).toBeNull();
@@ -3386,7 +3391,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       });
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: OFFICER_PROFILE,
           busy: false,
           errorMessage: null,
@@ -3527,7 +3532,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       });
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: ADMIN_PROFILE,
           busy: false,
           errorMessage: null,
@@ -3674,7 +3679,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       );
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: OFFICER_PROFILE,
           busy: false,
           errorMessage: null,
@@ -3926,7 +3931,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       );
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: OFFICER_PROFILE,
           busy: false,
           errorMessage: null,
@@ -4065,4 +4070,18 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       });
     });
   });
+});
+
+// Hub render wrapper: every hub render runs inside a fresh per-test QueryClient
+// (created in beforeEach) so cached state never leaks across tests and the
+// 24h gc timer cannot hang jest.
+let hubClient: QueryClient;
+const HubUnderTest = (props: Parameters<typeof MyCcsHubScreen>[0]) =>
+  createElement(
+    QueryClientProvider,
+    { client: hubClient },
+    createElement(MyCcsHubScreen, props)
+  );
+beforeEach(() => {
+  hubClient = createTrackedQueryClient();
 });

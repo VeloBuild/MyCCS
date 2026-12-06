@@ -1,5 +1,8 @@
+import { createElement, type ReactNode } from 'react';
+import { QueryClientProvider } from '@tanstack/react-query';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
+import { createTrackedQueryClient } from './query-test-utils';
 import type { OrgMembership } from '../../shared/core-schema';
 import type {
   EventEvaluationMetrics,
@@ -38,6 +41,18 @@ const ORG_B_ID = '11111111-1111-4111-8111-111111111112';
 const EVENT_A_ID = '22222222-2222-4222-8222-222222222221';
 const EVENT_B_ID = '22222222-2222-4222-8222-222222222222';
 const FORM_A_ID = '33333333-3333-4333-8333-333333333331';
+
+function renderHookWithQuery<Result, Props>(
+  renderCallback: (props: Props) => Result,
+  options?: { initialProps?: NoInfer<Props> }
+) {
+  const queryClient = createTrackedQueryClient();
+  return renderHook(renderCallback, {
+    ...options,
+    wrapper: ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: queryClient }, children),
+  });
+}
 const FORM_B_ID = '33333333-3333-4333-8333-333333333332';
 const FORM_C_ID = '33333333-3333-4333-8333-333333333333';
 const PROFILE_ID = '44444444-4444-4444-8444-444444444441';
@@ -891,7 +906,7 @@ describe('useOrgMembershipForms hook', () => {
       }),
     });
 
-    const hook = await renderHook(
+    const hook = await renderHookWithQuery(
       (props: UseOrgMembershipFormsParams) => useOrgMembershipForms(props),
       {
         initialProps: {
@@ -1022,7 +1037,7 @@ describe('useOrgMembershipForms hook', () => {
       },
     });
 
-    const hook = await renderHook(
+    const hook = await renderHookWithQuery(
       (props: UseOrgMembershipFormsParams) => useOrgMembershipForms(props),
       {
         initialProps: {
@@ -1139,7 +1154,7 @@ describe('useOrgMembershipForms hook', () => {
       },
     });
 
-    const hook = await renderHook(
+    const hook = await renderHookWithQuery(
       (props: UseOrgMembershipFormsParams) => useOrgMembershipForms(props),
       {
         initialProps: {
@@ -1283,7 +1298,7 @@ describe('useOrgMembershipForms hook', () => {
       },
     });
 
-    const hook = await renderHook(
+    const hook = await renderHookWithQuery(
       (props: UseOrgMembershipFormsParams) => useOrgMembershipForms(props),
       {
         initialProps: {
@@ -1426,7 +1441,7 @@ describe('useOrgMembershipForms hook', () => {
       }),
     });
 
-    const hook = await renderHook(
+    const hook = await renderHookWithQuery(
       (props: UseOrgMembershipFormsParams) => useOrgMembershipForms(props),
       {
         initialProps: {
@@ -1552,7 +1567,7 @@ describe('useEventEvaluationForms hook', () => {
       },
     });
 
-    const hook = await renderHook(
+    const hook = await renderHookWithQuery(
       (props: UseEventEvaluationFormsParams) => useEventEvaluationForms(props),
       {
         initialProps: {
@@ -1655,7 +1670,7 @@ describe('useEventEvaluationForms hook', () => {
       },
     });
 
-    const hook = await renderHook(
+    const hook = await renderHookWithQuery(
       (props: UseEventEvaluationFormsParams) => useEventEvaluationForms(props),
       {
         initialProps: {
@@ -1779,7 +1794,7 @@ describe('useEventEvaluationForms hook', () => {
       },
     });
 
-    const hook = await renderHook(
+    const hook = await renderHookWithQuery(
       (props: UseEventEvaluationFormsParams) => useEventEvaluationForms(props),
       {
         initialProps: {
@@ -1913,7 +1928,7 @@ describe('useEventEvaluationForms hook', () => {
       },
     });
 
-    const hook = await renderHook(
+    const hook = await renderHookWithQuery(
       (props: UseEventEvaluationFormsParams) => useEventEvaluationForms(props),
       {
         initialProps: {
@@ -2002,7 +2017,7 @@ describe('useEventEvaluationForms hook', () => {
       }),
     });
 
-    const hook = await renderHook(
+    const hook = await renderHookWithQuery(
       (props: UseEventEvaluationFormsParams) => useEventEvaluationForms(props),
       {
         initialProps: {

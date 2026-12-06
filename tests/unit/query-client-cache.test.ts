@@ -1,0 +1,132 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  persistQueryClientRestore,
+  persistQueryClientSave,
+} from '@tanstack/query-persist-client-core';
+import { QueryClient } from '@tanstack/react-query';
+
+import {
+  QUERY_CACHE_STORAGE_KEY,
+  QUERY_CACHE_BUSTER,
+  QUERY_CACHE_MAX_AGE_MS,
+  asyncStoragePersister,
+  createAppQueryClient,
+} from '../../src/lib/queryClient';
+
+jest.mock('@react-native-async-storage/async-storage', () => {
+  const store = new Map<string, string>();
+  return {
+    __esModule: true,
+    default: {
+      getItem: async (key: string) => store.get(key) ?? null,
+      setItem: async (key: string, value: string) => {
+        store.set(key, value);
+      },
+      removeItem: async (key: string) => {
+        store.delete(key);
+      },
+      clear: async () => {
+        store.clear();
+      },
+    },
+  };
+});
+
+const QUERY_KEY = ['dept-info'] as const;
+
+// Queries hold a live gcTime timer (24h); untracked clients keep jest alive forever.
+const trackedClients: QueryClient[] = [];
+
+function trackedClient(): QueryClient {
+  const client = createAppQueryClient();
+  trackedClients.push(client);
+  return client;
+}
+
+async function seedPersistedCache(): Promise<QueryClient> {
+  const source = trackedClient();
+  source.setQueryData(QUERY_KEY, { title: 'CCS Department' });
+  await persistQueryClientSave({
+    queryClient: source,
+    persister: asyncStoragePersister,
+    buster: QUERY_CACHE_BUSTER,
+  });
+  return source;
+}
+
+describe('client query cache persistence', () => {
+  afterEach(() => {
+    trackedClients.forEach((client) => client.clear());
+    trackedClients.length = 0;
+  });
+
+  it('rehydrates a persisted payload into a fresh client', async () => {
+    await seedPersistedCache();
+
+    const restored = trackedClient();
+    await persistQueryClientRestore({
+      queryClient: restored,
+      persister: asyncStoragePersister,
+      maxAge: QUERY_CACHE_MAX_AGE_MS,
+      buster: QUERY_CACHE_BUSTER,
+    });
+
+    expect(restored.getQueryData(QUERY_KEY)).toEqual({
+      title: 'CCS Department',
+    });
+  });
+
+  it('discards the persisted cache when the buster does not match', async () => {
+    await seedPersistedCache();
+
+    const restored = trackedClient();
+    await persistQueryClientRestore({
+      queryClient: restored,
+      persister: asyncStoragePersister,
+      maxAge: QUERY_CACHE_MAX_AGE_MS,
+      buster: 'client-query-cache-v999',
+    });
+
+    expect(restored.getQueryData(QUERY_KEY)).toBeUndefined();
+    await expect(AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)).resolves.toBeNull();
+  });
+
+  it('discards the persisted cache when older than the retention window', async () => {
+    await seedPersistedCache();
+
+    const restored = trackedClient();
+    await persistQueryClientRestore({
+      queryClient: restored,
+      persister: asyncStoragePersister,
+      maxAge: -1,
+      buster: QUERY_CACHE_BUSTER,
+    });
+
+    expect(restored.getQueryData(QUERY_KEY)).toBeUndefined();
+    await expect(AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)).resolves.toBeNull();
+  });
+
+  it('degrades a corrupt persisted payload to a cold fetch without throwing', async () => {
+    await AsyncStorage.setItem(QUERY_CACHE_STORAGE_KEY, '{not-valid-json');
+
+    const restored = trackedClient();
+    await expect(
+      persistQueryClientRestore({
+        queryClient: restored,
+        persister: asyncStoragePersister,
+        maxAge: QUERY_CACHE_MAX_AGE_MS,
+        buster: QUERY_CACHE_BUSTER,
+      }),
+    ).resolves.toBeUndefined();
+
+    expect(restored.getQueryData(QUERY_KEY)).toBeUndefined();
+  });
+
+  it('keeps the SWR defaults needed for cached-first rendering', () => {
+    const client = trackedClient();
+    const defaults = client.getDefaultOptions().queries;
+
+    expect(defaults?.networkMode).toBe('offlineFirst');
+    expect(defaults?.retry).toBe(2);
+  });
+});

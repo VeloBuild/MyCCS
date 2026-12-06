@@ -16,6 +16,7 @@ import {
   type VisibleEvent,
 } from '../../shared/events';
 import type { CompressImageResponse } from '../../shared/media-upload';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getClientSupabaseConfig,
   getSupabaseClient,
@@ -175,7 +176,10 @@ export function useEventsAndAttendance({
   eventsRef.current = events;
   const actorRef = useRef(actor);
   actorRef.current = actor;
-  const eventsReqIdRef = useRef(0);
+  // Mutation sequence guard: a snapshot fetch only overwrites events state when
+  // no mutation committed after the fetch started (its data predates it).
+  const lastMutationSeqRef = useRef(0);
+  const eventsFetchBaselineRef = useRef(0);
   const attendanceReqIdRef = useRef(0);
   const detailPendingReqIdRef = useRef(0);
   const prevDetailPendingEventIdRef = useRef<string | null>(null);
@@ -212,6 +216,40 @@ export function useEventsAndAttendance({
     return eventsClient ?? adaptEventsSupabaseClient(getSupabaseClient());
   }, [eventsClient]);
 
+  const queryClientInstance = useQueryClient();
+  const isEventsTab = route.tab === 'events';
+
+  const eventsQuery = useQuery({
+    queryKey: ['events', actor.profileId],
+    queryFn: async () => {
+      eventsFetchBaselineRef.current = lastMutationSeqRef.current;
+      return fetchVisibleEvents(resolveEventsClient());
+    },
+    enabled: isEventsTab && canQueryEvents,
+  });
+
+  const eventsData = eventsQuery.data;
+  useEffect(() => {
+    if (!mountedRef.current || !eventsData) {
+      return;
+    }
+    // A fetch that started before a committed mutation predates it; keep the
+    // optimistic state until that mutation's own refetch converges.
+    if (lastMutationSeqRef.current > eventsFetchBaselineRef.current) {
+      return;
+    }
+    setEvents(eventsData);
+    setEventsError(null);
+  }, [eventsData]);
+
+  useEffect(() => {
+    if (eventsQuery.error && mountedRef.current) {
+      setEventsError(
+        getErrorMessage(eventsQuery.error, 'Failed to load events.')
+      );
+    }
+  }, [eventsQuery.error]);
+
   const resolveOfflineStore =
     useCallback(async (): Promise<OfflineAttendanceStore> => {
       if (offlineStore) {
@@ -236,6 +274,7 @@ export function useEventsAndAttendance({
         return { acquired: false };
       }
       eventMutatingRef.current = true;
+      lastMutationSeqRef.current += 1;
       if (mountedRef.current) {
         setEventMutating(true);
         setEventsError(null);
@@ -411,36 +450,14 @@ export function useEventsAndAttendance({
     }
 
     if (!canQueryEvents) {
-      if (mountedRef.current) {
-        setEventsLoading(false);
-      }
       return;
     }
 
-    const requestId = ++eventsReqIdRef.current;
-    if (mountedRef.current) {
-      setEventsLoading(true);
-      setEventsError(null);
-    }
+    await queryClientInstance
+      .refetchQueries({ queryKey: ['events', actor.profileId] })
+      .catch(() => undefined);
+  }, [actor.profileId, canQueryEvents, queryClientInstance, resolveOfflineStore]);
 
-    try {
-      const fetched = await fetchVisibleEvents(resolveEventsClient());
-      if (!mountedRef.current || eventsReqIdRef.current !== requestId) {
-        return;
-      }
-      setEvents(fetched);
-    } catch (err) {
-      if (mountedRef.current && eventsReqIdRef.current === requestId) {
-        setEventsError(getErrorMessage(err, 'Failed to load events.'));
-      }
-    } finally {
-      if (mountedRef.current && eventsReqIdRef.current === requestId) {
-        setEventsLoading(false);
-      }
-    }
-  }, [canQueryEvents, resolveEventsClient, resolveOfflineStore]);
-
-  const isEventsTab = route.tab === 'events';
   const activeDetailEventId =
     route.tab === 'events' && route.view.kind === 'detail'
       ? route.view.eventId
@@ -453,19 +470,6 @@ export function useEventsAndAttendance({
     route.tab === 'events' && route.view.kind === 'scanner'
       ? route.view.eventId
       : null;
-
-  useEffect(() => {
-    if (!isEventsTab) {
-      return;
-    }
-    void refreshEvents();
-    return () => {
-      eventsReqIdRef.current += 1;
-      if (mountedRef.current) {
-        setEventsLoading(false);
-      }
-    };
-  }, [isEventsTab, refreshEvents]);
 
   useEffect(() => {
     if (prevEventsViewKeyRef.current === eventsViewKey) {
@@ -568,11 +572,9 @@ export function useEventsAndAttendance({
         try {
           client = resolveEventsClient();
           await registerForEvent(client, eventId);
-          eventsReqIdRef.current += 1;
           target = eventsRef.current.find((item) => item.id === eventId);
 
           if (mountedRef.current) {
-            setEventsLoading(false);
             setEvents((current) =>
               current.map((item) =>
                 item.id === eventId
@@ -640,9 +642,7 @@ export function useEventsAndAttendance({
         try {
           const client = resolveEventsClient();
           const unlockedMeetingUrl = await fetchEventMeetingUrl(client, eventId);
-          eventsReqIdRef.current += 1;
           if (mountedRef.current) {
-            setEventsLoading(false);
             setEvents((current) =>
               current.map((item) =>
                 item.id === eventId && item.modality === 'online'
@@ -677,11 +677,9 @@ export function useEventsAndAttendance({
         try {
           const client = resolveEventsClient();
           const result = await cancelEventRegistration(client, eventId);
-          eventsReqIdRef.current += 1;
           const currentActor = actorRef.current;
 
           if (mountedRef.current) {
-            setEventsLoading(false);
             setEvents((current) =>
               current.map((item) => {
                 if (item.id !== eventId) {
@@ -727,9 +725,7 @@ export function useEventsAndAttendance({
         try {
           const client = resolveEventsClient();
           const created = await createEvent(client, input);
-          const mutationReqId = ++eventsReqIdRef.current;
           if (mountedRef.current) {
-            setEventsLoading(false);
             setEvents((current) => [
               {
                 ...created,
@@ -739,20 +735,11 @@ export function useEventsAndAttendance({
               ...current.filter((item) => item.id !== created.id),
             ]);
           }
-          let refreshed: VisibleEvent[] | null = null;
-          try {
-            refreshed = await fetchVisibleEvents(client);
-          } catch {
-            refreshed = null;
-          }
+          await queryClientInstance
+            .refetchQueries({ queryKey: ['events', actor.profileId] })
+            .catch(() => undefined);
 
           if (mountedRef.current) {
-            if (
-              refreshed !== null &&
-              eventsReqIdRef.current === mutationReqId
-            ) {
-              setEvents(refreshed);
-            }
             preserveActionMessageTargetKeyRef.current = `detail:${created.id}`;
             setEventActionMessage('Event created.');
             setRoute({
@@ -770,7 +757,7 @@ export function useEventsAndAttendance({
       });
       return result.acquired ? result.value : false;
     },
-    [resolveEventsClient, runEventMutation, setRoute]
+    [actor.profileId, queryClientInstance, resolveEventsClient, runEventMutation, setRoute]
   );
 
   const handleUpdateEvent = useCallback(
@@ -783,9 +770,7 @@ export function useEventsAndAttendance({
         try {
           const client = resolveEventsClient();
           const updated = await updateEvent(client, eventId, input);
-          const mutationReqId = ++eventsReqIdRef.current;
           if (mountedRef.current) {
-            setEventsLoading(false);
             setEvents((current) =>
               current.map((item) =>
                 item.id === eventId
@@ -801,20 +786,11 @@ export function useEventsAndAttendance({
               )
             );
           }
-          let refreshed: VisibleEvent[] | null = null;
-          try {
-            refreshed = await fetchVisibleEvents(client);
-          } catch {
-            refreshed = null;
-          }
+          await queryClientInstance
+            .refetchQueries({ queryKey: ['events', actor.profileId] })
+            .catch(() => undefined);
 
           if (mountedRef.current) {
-            if (
-              refreshed !== null &&
-              eventsReqIdRef.current === mutationReqId
-            ) {
-              setEvents(refreshed);
-            }
             preserveActionMessageTargetKeyRef.current = `detail:${eventId}`;
             setEventActionMessage('Event updated.');
             setRoute({
@@ -832,7 +808,7 @@ export function useEventsAndAttendance({
       });
       return result.acquired ? result.value : false;
     },
-    [resolveEventsClient, runEventMutation, setRoute]
+    [actor.profileId, queryClientInstance, resolveEventsClient, runEventMutation, setRoute]
   );
 
   const handleUploadFlyer = useCallback(

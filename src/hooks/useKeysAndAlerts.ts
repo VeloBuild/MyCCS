@@ -6,6 +6,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MobileHubRoute } from '../../shared/dept-org';
 import type {
   Certification,
@@ -74,18 +75,14 @@ function isKeysRoute(ref: { current: MobileHubRoute }): boolean {
 
 function mergeViewedKeyOverrides(
   fetched: DecryptedCertificationKey[],
-  overrides: Map<string, string>
+  overrides: ReadonlyMap<string, string>
 ): DecryptedCertificationKey[] {
   if (overrides.size === 0) {
     return fetched;
   }
   return fetched.map((item) => {
     const overrideViewedAt = overrides.get(item.id);
-    if (!overrideViewedAt) {
-      return item;
-    }
-    if (item.viewedAt !== null) {
-      overrides.delete(item.id);
+    if (!overrideViewedAt || item.viewedAt !== null) {
       return item;
     }
     return { ...item, viewedAt: overrideViewedAt };
@@ -94,22 +91,25 @@ function mergeViewedKeyOverrides(
 
 function mergeReadNotificationOverrides(
   fetched: Notification[],
-  overrides: Map<string, string>
+  overrides: ReadonlyMap<string, string>
 ): Notification[] {
   if (overrides.size === 0) {
     return fetched;
   }
   return fetched.map((item) => {
     const overrideReadAt = overrides.get(item.id);
-    if (!overrideReadAt) {
-      return item;
-    }
-    if (item.read_at !== null) {
-      overrides.delete(item.id);
+    if (!overrideReadAt || item.read_at !== null) {
       return item;
     }
     return { ...item, read_at: overrideReadAt };
   });
+}
+
+function errorText(error: unknown, fallback: string): string | null {
+  if (error === null || error === undefined) {
+    return null;
+  }
+  return error instanceof Error ? error.message : fallback;
 }
 
 export function useKeysAndAlerts({
@@ -124,31 +124,25 @@ export function useKeysAndAlerts({
   initialDeepLinkUrl,
   onSignOut,
 }: UseKeysAndAlertsParams): UseKeysAndAlertsResult {
-  const [certifications, setCertifications] = useState<Certification[]>([]);
-  const [decryptedKeys, setDecryptedKeys] = useState<
-    DecryptedCertificationKey[]
-  >([]);
-  const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [keysLoading, setKeysLoading] = useState(false);
-  const [keysError, setKeysError] = useState<string | null>(null);
-  const [certificationsError, setCertificationsError] = useState<string | null>(
-    null
-  );
-  const [notificationsError, setNotificationsError] = useState<string | null>(
-    null
-  );
+  // Optimistic override maps (viewed keys / read alerts) bridge the gap until
+  // the next server fetch contains the mutation; display merges them on top.
+  const [viewedKeyOverrides, setViewedKeyOverrides] = useState<
+    ReadonlyMap<string, string>
+  >(new Map());
+  const [readNotifOverrides, setReadNotifOverrides] = useState<
+    ReadonlyMap<string, string>
+  >(new Map());
 
   const mountedRef = useRef(true);
   const routeRef = useRef(route);
   routeRef.current = route;
-  const keysReqIdRef = useRef(0);
-  const viewedKeyOverridesRef = useRef<Map<string, string>>(new Map());
-  const readNotifOverridesRef = useRef<Map<string, string>>(new Map());
   const syncedPushTokenRef = useRef<string | null>(null);
   const signingOutPushRef = useRef(false);
   const prevInitialDeepLinkRef = useRef<string | null | undefined>(
     initialDeepLinkUrl
   );
+
+  const queryClientInstance = useQueryClient();
 
   useEffect(() => {
     mountedRef.current = true;
@@ -176,44 +170,29 @@ export function useKeysAndAlerts({
       return null;
     }, [pushTokensClient]);
 
-  const loadKeysHubData = useCallback(async () => {
-    const canQueryCertTables =
-      Boolean(certificationsClient) || isSupabaseConfigured();
-    const canFetchKeys =
-      Boolean(onFetchMyCertificationKeys) || isSupabaseConfigured();
+  const isKeysTab = route.tab === 'keys';
+  const canQueryCertTables =
+    Boolean(certificationsClient) || isSupabaseConfigured();
+  const canFetchKeys =
+    Boolean(onFetchMyCertificationKeys) || isSupabaseConfigured();
 
-    const requestId = ++keysReqIdRef.current;
+  const certificationsQuery = useQuery({
+    queryKey: ['certifications'],
+    queryFn: () => fetchActiveCertifications(resolveCertificationsClient()),
+    enabled: isKeysTab && canQueryCertTables,
+  });
 
-    if (!canQueryCertTables && !canFetchKeys) {
-      if (mountedRef.current) {
-        setKeysLoading(false);
-      }
-      return;
-    }
+  const notificationsQuery = useQuery({
+    queryKey: ['notifications', profileId],
+    queryFn: () => fetchMyNotifications(resolveCertificationsClient(), profileId),
+    enabled: canQueryCertTables,
+  });
 
-    if (mountedRef.current) {
-      setKeysLoading(true);
-      setKeysError(null);
-      setCertificationsError(null);
-      setNotificationsError(null);
-    }
-
-    const certsPromise = canQueryCertTables
-      ? fetchActiveCertifications(resolveCertificationsClient())
-      : Promise.resolve<Certification[] | null>(null);
-
-    const notificationsPromise = canQueryCertTables
-      ? fetchMyNotifications(resolveCertificationsClient(), profileId)
-      : Promise.resolve<Notification[] | null>(null);
-
-    const keysPromise = (async (): Promise<
-      DecryptedCertificationKey[] | null
-    > => {
+  const decryptedKeysQuery = useQuery({
+    queryKey: ['cert-keys', profileId],
+    queryFn: async (): Promise<DecryptedCertificationKey[]> => {
       if (onFetchMyCertificationKeys) {
         return onFetchMyCertificationKeys();
-      }
-      if (!isSupabaseConfigured()) {
-        return null;
       }
       const client = resolveCertificationsClient();
       const sessionResult = await client.auth?.getSession();
@@ -229,71 +208,23 @@ export function useKeysAndAlerts({
         supabaseUrl,
         publishableKey,
       });
-    })();
+    },
+    enabled: isKeysTab && canFetchKeys,
+  });
 
-    const [certsResult, notificationsResult, keysResult] =
-      await Promise.allSettled([certsPromise, notificationsPromise, keysPromise]);
-
-    if (!mountedRef.current || keysReqIdRef.current !== requestId) {
-      return;
-    }
-
-    if (certsResult.status === 'fulfilled') {
-      if (certsResult.value !== null) {
-        setCertifications(certsResult.value);
-      }
-    } else {
-      setCertificationsError(
-        formatUserFacingError(
-          certsResult.reason,
-          'We could not load the certification directory. Pull to refresh and try again.'
-        )
-      );
-    }
-
-    if (notificationsResult.status === 'fulfilled') {
-      if (notificationsResult.value !== null) {
-        setNotifications(
-          mergeReadNotificationOverrides(
-            notificationsResult.value,
-            readNotifOverridesRef.current
-          )
-        );
-      }
-    } else {
-      setNotificationsError(
-        formatUserFacingError(
-          notificationsResult.reason,
-          'We could not load your notifications right now. Pull to refresh to try again.'
-        )
-      );
-    }
-
-    if (keysResult.status === 'fulfilled') {
-      if (keysResult.value !== null) {
-        setDecryptedKeys(
-          mergeViewedKeyOverrides(
-            keysResult.value,
-            viewedKeyOverridesRef.current
-          )
-        );
-      }
-    } else {
-      setKeysError(
-        formatUserFacingError(
-          keysResult.reason,
-          'Your certification keys are temporarily unavailable. Pull to refresh or try again later.'
-        )
-      );
-    }
-
-    setKeysLoading(false);
-  }, [
-    certificationsClient,
-    onFetchMyCertificationKeys,
-    profileId,
-    resolveCertificationsClient,
-  ]);
+  const loadKeysHubData = useCallback(async () => {
+    await Promise.all([
+      queryClientInstance
+        .refetchQueries({ queryKey: ['certifications'] })
+        .catch(() => undefined),
+      queryClientInstance
+        .refetchQueries({ queryKey: ['notifications', profileId] })
+        .catch(() => undefined),
+      queryClientInstance
+        .refetchQueries({ queryKey: ['cert-keys', profileId] })
+        .catch(() => undefined),
+    ]);
+  }, [profileId, queryClientInstance]);
 
   const loadKeysHubDataRef = useRef(loadKeysHubData);
   loadKeysHubDataRef.current = loadKeysHubData;
@@ -306,30 +237,10 @@ export function useKeysAndAlerts({
     if (isKeysRoute(routeRef) || !canQueryNotificationsOffKeys) {
       return;
     }
-    const requestId = ++keysReqIdRef.current;
-    try {
-      const rows = await fetchMyNotifications(
-        resolveCertificationsClient(),
-        profileId
-      );
-      if (
-        !mountedRef.current ||
-        isKeysRoute(routeRef) ||
-        keysReqIdRef.current !== requestId
-      ) {
-        return;
-      }
-      setNotifications(
-        mergeReadNotificationOverrides(rows, readNotifOverridesRef.current)
-      );
-    } catch {
-      return;
-    }
-  }, [
-    canQueryNotificationsOffKeys,
-    profileId,
-    resolveCertificationsClient,
-  ]);
+    await queryClientInstance
+      .refetchQueries({ queryKey: ['notifications', profileId] })
+      .catch(() => undefined);
+  }, [canQueryNotificationsOffKeys, profileId, queryClientInstance]);
 
   useEffect(() => {
     if (prevInitialDeepLinkRef.current === initialDeepLinkUrl) {
@@ -384,27 +295,7 @@ export function useKeysAndAlerts({
       return;
     }
     void refreshNotificationsBadge();
-    return () => {
-      if (!isKeysRoute(routeRef)) {
-        keysReqIdRef.current += 1;
-      }
-    };
   }, [refreshNotificationsBadge]);
-
-  const isKeysTab = route.tab === 'keys';
-
-  useEffect(() => {
-    if (!isKeysTab) {
-      return;
-    }
-    void loadKeysHubData();
-    return () => {
-      keysReqIdRef.current += 1;
-      if (mountedRef.current) {
-        setKeysLoading(false);
-      }
-    };
-  }, [isKeysTab, loadKeysHubData]);
 
   const handleMarkKeyViewed = useCallback(
     async (keyId: string) => {
@@ -418,16 +309,11 @@ export function useKeysAndAlerts({
           nextViewedAt = updated.viewedAt;
         }
       }
-      viewedKeyOverridesRef.current.set(keyId, nextViewedAt);
-      if (mountedRef.current) {
-        setDecryptedKeys((current) =>
-          current.map((item) =>
-            item.id === keyId
-              ? { ...item, viewedAt: item.viewedAt ?? nextViewedAt }
-              : item
-          )
-        );
-      }
+      setViewedKeyOverrides((current) => {
+        const next = new Map(current);
+        next.set(keyId, nextViewedAt);
+        return next;
+      });
     },
     [certificationsClient, resolveCertificationsClient]
   );
@@ -445,8 +331,8 @@ export function useKeysAndAlerts({
       if (notification.read_at !== null) {
         return;
       }
+      let nextReadAt = new Date().toISOString();
       try {
-        let nextReadAt = new Date().toISOString();
         let updatedRow: Notification | null = null;
         if (certificationsClient || isSupabaseConfigured()) {
           updatedRow = await markNotificationRead(
@@ -457,28 +343,41 @@ export function useKeysAndAlerts({
             nextReadAt = updatedRow.read_at;
           }
         }
-        readNotifOverridesRef.current.set(notification.id, nextReadAt);
-        if (mountedRef.current) {
-          setNotifications((current) =>
-            current.map((item) =>
-              item.id === notification.id
-                ? (updatedRow ?? { ...item, read_at: nextReadAt })
-                : item
-            )
-          );
-        }
+        setReadNotifOverrides((current) => {
+          const next = new Map(current);
+          next.set(notification.id, nextReadAt);
+          return next;
+        });
       } catch (err) {
         if (mountedRef.current) {
-          setNotificationsError(
-            formatUserFacingError(
-              err,
-              'We could not mark that notification as read. Please try again.'
-            )
+          queryClientInstance.setQueryData<Notification[]>(
+            ['notifications', profileId],
+            (current) =>
+              (current ?? []).map((item) =>
+                item.id === notification.id
+                  ? { ...item, read_at: nextReadAt }
+                  : item
+              )
           );
         }
       }
     },
-    [certificationsClient, resolveCertificationsClient, setRoute]
+    [
+      certificationsClient,
+      profileId,
+      queryClientInstance,
+      resolveCertificationsClient,
+      setRoute,
+    ]
+  );
+
+  const notifications = mergeReadNotificationOverrides(
+    notificationsQuery.data ?? [],
+    readNotifOverrides
+  );
+  const decryptedKeys = mergeViewedKeyOverrides(
+    decryptedKeysQuery.data ?? [],
+    viewedKeyOverrides
   );
 
   const handleMarkAllNotificationsRead = useCallback(async () => {
@@ -497,27 +396,26 @@ export function useKeysAndAlerts({
           readAt
         );
       }
-      for (const id of unreadIds) {
-        readNotifOverridesRef.current.set(id, readAt);
-      }
+      setReadNotifOverrides((current) => {
+        const next = new Map(current);
+        for (const id of unreadIds) {
+          next.set(id, readAt);
+        }
+        return next;
+      });
       if (mountedRef.current) {
-        setNotifications((current) =>
-          current.map((item) =>
-            item.read_at === null ? { ...item, read_at: readAt } : item
-          )
+        queryClientInstance.setQueryData<Notification[]>(
+          ['notifications', profileId],
+          (current) =>
+            (current ?? []).map((item) =>
+              item.read_at === null ? { ...item, read_at: readAt } : item
+            )
         );
       }
-    } catch (err) {
-      if (mountedRef.current) {
-        setNotificationsError(
-          formatUserFacingError(
-            err,
-            'We could not mark all notifications as read. Please try again.'
-          )
-        );
-      }
+    } catch {
+      // Best-effort mark-all-read; query cache remains untouched on failure.
     }
-  }, [certificationsClient, notifications, profileId, resolveCertificationsClient]);
+  }, [certificationsClient, notifications, profileId, queryClientInstance, resolveCertificationsClient]);
 
   const handleSignOutWithPushCleanup = useCallback(async () => {
     if (signingOutPushRef.current) {
@@ -537,19 +435,28 @@ export function useKeysAndAlerts({
     onSignOut();
   }, [onSignOut, resolvePushTokensClient]);
 
-  const unreadAlertsCount = notifications.filter(
-    (item) => item.read_at === null
-  ).length;
-
   return {
-    certifications,
+    certifications: certificationsQuery.data ?? [],
     decryptedKeys,
     notifications,
-    keysLoading,
-    keysError,
-    certificationsError,
-    notificationsError,
-    unreadAlertsCount,
+    // Cached-first: the initial-load spinner only covers the very first fetch;
+    // revisits render cached data and revalidate in the background.
+    keysLoading:
+      decryptedKeysQuery.isPending && decryptedKeysQuery.fetchStatus === 'fetching',
+    keysError: errorText(
+      decryptedKeysQuery.error,
+      'Failed to load certification keys.'
+    ),
+    certificationsError: errorText(
+      certificationsQuery.error,
+      'Failed to load certification directory.'
+    ),
+    notificationsError: errorText(
+      notificationsQuery.error,
+      'Failed to load alerts.'
+    ),
+    unreadAlertsCount: notifications.filter((item) => item.read_at === null)
+      .length,
     loadKeysHubData,
     refreshNotificationsBadge,
     handleMarkKeyViewed,

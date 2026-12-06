@@ -4,7 +4,11 @@
   "main": "index.ts",
   "dependencies": {
     "@expo/ui": "~58.1.0",
+    "@react-native-async-storage/async-storage": "^3.1.1",
     "@supabase/supabase-js": "^2.119.2",
+    "@tanstack/query-async-storage-persister": "^5.108.4",
+    "@tanstack/react-query": "^5.108.4",
+    "@tanstack/react-query-persist-client": "^5.108.4",
     "@types/qrcode": "^1.5.6",
     "expo": "^58.1.1",
     "expo-brightness": "~58.0.3",

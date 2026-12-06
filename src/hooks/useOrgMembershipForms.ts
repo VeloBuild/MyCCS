@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   OrgMembership,
   OrgMembershipStatus,
@@ -75,6 +76,12 @@ function isStaleReviewErrorMessage(message: string): boolean {
   );
 }
 
+function isPendingFetch(
+  query: { isPending: boolean; fetchStatus: string }
+): boolean {
+  return query.isPending && query.fetchStatus === 'fetching';
+}
+
 export function useOrgMembershipForms({
   client,
   organizationId,
@@ -87,21 +94,28 @@ export function useOrgMembershipForms({
   const [applications, setApplications] = useState<OrgMembershipApplication[]>(
     []
   );
-  const [loading, setLoading] = useState(false);
   const [mutating, setMutating] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [applicationsStatus, setApplicationsStatus] = useState<
+    OrgMembershipStatus | undefined
+  >('pending');
 
   const mountedRef = useRef(true);
-  const loadReqIdRef = useRef(0);
-  const applicationsReqIdRef = useRef(0);
   const mutatingRef = useRef(false);
   const mutationEpochRef = useRef(0);
   const inFlightMutationEpochRef = useRef<number | null>(null);
+  // Mutation sequence guard: a fetch only overwrites state when no mutation
+  // committed after the fetch started (its data predates the mutation).
+  const lastMutationStartRef = useRef(0);
+  const formFetchBaselineRef = useRef(0);
+  const submissionFetchBaselineRef = useRef(0);
+  const applicationsFetchBaselineRef = useRef(0);
   const activeOrgIdRef = useRef<string | null>(organizationId);
+  activeOrgIdRef.current = organizationId;
   const activeProfileIdRef = useRef<string>(profileId);
-  const activeClientRef = useRef<FormsSupabaseClient | null>(client);
+  activeProfileIdRef.current = profileId;
   const prevScopeRef = useRef<{
     organizationId: string | null;
     profileId: string;
@@ -111,11 +125,10 @@ export function useOrgMembershipForms({
   formRef.current = form;
   const applicationsRef = useRef<OrgMembershipApplication[]>(applications);
   applicationsRef.current = applications;
-  const lastApplicationsStatusRef = useRef<OrgMembershipStatus | undefined>(
-    'pending'
-  );
   const onMembershipChangedRef = useRef(onMembershipChanged);
   onMembershipChangedRef.current = onMembershipChanged;
+
+  const queryClientInstance = useQueryClient();
 
   useEffect(() => {
     mountedRef.current = true;
@@ -130,221 +143,76 @@ export function useOrgMembershipForms({
     setFieldErrors({});
   }, []);
 
-  const runReload = useCallback(
-    async (options?: { preserveError?: boolean }): Promise<void> => {
-      const requestId = ++loadReqIdRef.current;
-      const appsRequestId = ++applicationsReqIdRef.current;
-      const targetOrgId = organizationId;
-      const targetProfileId = profileId;
-      const activeClient = client;
-      lastApplicationsStatusRef.current = 'pending';
+  const hasOrgScope = Boolean(organizationId) && Boolean(client);
 
-      const isStaleLoad = () =>
-        !mountedRef.current ||
-        loadReqIdRef.current !== requestId ||
-        activeOrgIdRef.current !== targetOrgId ||
-        activeProfileIdRef.current !== targetProfileId ||
-        activeClientRef.current !== activeClient;
-
-      if (!targetOrgId || !activeClient) {
-        if (mountedRef.current) {
-          setForm(null);
-          setMySubmission(null);
-          setApplications([]);
-          setLoading(false);
-          if (!options?.preserveError) {
-            setErrorMessage(null);
-          }
-          setActionMessage(null);
-          setFieldErrors({});
-        }
-        return;
-      }
-
-      if (mountedRef.current) {
-        setLoading(true);
-        if (!options?.preserveError) {
-          setErrorMessage(null);
-        }
-      }
-
-      try {
-        const [formResult, appsResult] = await Promise.allSettled([
-          fetchOrgMembershipForm(activeClient, targetOrgId, {
-            includeInactive: canManage,
-          }),
-          canManage
-            ? listOrgMembershipApplications(
-                activeClient,
-                targetOrgId,
-                'pending'
-              )
-            : Promise.resolve<OrgMembershipApplication[]>([]),
-        ]);
-
-        if (isStaleLoad()) {
-          return;
-        }
-
-        let submissionErr: unknown = null;
-        if (formResult.status === 'fulfilled') {
-          const fetchedForm = formResult.value;
-          let fetchedSubmission: FormSubmission | null = null;
-          if (fetchedForm && targetProfileId.trim().length > 0) {
-            try {
-              fetchedSubmission = await fetchMyFormSubmission(
-                activeClient,
-                fetchedForm.id,
-                targetProfileId
-              );
-            } catch (err) {
-              submissionErr = err;
-            }
-          }
-
-          if (isStaleLoad()) {
-            return;
-          }
-
-          setForm(fetchedForm);
-          setMySubmission(fetchedSubmission);
-        }
-
-        if (
-          appsResult.status === 'fulfilled' &&
-          applicationsReqIdRef.current === appsRequestId
-        ) {
-          setApplications(appsResult.value);
-        }
-
-        if (formResult.status === 'rejected') {
-          setErrorMessage(
-            formatFormServiceError(
-              formResult.reason,
-              'Failed to load organization membership form.'
-            )
-          );
-        } else if (submissionErr !== null) {
-          setErrorMessage(
-            formatFormServiceError(
-              submissionErr,
-              'Failed to load organization membership form.'
-            )
-          );
-        } else if (appsResult.status === 'rejected') {
-          setErrorMessage(
-            formatFormServiceError(
-              appsResult.reason,
-              'Failed to load membership applications.'
-            )
-          );
-        }
-      } finally {
-        if (mountedRef.current && loadReqIdRef.current === requestId) {
-          setLoading(false);
-        }
-      }
+  const formQuery = useQuery({
+    queryKey: ['membership-form', organizationId, canManage],
+    queryFn: async () => {
+      formFetchBaselineRef.current = lastMutationStartRef.current;
+      return fetchOrgMembershipForm(client!, organizationId!, {
+        includeInactive: canManage,
+      });
     },
-    [canManage, client, organizationId, profileId]
-  );
+    enabled: hasOrgScope,
+  });
+
+  const submissionQuery = useQuery({
+    queryKey: ['form-submission', organizationId, profileId],
+    queryFn: () =>
+      fetchMyFormSubmission(client!, formQuery.data!.id, profileId),
+    enabled:
+      hasOrgScope && Boolean(formQuery.data) && profileId.trim().length > 0,
+  });
+
+  const applicationsQuery = useQuery({
+    queryKey: ['membership-applications', organizationId, applicationsStatus],
+    queryFn: () => {
+      applicationsFetchBaselineRef.current = lastMutationStartRef.current;
+      return listOrgMembershipApplications(
+        client!,
+        organizationId!,
+        applicationsStatus
+      );
+    },
+    enabled: hasOrgScope && canManage,
+  });
+
+  // A mutation in flight owns the states; a fetch that started before a
+  // committed mutation predates it and must not clobber the optimistic value.
+  const canApplyFetch = (): boolean =>
+    mountedRef.current &&
+    inFlightMutationEpochRef.current === null &&
+    lastMutationStartRef.current <= formFetchBaselineRef.current;
 
   const reload = useCallback(async (): Promise<void> => {
-    await runReload();
-  }, [runReload]);
-
-  const runLoadApplications = useCallback(
-    async (
-      status?: OrgMembershipStatus,
-      options?: { preserveError?: boolean }
-    ): Promise<void> => {
-      const requestId = ++applicationsReqIdRef.current;
-      const targetOrgId = organizationId;
-      const targetProfileId = profileId;
-      const activeClient = client;
-      lastApplicationsStatusRef.current = status;
-
-      if (!targetOrgId || !activeClient) {
-        if (mountedRef.current) {
-          setApplications([]);
-          setLoading(false);
-        }
-        return;
-      }
-
-      if (!canManage) {
-        return;
-      }
-
-      if (mountedRef.current) {
-        setLoading(true);
-        if (!options?.preserveError) {
-          setErrorMessage(null);
-        }
-      }
-
-      try {
-        const fetchedApplications = await listOrgMembershipApplications(
-          activeClient,
-          targetOrgId,
-          status
-        );
-        if (
-          !mountedRef.current ||
-          applicationsReqIdRef.current !== requestId ||
-          activeOrgIdRef.current !== targetOrgId ||
-          activeProfileIdRef.current !== targetProfileId ||
-          activeClientRef.current !== activeClient
-        ) {
-          return;
-        }
-        setApplications(fetchedApplications);
-      } catch (err) {
-        if (
-          mountedRef.current &&
-          applicationsReqIdRef.current === requestId &&
-          activeOrgIdRef.current === targetOrgId &&
-          activeProfileIdRef.current === targetProfileId &&
-          activeClientRef.current === activeClient
-        ) {
-          setActionMessage(null);
-          setErrorMessage(
-            formatFormServiceError(
-              err,
-              'Failed to load membership applications.'
-            )
-          );
-        }
-      } finally {
-        if (mountedRef.current && applicationsReqIdRef.current === requestId) {
-          setLoading(false);
-        }
-      }
-    },
-    [canManage, client, organizationId, profileId]
-  );
-
-  const loadApplications = useCallback(
-    async (status?: OrgMembershipStatus): Promise<void> => {
-      await runLoadApplications(status);
-    },
-    [runLoadApplications]
-  );
+    await Promise.all([
+      queryClientInstance
+        .refetchQueries({ queryKey: ['membership-form', organizationId] })
+        .catch(() => undefined),
+      queryClientInstance
+        .refetchQueries({ queryKey: ['form-submission', organizationId] })
+        .catch(() => undefined),
+      queryClientInstance
+        .refetchQueries({ queryKey: ['membership-applications', organizationId] })
+        .catch(() => undefined),
+    ]);
+  }, [organizationId, queryClientInstance]);
 
   useEffect(() => {
-    activeOrgIdRef.current = organizationId;
-    activeProfileIdRef.current = profileId;
-    activeClientRef.current = client;
-    const prevScope = prevScopeRef.current;
-    if (
-      prevScope.organizationId !== organizationId ||
-      prevScope.profileId !== profileId ||
-      prevScope.client !== client
-    ) {
+    const scopeChanged =
+      prevScopeRef.current.organizationId !== organizationId ||
+      prevScopeRef.current.profileId !== profileId ||
+      prevScopeRef.current.client !== client;
+    if (scopeChanged) {
       prevScopeRef.current = { organizationId, profileId, client };
-      lastApplicationsStatusRef.current = 'pending';
       mutationEpochRef.current += 1;
       inFlightMutationEpochRef.current = null;
       mutatingRef.current = false;
+      lastMutationStartRef.current = 0;
+      formFetchBaselineRef.current = 0;
+      submissionFetchBaselineRef.current = 0;
+      applicationsFetchBaselineRef.current = 0;
+      setApplicationsStatus('pending');
       setMutating(false);
       setForm(null);
       setMySubmission(null);
@@ -354,14 +222,89 @@ export function useOrgMembershipForms({
       setFieldErrors({});
     }
     void reload();
-    return () => {
-      loadReqIdRef.current += 1;
-      applicationsReqIdRef.current += 1;
-      if (mountedRef.current) {
-        setLoading(false);
-      }
-    };
   }, [client, organizationId, profileId, reload]);
+
+  const formData = formQuery.data;
+  useEffect(() => {
+    if (!formData || !canApplyFetch()) {
+      return;
+    }
+    setForm(formData);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formData, organizationId, profileId, client]);
+
+  const submissionData = submissionQuery.data;
+  useEffect(() => {
+    if (formData === undefined || !canApplyFetch()) {
+      return;
+    }
+    // No form (or disabled dependent) means no submission either.
+    setMySubmission(submissionData ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formData, submissionData]);
+
+  const applicationsData = applicationsQuery.data;
+  useEffect(() => {
+    if (applicationsData === undefined) {
+      return;
+    }
+    if (
+      inFlightMutationEpochRef.current === null &&
+      lastMutationStartRef.current <= applicationsFetchBaselineRef.current &&
+      mountedRef.current
+    ) {
+      setApplications(applicationsData);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [applicationsData]);
+
+  // Query load failures surface as recoverable errors; mutation errors are set
+  // by the mutations themselves and are never overwritten mid-flight.
+  useEffect(() => {
+    const loadError = formQuery.error ?? submissionQuery.error;
+    if (
+      loadError &&
+      inFlightMutationEpochRef.current === null &&
+      mountedRef.current
+    ) {
+      setErrorMessage(
+        formatFormServiceError(
+          loadError,
+          'Failed to load organization membership form.'
+        )
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formQuery.error, submissionQuery.error]);
+
+  useEffect(() => {
+    if (
+      applicationsQuery.error &&
+      inFlightMutationEpochRef.current === null &&
+      mountedRef.current
+    ) {
+      setActionMessage(null);
+      setErrorMessage(
+        formatFormServiceError(
+          applicationsQuery.error,
+          'Failed to load membership applications.'
+        )
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [applicationsQuery.error]);
+
+  const loadApplications = useCallback(
+    async (status?: OrgMembershipStatus): Promise<void> => {
+      setApplicationsStatus(status);
+      await queryClientInstance
+        .refetchQueries({
+          queryKey: ['membership-applications', organizationId],
+        })
+        .catch(() => undefined);
+    },
+    [organizationId, queryClientInstance]
+  );
 
   const runMutation = useCallback(
     async <T,>(
@@ -378,6 +321,7 @@ export function useOrgMembershipForms({
       const epoch = mutationEpochRef.current;
       inFlightMutationEpochRef.current = epoch;
       mutatingRef.current = true;
+      lastMutationStartRef.current += 1;
       if (mountedRef.current) {
         setMutating(true);
         setErrorMessage(null);
@@ -435,12 +379,10 @@ export function useOrgMembershipForms({
               mutationEpochRef.current === epoch &&
               activeOrgIdRef.current === targetOrgId
             ) {
-              loadReqIdRef.current += 1;
               setForm(saved);
               if (isCreating) {
                 setMySubmission(null);
               }
-              setLoading(false);
               setActionMessage(
                 isCreating
                   ? 'Membership form created.'
@@ -460,7 +402,7 @@ export function useOrgMembershipForms({
               );
               setErrorMessage(message);
               if (isStaleFormErrorMessage(message)) {
-                void runReload({ preserveError: true });
+                void reload();
               }
             }
             return false;
@@ -470,7 +412,7 @@ export function useOrgMembershipForms({
 
       return outcome.acquired ? outcome.value : false;
     },
-    [organizationId, runMutation, runReload]
+    [organizationId, reload, runMutation]
   );
 
   const submitApplication = useCallback(
@@ -494,9 +436,7 @@ export function useOrgMembershipForms({
               mutationEpochRef.current === epoch &&
               activeOrgIdRef.current === targetOrgId
             ) {
-              loadReqIdRef.current += 1;
               setMySubmission(result.submission);
-              setLoading(false);
               setFieldErrors({});
               setActionMessage('Membership application submitted.');
               onMembershipChangedRef.current?.(result.membership);
@@ -517,7 +457,7 @@ export function useOrgMembershipForms({
               );
               setErrorMessage(message);
               if (isStaleFormErrorMessage(message)) {
-                void runReload({ preserveError: true });
+                void reload();
               }
             }
             return false;
@@ -527,7 +467,7 @@ export function useOrgMembershipForms({
 
       return outcome.acquired ? outcome.value : false;
     },
-    [organizationId, runMutation, runReload]
+    [organizationId, reload, runMutation]
   );
 
   const reviewApplication = useCallback(
@@ -555,8 +495,6 @@ export function useOrgMembershipForms({
               mutationEpochRef.current === epoch &&
               activeOrgIdRef.current === targetOrgId
             ) {
-              loadReqIdRef.current += 1;
-              applicationsReqIdRef.current += 1;
               setApplications((current) =>
                 current.map((item) =>
                   item.membershipId === membershipId
@@ -564,7 +502,6 @@ export function useOrgMembershipForms({
                     : item
                 )
               );
-              setLoading(false);
               setActionMessage(
                 status === 'approved'
                   ? 'Membership application approved.'
@@ -585,9 +522,7 @@ export function useOrgMembershipForms({
               );
               setErrorMessage(message);
               if (isStaleReviewErrorMessage(message)) {
-                void runLoadApplications(lastApplicationsStatusRef.current, {
-                  preserveError: true,
-                });
+                void loadApplications(applicationsStatus);
               }
             }
             return false;
@@ -597,14 +532,17 @@ export function useOrgMembershipForms({
 
       return outcome.acquired ? outcome.value : false;
     },
-    [organizationId, runLoadApplications, runMutation]
+    [applicationsStatus, loadApplications, organizationId, runMutation]
   );
 
   return {
     form,
     mySubmission,
     applications,
-    loading,
+    loading:
+      isPendingFetch(formQuery) ||
+      isPendingFetch(submissionQuery) ||
+      isPendingFetch(applicationsQuery),
     mutating,
     errorMessage,
     actionMessage,

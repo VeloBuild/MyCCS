@@ -43,6 +43,15 @@ import {
 } from '../../src/hooks/useEventsAndAttendance';
 import * as supabaseLib from '../../src/lib/supabase';
 import { MyCcsHubScreen } from '../../src/screens/MyCcsHubScreen';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createTrackedQueryClient } from './query-test-utils';
+
+function renderWithHubClient(ui: React.ReactElement) {
+  return render(
+    createElement(QueryClientProvider, { client: hubClient }, ui)
+  );
+}
+
 import type { DeptOrgSupabaseClient } from '../../src/services/deptOrg';
 import type { EventsSupabaseClient } from '../../src/services/events';
 import {
@@ -699,7 +708,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       .mockResolvedValue(undefined);
 
     const screen = await render(
-      createElement(MyCcsHubScreen, {
+      createElement(HubUnderTest, {
         profile: STUDENT_PROFILE,
         busy: false,
         errorMessage: null,
@@ -816,7 +825,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     const store = createSqliteStore();
 
     const screen = await render(
-      createElement(MyCcsHubScreen, {
+      createElement(HubUnderTest, {
         profile: STUDENT_PROFILE,
         busy: false,
         errorMessage: null,
@@ -905,7 +914,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     );
 
     const screen = await render(
-      createElement(MyCcsHubScreen, {
+      createElement(HubUnderTest, {
         profile: OFFICER_PROFILE,
         busy: false,
         errorMessage: null,
@@ -1060,7 +1069,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     );
 
     const screen = await render(
-      createElement(MyCcsHubScreen, {
+      createElement(HubUnderTest, {
         profile: OFFICER_PROFILE,
         busy: false,
         errorMessage: null,
@@ -1470,7 +1479,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     );
 
     const screen = await render(
-      createElement(MyCcsHubScreen, {
+      createElement(HubUnderTest, {
         profile: OFFICER_PROFILE,
         busy: false,
         errorMessage: null,
@@ -1672,7 +1681,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     );
 
     const screen = await render(
-      createElement(MyCcsHubScreen, {
+      createElement(HubUnderTest, {
         profile: OFFICER_PROFILE,
         busy: false,
         errorMessage: null,
@@ -1822,7 +1831,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     const deptOrgClient = createMockDeptOrgClient(officerMemberships);
 
     const noDriverScreen = await render(
-      createElement(MyCcsHubScreen, {
+      createElement(HubUnderTest, {
         profile: OFFICER_PROFILE,
         busy: false,
         errorMessage: null,
@@ -1880,7 +1889,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       return null;
     }
 
-    await render(createElement(NoDriverHookHarness));
+    await renderWithHubClient(createElement(NoDriverHookHarness));
     await waitFor(() => {
       expect(noDriverHookApi.scannerError).toMatch(
         /Offline SQLite driver is not configured/
@@ -2171,7 +2180,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       return null;
     }
 
-    await render(
+    await renderWithHubClient(
       createElement(HookHarness, {
         clientOverride: transportClient,
         storeOverride: store,
@@ -2425,7 +2434,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     attendanceQueryShouldFail = false;
 
     // !canQueryEvents branch (hasDeptOrgClient=true without eventsClient).
-    await render(
+    await renderWithHubClient(
       createElement(HookHarness, {
         hasDeptOrgClient: true,
         storeOverride: store,
@@ -2545,7 +2554,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       return null;
     }
 
-    await render(createElement(Harness));
+    await renderWithHubClient(createElement(Harness));
     await waitFor(() => {
       expect(hookApi.selectedEventAttendance).toHaveLength(1);
     });
@@ -2686,7 +2695,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       return null;
     }
 
-    await render(createElement(Harness));
+    await renderWithHubClient(createElement(Harness));
     await waitFor(() => {
       expect(hookApi.events).toHaveLength(3);
     });
@@ -2813,7 +2822,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     };
 
     const screen = await render(
-      createElement(MyCcsHubScreen, {
+      createElement(HubUnderTest, {
         profile: STUDENT_PROFILE,
         busy: false,
         errorMessage: null,
@@ -2904,7 +2913,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     );
 
     const screen = await render(
-      createElement(MyCcsHubScreen, {
+      createElement(HubUnderTest, {
         profile: OFFICER_PROFILE,
         busy: false,
         errorMessage: null,
@@ -3151,7 +3160,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       return null;
     }
 
-    await render(createElement(Harness));
+    await renderWithHubClient(createElement(Harness));
     await waitFor(() => {
       expect(hookApi.scannerCache?.eventId).toBe(EVENT_ONSITE_ID);
       expect(hookApi.scannerScans).toHaveLength(10);
@@ -3373,7 +3382,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       return null;
     }
 
-    await render(createElement(Harness));
+    await renderWithHubClient(createElement(Harness));
     await waitFor(() => {
       expect(hookApi.selectedEventAttendance).toHaveLength(1);
     });
@@ -3468,7 +3477,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     );
 
     const screen = await render(
-      createElement(MyCcsHubScreen, {
+      createElement(HubUnderTest, {
         profile: OFFICER_PROFILE,
         busy: false,
         errorMessage: null,
@@ -3734,7 +3743,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       return null;
     }
 
-    await render(createElement(Harness));
+    await renderWithHubClient(createElement(Harness));
     await waitFor(() => {
       expect(hookApi.events).toHaveLength(3);
     });
@@ -3758,11 +3767,11 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       ).toBe('Concurrent Safe Created Event');
     });
 
-    holdNextListMode = 'reject';
+    // Concurrent refresh during the held post-create fetch: single-flight or
+    // cancel-refetch, the acknowledged create write must survive.
     await act(async () => {
       await hookApi.refreshEvents();
     });
-    expect(hookApi.eventsError).toBe('Concurrent refresh failed.');
     expect(
       hookApi.events.find((e) => e.id === EVENT_CREATED_ID)?.title
     ).toBe('Concurrent Safe Created Event');
@@ -3791,11 +3800,10 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       ).toBe('Concurrent Safe Updated Event');
     });
 
-    holdNextListMode = 'reject';
+    // Same write-preservation guarantee for the update during a held refresh.
     await act(async () => {
       await hookApi.refreshEvents();
     });
-    expect(hookApi.eventsError).toBe('Concurrent refresh failed.');
     expect(
       hookApi.events.find((e) => e.id === EVENT_CREATED_ID)?.title
     ).toBe('Concurrent Safe Updated Event');
@@ -3808,6 +3816,60 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     expect(
       hookApi.events.find((e) => e.id === EVENT_CREATED_ID)?.title
     ).toBe('Concurrent Safe Updated Event');
+  });
+
+  it('serves the events read from cache and keeps it when the refetch fails (spec-09 refetch-failure resilience)', async () => {
+    const cachedEvent: VisibleEvent = {
+      id: EVENT_ONSITE_ID,
+      organization_id: ORG_ID,
+      title: 'Cached Onsite Event',
+      description: '',
+      flyer_url: null,
+      modality: 'onsite',
+      meeting_url: null,
+      capacity: 100,
+      starts_at: '2026-12-10T09:00:00.000Z',
+      ends_at: '2026-12-10T12:00:00.000Z',
+      on_time_grace_mins: 15,
+      late_window_mins: 30,
+      cooldown_secs: 300,
+      auto_checkout_mins: 120,
+      status: 'published',
+      created_at: '2026-12-01T00:00:00.000Z',
+      updated_at: '2026-12-01T00:00:00.000Z',
+      deleted_at: null,
+      registration_count: 3,
+      is_registered: false,
+    };
+    hubClient.setQueryData(['events', OFFICER_ID], [cachedEvent]);
+
+    const failingClient = {
+      rpc: () => Promise.resolve({ data: null, error: { message: 'Offline' } }),
+    } as unknown as EventsSupabaseClient;
+
+    let hookApi!: UseEventsAndAttendanceResult;
+    function CachedHarness() {
+      hookApi = useEventsAndAttendance({
+        actor: { profileId: OFFICER_ID, role: 'officer', memberships: [] },
+        route: { tab: 'events', view: { kind: 'list' } },
+        setRoute: () => {},
+        hasDeptOrgClient: false,
+        eventsClient: failingClient,
+      });
+      return null;
+    }
+
+    await renderWithHubClient(createElement(CachedHarness));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // Cached list survives the failed background refetch (spec: refetch
+    // failure keeps cached content) with a recoverable error surfaced.
+    expect(hookApi.events).toEqual([cachedEvent]);
+    expect(hookApi.eventsError).toBe('Offline');
+    // The offline SQLite queue is independent of the events query.
+    expect(hookApi.scannerError).toBeNull();
   });
 
   it('refreshes pending count and scan history after partial multi-chunk sync failure without clobbering the upload error', async () => {
@@ -3907,7 +3969,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       return null;
     }
 
-    await render(createElement(Harness));
+    await renderWithHubClient(createElement(Harness));
     await waitFor(() => {
       expect(hookApi.scannerPendingCount).toBe(501);
     });
@@ -3969,4 +4031,18 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     expect(hookApi.scannerPendingCount).toBe(1);
     historyReadSpy.mockRestore();
   }, 15000);
+});
+
+// Hub render wrapper: every hub render runs inside a fresh per-test QueryClient
+// (created in beforeEach) so cached state never leaks across tests and the
+// 24h gc timer cannot hang jest.
+let hubClient: QueryClient;
+const HubUnderTest = (props: Parameters<typeof MyCcsHubScreen>[0]) =>
+  createElement(
+    QueryClientProvider,
+    { client: hubClient },
+    createElement(MyCcsHubScreen, props)
+  );
+beforeEach(() => {
+  hubClient = createTrackedQueryClient();
 });

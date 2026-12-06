@@ -22,6 +22,7 @@ import {
   VerifyOtpRequestSchema,
   type VerifyOtpRequest,
 } from '../../shared/auth';
+import { asyncStoragePersister, queryClient } from '../lib/queryClient';
 
 export type AuthSessionUser = Pick<User, 'id' | 'email'>;
 export type AuthSession = Partial<Pick<Session, 'access_token'>> & {
@@ -542,17 +543,26 @@ export async function signOutCurrentSession(
   client: AuthSupabaseClient
 ): Promise<void> {
   try {
-    const sessionRes = await client.auth.getSession();
-    if (extractSessionIdFromAccessToken(sessionRes?.data?.session?.access_token)) {
-      await client.rpc('release_active_session');
+    try {
+      const sessionRes = await client.auth.getSession();
+      if (extractSessionIdFromAccessToken(sessionRes?.data?.session?.access_token)) {
+        await client.rpc('release_active_session');
+      }
+    } catch {
+      // Best-effort release; local sign-out must still complete offline.
     }
-  } catch {
-    // Best-effort release; local sign-out must still complete offline.
-  }
 
-  const { error } = await client.auth.signOut({ scope: 'local' });
-  if (error) {
-    throw new Error(error.message);
+    const { error } = await client.auth.signOut({ scope: 'local' });
+    if (error) {
+      throw new Error(error.message);
+    }
+  } finally {
+    // Cache wipe must not depend on network success (BUG-017 precedent): a
+    // shared device must never serve the next account this user's cached data.
+    queryClient.clear();
+    void Promise.resolve(asyncStoragePersister.removeClient()).catch(
+      () => undefined
+    );
   }
 }
 

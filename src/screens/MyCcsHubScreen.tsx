@@ -6,6 +6,7 @@ import {
   View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { PublicProfileDto } from '../../shared/auth';
 import {
   CcsCrestMark,
@@ -78,6 +79,7 @@ import {
   updateDepartmentInfo,
   updateOrganizationProfile,
   type DeptOrgSupabaseClient,
+  type HubSnapshot,
 } from '../services/deptOrg';
 import type { EventsSupabaseClient } from '../services/events';
 import {
@@ -279,11 +281,6 @@ export function MyCcsHubScreen({
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [memberships, setMemberships] = useState<OrgMembership[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
-  const [orgAnnouncementsByOrgId, setOrgAnnouncementsByOrgId] = useState<
-    Record<string, Announcement[]>
-  >({});
-  const [orgPostsLoading, setOrgPostsLoading] = useState(false);
-  const [orgPostsError, setOrgPostsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [mutating, setMutating] = useState(false);
@@ -311,8 +308,6 @@ export function MyCcsHubScreen({
 
   const mountedRef = useRef(true);
   const hasLoadedRef = useRef(false);
-  const refreshIdRef = useRef(0);
-  const orgPostsReqIdRef = useRef(0);
   const mutatingRef = useRef(false);
   const annMutationSeqRef = useRef(0);
   const acknowledgedOrgPostsRef = useRef<
@@ -415,158 +410,53 @@ export function MyCcsHubScreen({
     return deptOrgClient ?? adaptSupabaseClient(getSupabaseClient());
   }, [deptOrgClient]);
 
-  const loadOrgAnnouncements = useCallback(
-    async (orgId: string) => {
-      if (!deptOrgClient && !isSupabaseConfigured()) {
-        if (mountedRef.current) {
-          setOrgPostsLoading(false);
-          setOrgPostsError(null);
-        }
-        return;
-      }
+  const canFetchDeptOrg =
+    Boolean(deptOrgClient) || isSupabaseConfigured();
 
-      const requestId = ++orgPostsReqIdRef.current;
-      const startAnnSeq = annMutationSeqRef.current;
-      if (mountedRef.current) {
-        setOrgPostsLoading(true);
-        setOrgPostsError(null);
-      }
+  // Mutation seq baselines captured when a snapshot fetch STARTS, so mutations
+  // committed mid-fetch survive the merge (snapshot predates them).
+  const fetchStartSeqsRef = useRef({
+    org: 0,
+    dept: 0,
+    ann: 0,
+    membership: 0,
+  });
 
-      try {
-        const posts = await fetchOrganizationAnnouncements(
-          resolveClient(),
-          orgId
-        );
-        if (!mountedRef.current || orgPostsReqIdRef.current !== requestId) {
-          return;
-        }
-        const orgAck = acknowledgedOrgPostsRef.current[orgId] ?? [];
-        const mergedPosts = mergeAcknowledgedAnnouncements(
-          posts,
-          orgAck,
-          startAnnSeq
-        );
-        const remainingAck = orgAck.filter((entry) => entry.seq > startAnnSeq);
-        if (remainingAck.length > 0) {
-          acknowledgedOrgPostsRef.current[orgId] = remainingAck;
-        } else {
-          delete acknowledgedOrgPostsRef.current[orgId];
-        }
-        setOrgAnnouncementsByOrgId((current) => ({
-          ...current,
-          [orgId]: mergedPosts,
-        }));
-      } catch (err) {
-        if (mountedRef.current && orgPostsReqIdRef.current === requestId) {
-          setOrgPostsError(
-            err instanceof Error
-              ? err.message
-              : 'Failed to load organization announcements.'
-          );
-        }
-      } finally {
-        if (mountedRef.current && orgPostsReqIdRef.current === requestId) {
-          setOrgPostsLoading(false);
-        }
-      }
+  const hubSnapshotQuery = useQuery({
+    queryKey: ['hub-snapshot', profile.id],
+    queryFn: async () => {
+      fetchStartSeqsRef.current = {
+        org: orgMutationSeqRef.current,
+        dept: deptMutationSeqRef.current,
+        ann: annMutationSeqRef.current,
+        membership: membershipMutationSeqRef.current,
+      };
+      return loadHubSnapshot(resolveClient(), profile.id);
     },
-    [deptOrgClient, resolveClient]
-  );
+    enabled: canFetchDeptOrg,
+  });
 
-  const refreshHub = useCallback(async () => {
-    if (!deptOrgClient && !isSupabaseConfigured()) {
-      const isInitialLoad = !hasLoadedRef.current;
-      hasLoadedRef.current = true;
-      if (!isInitialLoad) {
-        if (mountedRef.current) {
-          setRefreshing(true);
-        }
-        try {
-          if (routeRef.current.tab === 'keys') {
-            await loadKeysHubData();
-          } else if (routeRef.current.tab === 'events') {
-            await Promise.all([
-              refreshEvents(),
-              refreshNotificationsBadge(),
-              routeRef.current.view.kind === 'detail'
-                ? (eventEvaluationReloadRef.current?.() ?? Promise.resolve())
-                : Promise.resolve(),
-            ]);
-          } else if (
-            routeRef.current.tab === 'orgs' &&
-            routeRef.current.view.kind === 'detail'
-          ) {
-            await Promise.all([
-              orgMembershipReloadRef.current?.() ?? Promise.resolve(),
-              refreshNotificationsBadge(),
-            ]);
-          } else {
-            await refreshNotificationsBadge();
-          }
-        } finally {
-          if (mountedRef.current) {
-            setRefreshing(false);
-          }
-        }
-      }
-      if (mountedRef.current) {
-        setLoading(false);
-        setRefreshing(false);
-      }
-      return;
-    }
+  const activeOrgId =
+    route.tab === 'orgs' && route.view.kind === 'detail'
+      ? route.view.orgId
+      : null;
 
-    const requestId = ++refreshIdRef.current;
-    const isInitialLoad = !hasLoadedRef.current;
-    const startOrgSeq = orgMutationSeqRef.current;
-    const startDeptSeq = deptMutationSeqRef.current;
-    const startAnnSeq = annMutationSeqRef.current;
-    const startMembershipSeq = membershipMutationSeqRef.current;
-    if (mountedRef.current) {
-      if (isInitialLoad) {
-        setLoading(true);
-      } else {
-        setRefreshing(true);
-      }
-      setHubError(null);
-    }
+  const orgPostsQuery = useQuery({
+    queryKey: ['org-posts', activeOrgId],
+    queryFn: () => fetchOrganizationAnnouncements(resolveClient(), activeOrgId!),
+    enabled: Boolean(activeOrgId) && canFetchDeptOrg,
+  });
 
-    try {
-      const currentRoute = routeRef.current;
-      const activeDetailOrgId =
-        currentRoute.tab === 'orgs' && currentRoute.view.kind === 'detail'
-          ? currentRoute.view.orgId
-          : null;
-      const activeDetailEventId =
-        currentRoute.tab === 'events' && currentRoute.view.kind === 'detail'
-          ? currentRoute.view.eventId
-          : null;
-      const [snapshot] = await Promise.all([
-        loadHubSnapshot(resolveClient(), profile.id),
-        activeDetailOrgId
-          ? loadOrgAnnouncements(activeDetailOrgId)
-          : Promise.resolve(),
-        !isInitialLoad && activeDetailOrgId
-          ? (orgMembershipReloadRef.current?.() ?? Promise.resolve())
-          : Promise.resolve(),
-        !isInitialLoad
-          ? currentRoute.tab === 'keys'
-            ? loadKeysHubData()
-            : currentRoute.tab === 'events'
-              ? Promise.all([
-                  refreshEvents(),
-                  refreshNotificationsBadge(),
-                  activeDetailEventId
-                    ? (eventEvaluationReloadRef.current?.() ??
-                        Promise.resolve())
-                    : Promise.resolve(),
-                ])
-              : refreshNotificationsBadge()
-          : Promise.resolve(),
-      ]);
-      if (!mountedRef.current || refreshIdRef.current !== requestId) {
+  const queryClientInstance = useQueryClient();
+
+
+  const applySnapshot = useCallback(
+    (snapshot: HubSnapshot) => {
+      if (!mountedRef.current) {
         return;
       }
+      const { org: startOrgSeq, dept: startDeptSeq, ann: startAnnSeq, membership: startMembershipSeq } =
+        fetchStartSeqsRef.current;
 
       const pendingDept = mutatedDeptRef.current;
       if (pendingDept && pendingDept.seq > startDeptSeq) {
@@ -630,37 +520,157 @@ export function MyCcsHubScreen({
         (entry) => entry.seq > startAnnSeq
       );
       setAnnouncements(mergedAnnouncements);
+    },
+    [profile.id]
+  );
+
+  const hubSnapshot = hubSnapshotQuery.data;
+  useEffect(() => {
+    if (hubSnapshot) {
+      applySnapshot(hubSnapshot);
+    }
+  }, [applySnapshot, hubSnapshot]);
+
+  const refreshHub = useCallback(async () => {
+    if (!deptOrgClient && !isSupabaseConfigured()) {
+      const isInitialLoad = !hasLoadedRef.current;
+      hasLoadedRef.current = true;
+      if (!isInitialLoad) {
+        if (mountedRef.current) {
+          setRefreshing(true);
+        }
+        try {
+          if (routeRef.current.tab === 'keys') {
+            await loadKeysHubData();
+          } else if (routeRef.current.tab === 'events') {
+            await Promise.all([
+              refreshEvents(),
+              refreshNotificationsBadge(),
+              routeRef.current.view.kind === 'detail'
+                ? (eventEvaluationReloadRef.current?.() ?? Promise.resolve())
+                : Promise.resolve(),
+            ]);
+          } else if (
+            routeRef.current.tab === 'orgs' &&
+            routeRef.current.view.kind === 'detail'
+          ) {
+            await Promise.all([
+              orgMembershipReloadRef.current?.() ?? Promise.resolve(),
+              refreshNotificationsBadge(),
+            ]);
+          } else {
+            await refreshNotificationsBadge();
+          }
+        } finally {
+          if (mountedRef.current) {
+            setRefreshing(false);
+          }
+        }
+      }
+      if (mountedRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
+      return;
+    }
+
+    const isInitialLoad = !hasLoadedRef.current;
+    if (mountedRef.current) {
+      if (isInitialLoad) {
+        setLoading(true);
+      } else {
+        setRefreshing(true);
+      }
+      setHubError(null);
+    }
+
+    try {
+      const currentRoute = routeRef.current;
+      const activeDetailOrgId =
+        currentRoute.tab === 'orgs' && currentRoute.view.kind === 'detail'
+          ? currentRoute.view.orgId
+          : null;
+      const activeDetailEventId =
+        currentRoute.tab === 'events' && currentRoute.view.kind === 'detail'
+          ? currentRoute.view.eventId
+          : null;
+      await Promise.all([
+        queryClientInstance.refetchQueries(
+          {
+            queryKey: ['hub-snapshot', profile.id],
+          },
+          { cancelRefetch: false }
+        ),
+        activeDetailOrgId
+          ? queryClientInstance.refetchQueries(
+              {
+                queryKey: ['org-posts', activeDetailOrgId],
+                exact: true,
+              },
+              { cancelRefetch: false }
+            )
+          : Promise.resolve(),
+        !isInitialLoad && activeDetailOrgId
+          ? (orgMembershipReloadRef.current?.() ?? Promise.resolve())
+          : Promise.resolve(),
+        !isInitialLoad
+          ? currentRoute.tab === 'keys'
+            ? loadKeysHubData()
+            : currentRoute.tab === 'events'
+              ? Promise.all([
+                  refreshEvents(),
+                  refreshNotificationsBadge(),
+                  activeDetailEventId
+                    ? (eventEvaluationReloadRef.current?.() ??
+                        Promise.resolve())
+                    : Promise.resolve(),
+                ])
+              : refreshNotificationsBadge()
+          : Promise.resolve(),
+      ]);
+      const hubState = queryClientInstance.getQueryState([
+        'hub-snapshot',
+        profile.id,
+      ]);
+      if (hubState?.error) {
+        throw hubState.error;
+      }
+      // Inline merge (idempotent under seq guards): structural sharing can keep
+      // the data reference unchanged across fetches, so the data-change effect
+      // alone would skip baseline reconciliation.
+      const snapshot = queryClientInstance.getQueryData<HubSnapshot>([
+        'hub-snapshot',
+        profile.id,
+      ]);
+      if (snapshot) {
+        applySnapshot(snapshot);
+      }
     } catch (err) {
-      if (mountedRef.current && refreshIdRef.current === requestId) {
+      if (mountedRef.current) {
         setHubError(
           err instanceof Error ? err.message : 'Failed to load MyCCS hub data.'
         );
       }
     } finally {
-      if (mountedRef.current && refreshIdRef.current === requestId) {
+      if (mountedRef.current) {
         hasLoadedRef.current = true;
         setLoading(false);
         setRefreshing(false);
       }
     }
   }, [
+    applySnapshot,
     deptOrgClient,
     loadKeysHubData,
-    loadOrgAnnouncements,
     profile.id,
+    queryClientInstance,
     refreshEvents,
     refreshNotificationsBadge,
-    resolveClient,
   ]);
 
   useEffect(() => {
     void refreshHub();
   }, [refreshHub]);
-
-  const activeOrgId =
-    route.tab === 'orgs' && route.view.kind === 'detail'
-      ? route.view.orgId
-      : null;
 
   const activeOrg = useMemo(
     () =>
@@ -728,15 +738,14 @@ export function MyCcsHubScreen({
   orgMembershipReloadRef.current = orgMembershipForms.reload;
   eventEvaluationReloadRef.current = eventEvaluationForms.reload;
 
-  useEffect(() => {
-    if (!activeOrgId) {
-      orgPostsReqIdRef.current += 1;
-      setOrgPostsLoading(false);
-      setOrgPostsError(null);
-      return;
-    }
-    void loadOrgAnnouncements(activeOrgId);
-  }, [activeOrgId, loadOrgAnnouncements]);
+  const orgPostsData = orgPostsQuery.data;
+  const activeOrgPosts = useMemo(() => {
+    const acks = activeOrgId
+      ? (acknowledgedOrgPostsRef.current[activeOrgId] ?? [])
+      : [];
+    // shortcut: org acks are not pruned once server data covers them; dedupe by id keeps this correct, prune if ack volume ever matters
+    return mergeAcknowledgedAnnouncements(orgPostsData ?? [], acks, 0);
+  }, [activeOrgId, orgPostsData]);
 
   const runMutation = async <T,>(work: () => Promise<T>): Promise<T> => {
     if (mutatingRef.current) {
@@ -805,13 +814,13 @@ export function MyCcsHubScreen({
             ...existingAck,
             { seq, post: created },
           ];
-          setOrgAnnouncementsByOrgId((current) => ({
-            ...current,
-            [orgId]: [
+          queryClientInstance.setQueryData<Announcement[]>(
+            ['org-posts', orgId],
+            (current) => [
               created,
-              ...(current[orgId] ?? []).filter((item) => item.id !== created.id),
+              ...(current ?? []).filter((item) => item.id !== created.id),
             ],
-          }));
+          );
         }
       }
     });
@@ -911,44 +920,45 @@ export function MyCcsHubScreen({
     });
   };
 
-  const removeAnnouncementFromState = useCallback((item: Announcement) => {
-    setAnnouncements((current) => current.filter((row) => row.id !== item.id));
-    if (item.organization_id !== null) {
-      const orgId = item.organization_id;
-      setOrgAnnouncementsByOrgId((current) => {
-        const existing = current[orgId];
-        if (!existing) {
-          return current;
-        }
-        return {
-          ...current,
-          [orgId]: existing.filter((row) => row.id !== item.id),
-        };
-      });
-    }
-  }, []);
-
-  const restoreAnnouncementInState = useCallback((item: Announcement) => {
-    setAnnouncements((current) => {
-      if (current.some((row) => row.id === item.id)) {
-        return current;
+  const removeAnnouncementFromState = useCallback(
+    (item: Announcement) => {
+      setAnnouncements((current) => current.filter((row) => row.id !== item.id));
+      if (item.organization_id !== null) {
+        const orgId = item.organization_id;
+        queryClientInstance.setQueryData<Announcement[]>(
+          ['org-posts', orgId],
+          (existing) =>
+            existing ? existing.filter((row) => row.id !== item.id) : existing
+        );
       }
-      return [item, ...current].sort(compareAnnouncementsNewestFirst);
-    });
-    if (item.organization_id !== null) {
-      const orgId = item.organization_id;
-      setOrgAnnouncementsByOrgId((current) => {
-        const existing = current[orgId] ?? [];
-        if (existing.some((row) => row.id === item.id)) {
+    },
+    [queryClientInstance]
+  );
+
+  const restoreAnnouncementInState = useCallback(
+    (item: Announcement) => {
+      setAnnouncements((current) => {
+        if (current.some((row) => row.id === item.id)) {
           return current;
         }
-        return {
-          ...current,
-          [orgId]: [item, ...existing].sort(compareAnnouncementsNewestFirst),
-        };
+        return [item, ...current].sort(compareAnnouncementsNewestFirst);
       });
-    }
-  }, []);
+      if (item.organization_id !== null) {
+        const orgId = item.organization_id;
+        queryClientInstance.setQueryData<Announcement[]>(
+          ['org-posts', orgId],
+          (existing) => {
+            const list = existing ?? [];
+            if (list.some((row) => row.id === item.id)) {
+              return list;
+            }
+            return [item, ...list].sort(compareAnnouncementsNewestFirst);
+          }
+        );
+      }
+    },
+    [queryClientInstance]
+  );
 
   const handleArchiveAnnouncement = useCallback(
     (item: Announcement) => {
@@ -1153,21 +1163,32 @@ export function MyCcsHubScreen({
             route.view.orgId
           );
           if (selectedOrg) {
-            const hasLoadedOrgPosts = Object.prototype.hasOwnProperty.call(
-              orgAnnouncementsByOrgId,
-              selectedOrg.id
-            );
-            const canFetchOrgPosts =
-              Boolean(deptOrgClient) || isSupabaseConfigured();
+            // Cached-first: posts render from the query cache; the spinner only
+            // covers the initial fetch (never a background revalidation).
+            const canFetchOrgPosts = canFetchDeptOrg;
             const isLoadingOrgPosts =
-              orgPostsLoading ||
-              (!hasLoadedOrgPosts && canFetchOrgPosts && orgPostsError === null);
+              selectedOrg.id === activeOrgId &&
+              orgPostsQuery.isPending &&
+              canFetchOrgPosts;
+            const orgPostsError =
+              selectedOrg.id === activeOrgId && orgPostsQuery.error
+                ? orgPostsQuery.error instanceof Error
+                  ? orgPostsQuery.error.message
+                  : 'Failed to load organization announcements.'
+                : null;
             return (
               <OrgDetailView
                 organization={selectedOrg}
                 allOrganizations={organizations}
                 memberships={memberships}
-                announcements={orgAnnouncementsByOrgId[selectedOrg.id] ?? []}
+                announcements={
+                  selectedOrg.id === activeOrgId
+                    ? activeOrgPosts
+                    : (queryClientInstance.getQueryData<Announcement[]>([
+                        'org-posts',
+                        selectedOrg.id,
+                      ]) ?? [])
+                }
                 actor={actor}
                 panel={route.view.panel}
                 busy={mutating}
