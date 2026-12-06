@@ -529,30 +529,16 @@ function writeJunitXml(outputPath, suiteName, results) {
   fs.writeFileSync(outputPath, xml, 'utf8');
 }
 
-const WINDOWS_UNSAFE_ARG_REGEX = /[\r\n&|<>^%!`;$]/;
-
-function assertSafeSpawnArgs(bin, args) {
+function assertSafeSpawnArgs(bin) {
   if (typeof bin !== 'string' || !/^[A-Za-z0-9._:\\/-]+$/.test(bin)) {
     throw new Error(`Unsafe executable name: ${String(bin)}`);
-  }
-  if (process.platform === 'win32') {
-    for (const arg of args) {
-      if (WINDOWS_UNSAFE_ARG_REGEX.test(String(arg))) {
-        throw new Error(`Unsafe shell metacharacter in argument: ${String(arg)}`);
-      }
-    }
   }
 }
 
 function invokeCommandAsync(bin, args) {
-  assertSafeSpawnArgs(bin, args);
+  assertSafeSpawnArgs(bin);
   return new Promise((resolve, reject) => {
-    const child =
-      process.platform === 'win32'
-        ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/c', bin, ...args], {
-            stdio: 'inherit',
-          })
-        : spawn(bin, args, { stdio: 'inherit' });
+    const child = spawn(bin, args, { stdio: 'inherit', shell: false });
     child.once('error', reject);
     child.once('close', (code) => {
       resolve({ status: code ?? 1 });
@@ -561,13 +547,8 @@ function invokeCommandAsync(bin, args) {
 }
 
 function isNewmanAvailable(newmanBin = 'newman') {
-  assertSafeSpawnArgs(newmanBin, ['--version']);
-  const probe =
-    process.platform === 'win32'
-      ? spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/c', newmanBin, '--version'], {
-          stdio: 'ignore',
-        })
-      : spawnSync(newmanBin, ['--version'], { stdio: 'ignore' });
+  assertSafeSpawnArgs(newmanBin);
+  const probe = spawnSync(newmanBin, ['--version'], { stdio: 'ignore', shell: false });
   return probe.status === 0;
 }
 
@@ -620,10 +601,8 @@ export async function runContractHarness(collections = [], options = {}) {
 
   try {
     if (isNewmanAvailable(newmanBin)) {
-      const tempCollectionPath = path.join(
-        os.tmpdir(),
-        `myccs-contracts-${process.pid}-${Date.now()}.postman_collection.json`
-      );
+      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'myccs-newman-'));
+      const tempCollectionPath = path.join(tempDir, 'contracts.postman_collection.json');
       fs.writeFileSync(tempCollectionPath, JSON.stringify(buildContractCollection(cases), null, 2));
       try {
         const result = await invokeCommandAsync(newmanBin, [
@@ -642,7 +621,7 @@ export async function runContractHarness(collections = [], options = {}) {
           throw new Error(`Newman contract harness failed with exit code ${result.status ?? 1}`);
         }
       } finally {
-        fs.rmSync(tempCollectionPath, { force: true });
+        fs.rmSync(tempDir, { recursive: true, force: true });
       }
 
       return {
