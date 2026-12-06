@@ -15,10 +15,14 @@ import {
   type WebAdminSupabaseConfig,
 } from './lib/supabase';
 import {
+  checkAdminSessionHealth,
+  handleDisplacedAdminSession,
   isInternalAdminSignOut,
   restoreAdminSession,
   signInAsAdmin,
   signOutAdmin,
+  subscribeToAdminSessionRevocation,
+  verifyAdminMfaChallenge,
 } from './services/adminAuth';
 
 function syncBrowserPath(target: WebAdminRoute, replace: boolean): void {
@@ -122,6 +126,97 @@ export function App() {
     };
   }, [clientResult.client]);
 
+  useEffect(() => {
+    const client = clientResult.client;
+    if (!client || sessionState.status !== 'authenticated') {
+      return;
+    }
+
+    let active = true;
+    let checking = false;
+
+    const verifyLiveSession = () => {
+      if (checking || !active) {
+        return;
+      }
+      checking = true;
+      void (async () => {
+        try {
+          const health = await checkAdminSessionHealth(client);
+          if (!active || !health || health.reason !== 'session_revoked') {
+            return;
+          }
+          authOpIdRef.current += 1;
+          const nextState = await handleDisplacedAdminSession(client);
+          if (!active) {
+            return;
+          }
+          setIsBusy(false);
+          setSessionState(nextState);
+          syncBrowserPath('/login', true);
+          setPathname('/login');
+        } catch {
+          // Ignore transient offline checks while tab regains focus.
+        } finally {
+          checking = false;
+        }
+      })();
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        verifyLiveSession();
+      }
+    };
+
+    window.addEventListener('focus', verifyLiveSession);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', verifyLiveSession);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [clientResult.client, sessionState.status]);
+
+  useEffect(() => {
+    const client = clientResult.client;
+    if (!client || sessionState.status !== 'authenticated') {
+      return;
+    }
+
+    let disposed = false;
+    let unsubscribe: (() => void) | null = null;
+    void subscribeToAdminSessionRevocation(client, () => {
+      if (disposed) {
+        return;
+      }
+      void (async () => {
+        authOpIdRef.current += 1;
+        const nextState = await handleDisplacedAdminSession(client);
+        if (disposed) {
+          return;
+        }
+        setIsBusy(false);
+        setSessionState(nextState);
+        syncBrowserPath('/login', true);
+        setPathname('/login');
+      })().catch(() => undefined);
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+          return;
+        }
+        unsubscribe = fn;
+      })
+      .catch(() => undefined);
+
+    return () => {
+      disposed = true;
+      unsubscribe?.();
+    };
+  }, [clientResult.client, sessionState.status]);
+
   const resolution = resolveWebAdminRoute(pathname, sessionState);
 
   useEffect(() => {
@@ -180,6 +275,36 @@ export function App() {
         message: formatWebAdminError(err, 'Unable to complete sign-in.'),
         noticeTone: 'error',
       });
+    } finally {
+      if (authOpIdRef.current === opId) {
+        setIsBusy(false);
+      }
+    }
+  }
+
+  async function handleVerifyMfa(code: string) {
+    if (sessionState.status !== 'mfa_required') {
+      return;
+    }
+    const opId = ++authOpIdRef.current;
+    setIsBusy(true);
+    try {
+      const nextState = await verifyAdminMfaChallenge(supabaseClient, {
+        factorId: sessionState.factorId,
+        code,
+        email: sessionState.email,
+      });
+      if (authOpIdRef.current !== opId) {
+        return;
+      }
+      setSessionState(nextState);
+      if (nextState.status === 'authenticated') {
+        syncBrowserPath('/', false);
+        setPathname('/');
+      } else if (nextState.status === 'forbidden') {
+        syncBrowserPath('/access-denied', false);
+        setPathname('/access-denied');
+      }
     } finally {
       if (authOpIdRef.current === opId) {
         setIsBusy(false);
@@ -251,10 +376,25 @@ export function App() {
 
   return (
     <LoginView
-      notice={sessionState.status === 'unauthenticated' ? sessionState.message : undefined}
-      noticeTone={sessionState.status === 'unauthenticated' ? sessionState.noticeTone : undefined}
+      notice={
+        sessionState.status === 'unauthenticated' || sessionState.status === 'mfa_required'
+          ? sessionState.message
+          : undefined
+      }
+      noticeTone={
+        sessionState.status === 'unauthenticated' || sessionState.status === 'mfa_required'
+          ? sessionState.noticeTone
+          : undefined
+      }
       isSubmitting={isBusy}
       onSubmit={handleSignIn}
+      mfaChallenge={
+        sessionState.status === 'mfa_required'
+          ? { email: sessionState.email, factorId: sessionState.factorId }
+          : undefined
+      }
+      onSubmitMfa={handleVerifyMfa}
+      onCancelMfa={handleSignOut}
     />
   );
 }

@@ -18,7 +18,8 @@ import {
 } from '../../shared/gmetrix';
 import { BellIcon, CertsIcon, ChevronIcon, KeyIcon } from './AppIcons';
 import { AnimatedPressable } from './MotionPrimitives';
-import { SegmentedControl } from './UiPrimitives';
+import { buildRefreshControl, SegmentedControl } from './UiPrimitives';
+import { useAppPreferences } from '../theme/appPreferences';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
@@ -38,6 +39,8 @@ export interface CertificationsAndKeysViewProps {
   keys: readonly DecryptedCertificationKey[];
   notifications: readonly Notification[];
   loading?: boolean;
+  refreshing?: boolean;
+  onRefresh?: () => void;
   keysError?: string | null;
   certificationsError?: string | null;
   notificationsError?: string | null;
@@ -54,10 +57,39 @@ const SECTION_TABS: ReadonlyArray<{ id: KeysSectionId; label: string }> = [
 
 const MONO_FONT_FAMILY = CCS_CREST_MONO_FONT;
 
+export interface CertificationProviderGroup {
+  key: string;
+  provider: string;
+  items: Certification[];
+}
+
+export function groupCertificationsByProvider(
+  certifications: readonly Certification[]
+): CertificationProviderGroup[] {
+  const groups = new Map<string, CertificationProviderGroup>();
+
+  for (const cert of certifications) {
+    const displayProvider = cert.provider.trim() || 'Other';
+    const key = displayProvider.toLowerCase();
+    const existing = groups.get(key);
+    if (existing) {
+      existing.items.push(cert);
+    } else {
+      groups.set(key, {
+        key,
+        provider: displayProvider,
+        items: [cert],
+      });
+    }
+  }
+
+  return Array.from(groups.values());
+}
+
 function formatNotificationTypeLabel(type: NotificationType): string {
   switch (type) {
     case 'gmetrix_key':
-      return 'GMetrix Key';
+      return 'Access Key';
     case 'org_application':
       return 'Organization';
     case 'event':
@@ -71,6 +103,8 @@ export function CertificationsAndKeysView({
   keys,
   notifications,
   loading = false,
+  refreshing = false,
+  onRefresh,
   keysError = null,
   certificationsError = null,
   notificationsError = null,
@@ -78,10 +112,26 @@ export function CertificationsAndKeysView({
   onMarkKeyViewed,
   onOpenNotification,
 }: CertificationsAndKeysViewProps) {
+  const { colors, isDark } = useAppPreferences();
   const [revealedKeyIds, setRevealedKeyIds] = useState<Record<string, boolean>>(
     {}
   );
   const viewedTriggeredRef = useRef<Set<string>>(new Set());
+
+  const accentColor = isDark ? colors.circuitBlue : colors.heroBlue;
+  const primaryActionBg = isDark ? colors.circuitBlue : colors.heroBlue;
+  const primaryActionPressedBg = isDark
+    ? colors.circuitBlueDeep
+    : colors.heroBlueDeep;
+  const primaryActionInk = isDark ? '#081426' : CCS_CREST_COLORS.paperWhite;
+  const cardSurfaceStyle = {
+    backgroundColor: colors.paperWhite,
+    borderColor: colors.crestRule,
+  };
+  const errorBannerThemeStyle = {
+    backgroundColor: colors.absentCrimsonSoft,
+    borderColor: colors.absentCrimsonBorder,
+  };
 
   const unreadCount = notifications.filter(
     (item) => item.read_at === null
@@ -110,28 +160,42 @@ export function CertificationsAndKeysView({
     <View style={styles.sectionStack} testID="keys-section-view-my_keys">
       {keysError ? (
         <View
-          style={styles.errorBanner}
+          style={[styles.errorBanner, errorBannerThemeStyle]}
           accessibilityRole="alert"
           accessibilityLiveRegion="polite"
           testID="keys-error-banner"
         >
-          <Text style={styles.errorBannerText}>{keysError}</Text>
+          <Text
+            style={[styles.errorBannerText, { color: colors.absentCrimson }]}
+          >
+            {keysError}
+          </Text>
         </View>
       ) : null}
 
       <View style={styles.cardStack} testID="my-keys-list">
         {loading && keys.length === 0 ? (
-          <View style={styles.emptyCard} testID="keys-loading">
-            <ActivityIndicator size="small" color={CCS_CREST_COLORS.heroBlue} />
-            <Text style={styles.mutedText}>Loading your GMetrix keys...</Text>
+          <View style={[styles.emptyCard, cardSurfaceStyle]} testID="keys-loading">
+            <ActivityIndicator size="small" color={accentColor} />
+            <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
+              Loading your access keys...
+            </Text>
           </View>
         ) : keys.length === 0 ? (
-          <View style={styles.emptyCard} testID="keys-empty">
-            <View style={styles.emptyIconCircle} accessibilityElementsHidden>
-              <KeyIcon size={22} color={CCS_CREST_COLORS.heroBlue} />
+          <View style={[styles.emptyCard, cardSurfaceStyle]} testID="keys-empty">
+            <View
+              style={[
+                styles.emptyIconCircle,
+                { backgroundColor: colors.circuitTint },
+              ]}
+              accessibilityElementsHidden
+            >
+              <KeyIcon size={22} color={accentColor} />
             </View>
-            <Text style={styles.emptyTitle}>No GMetrix keys assigned yet</Text>
-            <Text style={styles.mutedText}>
+            <Text style={[styles.emptyTitle, { color: colors.inkPrimary }]}>
+              No access keys assigned yet
+            </Text>
+            <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
               Assigned certification access keys for your institutional account
               will appear here.
             </Text>
@@ -144,26 +208,49 @@ export function CertificationsAndKeysView({
             return (
               <View
                 key={key.id}
-                style={styles.itemCard}
+                style={[styles.itemCard, cardSurfaceStyle]}
                 testID={`cert-key-item-${key.id}`}
               >
                 <View style={styles.badgeRow}>
-                  <View style={styles.providerBadge}>
-                    <Text style={styles.providerBadgeText}>
+                  <View
+                    style={[
+                      styles.providerBadge,
+                      { backgroundColor: colors.circuitTint },
+                    ]}
+                  >
+                    <Text
+                      style={[styles.providerBadgeText, { color: accentColor }]}
+                    >
                       {key.certificationProvider}
                     </Text>
                   </View>
                   <View
                     style={[
                       styles.statusBadge,
-                      isViewed ? styles.viewedBadge : styles.newBadge,
+                      isViewed
+                        ? [
+                            styles.viewedBadge,
+                            { backgroundColor: colors.presentEmeraldSoft },
+                          ]
+                        : [
+                            styles.newBadge,
+                            { backgroundColor: colors.laurelGoldSoft },
+                          ],
                     ]}
                     testID={`cert-key-status-${key.id}`}
                   >
                     <Text
                       style={[
                         styles.statusBadgeText,
-                        isViewed ? styles.viewedBadgeText : styles.newBadgeText,
+                        isViewed
+                          ? [
+                              styles.viewedBadgeText,
+                              { color: colors.presentEmerald },
+                            ]
+                          : [
+                              styles.newBadgeText,
+                              { color: colors.laurelGoldInk },
+                            ],
                       ]}
                     >
                       {isViewed ? 'Viewed' : 'New'}
@@ -171,21 +258,43 @@ export function CertificationsAndKeysView({
                   </View>
                 </View>
 
-                <Text style={styles.itemTitle}>{key.certificationTitle}</Text>
+                <Text style={[styles.itemTitle, { color: colors.inkPrimary }]}>
+                  {key.certificationTitle}
+                </Text>
 
                 <View
                   style={[
                     styles.keyWell,
-                    isRevealed && styles.keyWellRevealed,
+                    {
+                      backgroundColor: colors.inputBg,
+                      borderColor: colors.crestRule,
+                    },
+                    isRevealed && [
+                      styles.keyWellRevealed,
+                      {
+                        backgroundColor: colors.circuitTint,
+                        borderColor: colors.circuitBorder,
+                      },
+                    ],
                   ]}
                 >
-                  <Text style={styles.keyWellMicro}>
+                  <Text
+                    style={[styles.keyWellMicro, { color: colors.inkMuted }]}
+                  >
                     {isRevealed ? 'ACCESS KEY UNLOCKED' : 'PROTECTED KEY'}
                   </Text>
                   <Text
                     style={[
                       styles.keyCodeText,
-                      isRevealed && styles.keyCodeTextRevealed,
+                      { color: colors.inkPrimary },
+                      isRevealed && [
+                        styles.keyCodeTextRevealed,
+                        {
+                          color: isDark
+                            ? colors.inkPrimary
+                            : colors.crestNavy,
+                        },
+                      ],
                     ]}
                     selectable={isRevealed}
                     testID={`cert-key-value-${key.id}`}
@@ -196,13 +305,20 @@ export function CertificationsAndKeysView({
                   </Text>
                 </View>
 
-                <View style={styles.keyFooterRow}>
+                <View
+                  style={[
+                    styles.keyFooterRow,
+                    { borderTopColor: colors.crestRule },
+                  ]}
+                >
                   <View style={styles.metaColumn}>
-                    <Text style={styles.metaText}>
+                    <Text style={[styles.metaText, { color: colors.inkMuted }]}>
                       {`Assigned ${formatManilaDate(key.assignedAt)}`}
                     </Text>
                     {key.viewedAt ? (
-                      <Text style={styles.metaText}>
+                      <Text
+                        style={[styles.metaText, { color: colors.inkMuted }]}
+                      >
                         {`Viewed ${formatManilaDate(key.viewedAt)}`}
                       </Text>
                     ) : null}
@@ -210,11 +326,25 @@ export function CertificationsAndKeysView({
 
                   <AnimatedPressable
                     style={({ pressed }) => [
-                      isRevealed ? styles.secondaryButton : styles.primaryButton,
+                      isRevealed
+                        ? [
+                            styles.secondaryButton,
+                            {
+                              backgroundColor: colors.paperWhite,
+                              borderColor: colors.crestRuleStrong,
+                            },
+                          ]
+                        : [
+                            styles.primaryButton,
+                            { backgroundColor: primaryActionBg },
+                          ],
                       pressed &&
                         (isRevealed
                           ? styles.pressed
-                          : styles.primaryButtonPressed),
+                          : [
+                              styles.primaryButtonPressed,
+                              { backgroundColor: primaryActionPressedBg },
+                            ]),
                     ]}
                     onPress={() => handleToggleReveal(key)}
                     accessibilityRole="button"
@@ -224,17 +354,19 @@ export function CertificationsAndKeysView({
                     <View style={styles.inlineIconRow}>
                       <KeyIcon
                         size={14}
-                        color={
-                          isRevealed
-                            ? CCS_CREST_COLORS.inkPrimary
-                            : CCS_CREST_COLORS.paperWhite
-                        }
+                        color={isRevealed ? colors.inkPrimary : primaryActionInk}
                       />
                       <Text
                         style={
                           isRevealed
-                            ? styles.secondaryButtonText
-                            : styles.primaryButtonText
+                            ? [
+                                styles.secondaryButtonText,
+                                { color: colors.inkPrimary },
+                              ]
+                            : [
+                                styles.primaryButtonText,
+                                { color: primaryActionInk },
+                              ]
                         }
                       >
                         {isRevealed ? 'Hide Key' : 'Reveal Key'}
@@ -254,55 +386,144 @@ export function CertificationsAndKeysView({
     <View style={styles.sectionStack} testID="keys-section-view-directory">
       {certificationsError ? (
         <View
-          style={styles.errorBanner}
+          style={[styles.errorBanner, errorBannerThemeStyle]}
           accessibilityRole="alert"
           accessibilityLiveRegion="polite"
           testID="certifications-error-banner"
         >
-          <Text style={styles.errorBannerText}>{certificationsError}</Text>
+          <Text
+            style={[styles.errorBannerText, { color: colors.absentCrimson }]}
+          >
+            {certificationsError}
+          </Text>
         </View>
       ) : null}
 
       <View style={styles.cardStack} testID="certifications-directory-list">
         {loading && certifications.length === 0 ? (
-          <View style={styles.emptyCard} testID="certifications-loading">
-            <ActivityIndicator size="small" color={CCS_CREST_COLORS.heroBlue} />
-            <Text style={styles.mutedText}>
+          <View
+            style={[styles.emptyCard, cardSurfaceStyle]}
+            testID="certifications-loading"
+          >
+            <ActivityIndicator size="small" color={accentColor} />
+            <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
               Loading certification directory...
             </Text>
           </View>
         ) : certifications.length === 0 ? (
-          <View style={styles.emptyCard} testID="certifications-empty">
-            <View style={styles.emptyIconCircle} accessibilityElementsHidden>
-              <CertsIcon size={22} color={CCS_CREST_COLORS.heroBlue} />
+          <View
+            style={[styles.emptyCard, cardSurfaceStyle]}
+            testID="certifications-empty"
+          >
+            <View
+              style={[
+                styles.emptyIconCircle,
+                { backgroundColor: colors.circuitTint },
+              ]}
+              accessibilityElementsHidden
+            >
+              <CertsIcon size={22} color={accentColor} />
             </View>
-            <Text style={styles.emptyTitle}>No active certifications</Text>
-            <Text style={styles.mutedText}>
+            <Text style={[styles.emptyTitle, { color: colors.inkPrimary }]}>
+              No active certifications
+            </Text>
+            <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
               Department-supported certification programs will appear here when
               published.
             </Text>
           </View>
         ) : (
-          certifications.map((cert) => (
+          groupCertificationsByProvider(certifications).map((group) => (
             <View
-              key={cert.id}
-              style={styles.itemCard}
-              testID={`certification-item-${cert.id}`}
+              key={group.key}
+              style={styles.providerGroup}
+              testID={`certification-provider-group-${group.key}`}
             >
-              <View style={styles.certHeaderRow}>
-                <View style={styles.iconTile} accessibilityElementsHidden>
-                  <CertsIcon size={18} color={CCS_CREST_COLORS.heroBlue} />
+              <View
+                style={styles.providerDividerRow}
+                accessibilityRole="header"
+                testID={`certification-provider-divider-${group.key}`}
+              >
+                <View
+                  style={[
+                    styles.providerDividerPill,
+                    {
+                      backgroundColor: colors.circuitTint,
+                      borderColor: colors.circuitBorder,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[styles.providerDividerText, { color: accentColor }]}
+                  >
+                    {group.provider}
+                  </Text>
                 </View>
-                <View style={styles.certHeaderText}>
-                  <View style={styles.providerBadge}>
-                    <Text style={styles.providerBadgeText}>{cert.provider}</Text>
-                  </View>
-                  <Text style={styles.itemTitle}>{cert.title}</Text>
-                </View>
+                <View
+                  style={[
+                    styles.providerDividerLine,
+                    { backgroundColor: colors.crestRule },
+                  ]}
+                  accessibilityElementsHidden
+                />
+                <Text
+                  style={[
+                    styles.providerDividerCount,
+                    { color: colors.inkMuted },
+                  ]}
+                >
+                  {`${group.items.length}`}
+                </Text>
               </View>
-              {cert.description.trim().length > 0 ? (
-                <Text style={styles.bodyText}>{cert.description}</Text>
-              ) : null}
+
+              {group.items.map((cert) => (
+                <View
+                  key={cert.id}
+                  style={[styles.itemCard, cardSurfaceStyle]}
+                  testID={`certification-item-${cert.id}`}
+                >
+                  <View style={styles.certHeaderRow}>
+                    <View
+                      style={[
+                        styles.iconTile,
+                        { backgroundColor: colors.circuitTint },
+                      ]}
+                      accessibilityElementsHidden
+                    >
+                      <CertsIcon size={18} color={accentColor} />
+                    </View>
+                    <View style={styles.certHeaderText}>
+                      <View
+                        style={[
+                          styles.providerBadge,
+                          { backgroundColor: colors.circuitTint },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.providerBadgeText,
+                            { color: accentColor },
+                          ]}
+                        >
+                          {cert.provider}
+                        </Text>
+                      </View>
+                      <Text
+                        style={[styles.itemTitle, { color: colors.inkPrimary }]}
+                      >
+                        {cert.title}
+                      </Text>
+                    </View>
+                  </View>
+                  {cert.description.trim().length > 0 ? (
+                    <Text
+                      style={[styles.bodyText, { color: colors.inkSecondary }]}
+                    >
+                      {cert.description}
+                    </Text>
+                  ) : null}
+                </View>
+              ))}
             </View>
           ))
         )}
@@ -314,28 +535,48 @@ export function CertificationsAndKeysView({
     <View style={styles.sectionStack} testID="keys-section-view-notifications">
       {notificationsError ? (
         <View
-          style={styles.errorBanner}
+          style={[styles.errorBanner, errorBannerThemeStyle]}
           accessibilityRole="alert"
           accessibilityLiveRegion="polite"
           testID="notifications-error-banner"
         >
-          <Text style={styles.errorBannerText}>{notificationsError}</Text>
+          <Text
+            style={[styles.errorBannerText, { color: colors.absentCrimson }]}
+          >
+            {notificationsError}
+          </Text>
         </View>
       ) : null}
 
       <View style={styles.cardStack} testID="notifications-list">
         {loading && notifications.length === 0 ? (
-          <View style={styles.emptyCard} testID="notifications-loading">
-            <ActivityIndicator size="small" color={CCS_CREST_COLORS.heroBlue} />
-            <Text style={styles.mutedText}>Loading alerts...</Text>
+          <View
+            style={[styles.emptyCard, cardSurfaceStyle]}
+            testID="notifications-loading"
+          >
+            <ActivityIndicator size="small" color={accentColor} />
+            <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
+              Loading alerts...
+            </Text>
           </View>
         ) : notifications.length === 0 ? (
-          <View style={styles.emptyCard} testID="notifications-empty">
-            <View style={styles.emptyIconCircle} accessibilityElementsHidden>
-              <BellIcon size={22} color={CCS_CREST_COLORS.heroBlue} />
+          <View
+            style={[styles.emptyCard, cardSurfaceStyle]}
+            testID="notifications-empty"
+          >
+            <View
+              style={[
+                styles.emptyIconCircle,
+                { backgroundColor: colors.circuitTint },
+              ]}
+              accessibilityElementsHidden
+            >
+              <BellIcon size={22} color={accentColor} />
             </View>
-            <Text style={styles.emptyTitle}>No alerts yet</Text>
-            <Text style={styles.mutedText}>
+            <Text style={[styles.emptyTitle, { color: colors.inkPrimary }]}>
+              No alerts yet
+            </Text>
+            <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
               Certification key releases and department updates will show up in
               this inbox.
             </Text>
@@ -358,7 +599,11 @@ export function CertificationsAndKeysView({
                 key={item.id}
                 style={({ pressed }) => [
                   styles.itemCard,
-                  isUnread && styles.itemCardUnread,
+                  cardSurfaceStyle,
+                  isUnread && [
+                    styles.itemCardUnread,
+                    { borderColor: colors.circuitBorder },
+                  ],
                   pressed && styles.pressed,
                 ]}
                 onPress={() => void onOpenNotification(item)}
@@ -369,7 +614,15 @@ export function CertificationsAndKeysView({
                   <View
                     style={[
                       styles.statusBadge,
-                      isUnread ? styles.unreadBadge : styles.readBadge,
+                      isUnread
+                        ? [
+                            styles.unreadBadge,
+                            { backgroundColor: colors.laurelGoldSoft },
+                          ]
+                        : [
+                            styles.readBadge,
+                            { backgroundColor: colors.slateWell },
+                          ],
                     ]}
                     testID={`notification-status-${item.id}`}
                   >
@@ -377,31 +630,59 @@ export function CertificationsAndKeysView({
                       style={[
                         styles.statusBadgeText,
                         isUnread
-                          ? styles.unreadBadgeText
-                          : styles.readBadgeText,
+                          ? [
+                              styles.unreadBadgeText,
+                              { color: colors.laurelGoldInk },
+                            ]
+                          : [styles.readBadgeText, { color: colors.inkMuted }],
                       ]}
                     >
                       {isUnread ? 'Unread' : 'Read'}
                     </Text>
                   </View>
-                  <View style={styles.typeBadge}>
-                    <Text style={styles.typeBadgeText}>
+                  <View
+                    style={[
+                      styles.typeBadge,
+                      { backgroundColor: colors.slateWell },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.typeBadgeText,
+                        { color: colors.inkSecondary },
+                      ]}
+                    >
                       {formatNotificationTypeLabel(item.type)}
                     </Text>
                   </View>
                 </View>
 
-                <Text style={styles.itemTitle}>{item.title}</Text>
-                <Text style={styles.bodyText}>{item.body}</Text>
+                <Text style={[styles.itemTitle, { color: colors.inkPrimary }]}>
+                  {item.title}
+                </Text>
+                <Text
+                  style={[styles.bodyText, { color: colors.inkSecondary }]}
+                >
+                  {item.body}
+                </Text>
 
-                <View style={styles.notificationMetaRow}>
-                  <Text style={styles.metaText}>
+                <View
+                  style={[
+                    styles.notificationMetaRow,
+                    { borderTopColor: colors.crestRule },
+                  ]}
+                >
+                  <Text style={[styles.metaText, { color: colors.inkMuted }]}>
                     {formatManilaDate(item.created_at)}
                   </Text>
                   {deepLinkLabel ? (
                     <View style={styles.inlineIconRow}>
-                      <Text style={styles.actionLinkText}>{deepLinkLabel}</Text>
-                      <ChevronIcon size={14} color={CCS_CREST_COLORS.heroBlue} />
+                      <Text
+                        style={[styles.actionLinkText, { color: accentColor }]}
+                      >
+                        {deepLinkLabel}
+                      </Text>
+                      <ChevronIcon size={14} color={accentColor} />
                     </View>
                   ) : null}
                 </View>
@@ -415,11 +696,13 @@ export function CertificationsAndKeysView({
 
   return (
     <ScrollView
+      style={{ backgroundColor: colors.crestCanvas }}
       contentContainerStyle={styles.content}
+      refreshControl={buildRefreshControl(refreshing, onRefresh)}
       testID="certifications-and-keys-view"
     >
       <View style={styles.innerColumn}>
-        <View style={styles.switcherCard}>
+        <View style={[styles.switcherCard, cardSurfaceStyle]}>
           <SegmentedControl
             value={section}
             onChange={onSelectSection}
@@ -469,6 +752,37 @@ const styles = StyleSheet.create({
   },
   cardStack: {
     gap: CCS_CREST_SPACING.md,
+  },
+  providerGroup: {
+    gap: CCS_CREST_SPACING.md,
+  },
+  providerDividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: CCS_CREST_SPACING.sm,
+    paddingTop: CCS_CREST_SPACING.xs,
+  },
+  providerDividerPill: {
+    borderWidth: 1,
+    borderRadius: CCS_CREST_RADII.pill,
+    paddingHorizontal: CCS_CREST_SPACING.md,
+    paddingVertical: 4,
+    flexShrink: 1,
+  },
+  providerDividerText: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.3,
+  },
+  providerDividerLine: {
+    flex: 1,
+    height: 1,
+    minWidth: 16,
+  },
+  providerDividerCount: {
+    fontSize: 12,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
   },
   itemCard: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,

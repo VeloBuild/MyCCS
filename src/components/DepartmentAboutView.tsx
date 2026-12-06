@@ -21,7 +21,10 @@ import {
   formatManilaDate,
   normalizeDepartmentContacts,
 } from '../../shared/dept-org';
-import { MailIcon, MapPinIcon, ShieldIcon } from './AppIcons';
+import { BackIcon, MailIcon, MapPinIcon, ShieldIcon } from './AppIcons';
+import { AnimatedPressable } from './MotionPrimitives';
+import { buildRefreshControl } from './UiPrimitives';
+import { useAppPreferences } from '../theme/appPreferences';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
@@ -37,6 +40,9 @@ export interface DepartmentAboutViewProps {
   actor: RbacActor;
   mode: 'view' | 'edit';
   busy?: boolean;
+  refreshing?: boolean;
+  onRefresh?: () => void;
+  onBackToOrgs?: () => void;
   onEnterEdit: () => void;
   onCancelEdit: () => void;
   onCreate: (input: DepartmentInfoCreateInput) => Promise<void>;
@@ -177,6 +183,8 @@ function readContactString(
 interface DepartmentEditFormProps {
   departmentInfo: DepartmentInfo | null;
   busy: boolean;
+  refreshing?: boolean;
+  onRefresh?: () => void;
   onCancelEdit: () => void;
   onCreate: (input: DepartmentInfoCreateInput) => Promise<void>;
   onSave: (id: string, input: DepartmentInfoUpdateInput) => Promise<void>;
@@ -185,10 +193,23 @@ interface DepartmentEditFormProps {
 function DepartmentEditForm({
   departmentInfo,
   busy,
+  refreshing = false,
+  onRefresh,
   onCancelEdit,
   onCreate,
   onSave,
 }: DepartmentEditFormProps) {
+  const { colors, isDark } = useAppPreferences();
+  const primaryActionBg = isDark ? colors.circuitBlue : colors.heroBlue;
+  const primaryActionPressedBg = isDark
+    ? colors.circuitBlueDeep
+    : colors.heroBlueDeep;
+  const primaryActionInk = isDark ? '#081426' : CCS_CREST_COLORS.paperWhite;
+  const inputThemeStyle = {
+    backgroundColor: colors.inputBg,
+    borderColor: colors.crestRuleStrong,
+    color: colors.inkPrimary,
+  };
   const initialTitleRef = useRef(departmentInfo?.title ?? '');
   const initialAboutRef = useRef(departmentInfo?.about_markdown ?? '');
   const initialLeadershipEntriesRef = useRef<readonly DepartmentLeadershipEntry[]>(
@@ -376,52 +397,69 @@ function DepartmentEditForm({
 
   return (
     <ScrollView
+      style={{ backgroundColor: colors.crestCanvas }}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
+      refreshControl={buildRefreshControl(refreshing, onRefresh)}
+      testID="department-edit-scroll"
     >
       <View style={styles.innerColumn}>
-      <View style={styles.sheet} testID="department-edit-form">
-        <Text style={styles.headline}>
+      <View
+        style={[
+          styles.sheet,
+          { backgroundColor: colors.paperWhite, borderColor: colors.crestRule },
+        ]}
+        testID="department-edit-form"
+      >
+        <Text style={[styles.headline, { color: colors.inkPrimary }]}>
           {isCreating ? 'Add Department Info' : 'Edit Department Info'}
         </Text>
 
-        <Text style={styles.fieldLabel}>Department Title</Text>
+        <Text style={[styles.fieldLabel, { color: colors.inkMuted }]}>
+          Department Title
+        </Text>
         <TextInput
-          style={styles.input}
+          style={[styles.input, inputThemeStyle]}
           value={title}
           onChangeText={setTitle}
           placeholder="College of Information Technology and Computer Science"
-          placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+          placeholderTextColor={colors.inkMuted}
           testID="dept-edit-title-input"
         />
 
-        <Text style={styles.fieldLabel}>About Overview</Text>
+        <Text style={[styles.fieldLabel, { color: colors.inkMuted }]}>
+          About Overview
+        </Text>
         <TextInput
-          style={[styles.input, styles.multilineInput]}
+          style={[styles.input, styles.multilineInput, inputThemeStyle]}
           value={aboutMarkdown}
           onChangeText={setAboutMarkdown}
           multiline
           placeholder="Department mission, programs, and office notes"
-          placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+          placeholderTextColor={colors.inkMuted}
           testID="dept-edit-about-input"
         />
 
-        <Text style={styles.fieldLabel}>Office Location</Text>
+        <Text style={[styles.fieldLabel, { color: colors.inkMuted }]}>
+          Office Location
+        </Text>
         <TextInput
-          style={styles.input}
+          style={[styles.input, inputThemeStyle]}
           value={contactOffice}
           onChangeText={(value) => {
             setOfficeDirty(true);
             setContactOffice(value);
           }}
           placeholder="CCS Faculty Room, 3F"
-          placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+          placeholderTextColor={colors.inkMuted}
           testID="dept-edit-office-input"
         />
 
-        <Text style={styles.fieldLabel}>Contact Email</Text>
+        <Text style={[styles.fieldLabel, { color: colors.inkMuted }]}>
+          Contact Email
+        </Text>
         <TextInput
-          style={styles.input}
+          style={[styles.input, inputThemeStyle]}
           value={contactEmail}
           onChangeText={(value) => {
             setEmailDirty(true);
@@ -430,26 +468,26 @@ function DepartmentEditForm({
           autoCapitalize="none"
           keyboardType="email-address"
           placeholder="ccs@lpunetwork.edu.ph"
-          placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+          placeholderTextColor={colors.inkMuted}
           testID="dept-edit-email-input"
         />
 
-        <Text style={styles.fieldLabel}>
+        <Text style={[styles.fieldLabel, { color: colors.inkMuted }]}>
           Leadership Directory (Name | Title | email per line)
         </Text>
         <TextInput
-          style={[styles.input, styles.multilineInput]}
+          style={[styles.input, styles.multilineInput, inputThemeStyle]}
           value={leadershipText}
           onChangeText={setLeadershipText}
           multiline
           placeholder="Dr. Maria Santos | Dean | maria.santos@lpunetwork.edu.ph"
-          placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+          placeholderTextColor={colors.inkMuted}
           testID="dept-edit-leadership-input"
         />
 
         {validationError ? (
           <Text
-            style={styles.errorText}
+            style={[styles.errorText, { color: colors.absentCrimson }]}
             accessibilityRole="alert"
             accessibilityLiveRegion="polite"
             testID="dept-form-error"
@@ -462,7 +500,11 @@ function DepartmentEditForm({
           <Pressable
             style={({ pressed }) => [
               styles.primaryButton,
-              pressed && styles.primaryButtonPressed,
+              { backgroundColor: primaryActionBg },
+              pressed && [
+                styles.primaryButtonPressed,
+                { backgroundColor: primaryActionPressedBg },
+              ],
               busy && styles.buttonDisabled,
             ]}
             onPress={() => void handleSubmit()}
@@ -471,13 +513,17 @@ function DepartmentEditForm({
             accessibilityState={{ disabled: busy }}
             testID="dept-save-button"
           >
-            <Text style={styles.primaryButtonText}>
+            <Text style={[styles.primaryButtonText, { color: primaryActionInk }]}>
               {isCreating ? 'Save Department Info' : 'Save Changes'}
             </Text>
           </Pressable>
           <Pressable
             style={({ pressed }) => [
               styles.secondaryButton,
+              {
+                backgroundColor: colors.paperWhite,
+                borderColor: colors.crestRuleStrong,
+              },
               pressed && styles.pressed,
               busy && styles.buttonDisabled,
             ]}
@@ -487,7 +533,11 @@ function DepartmentEditForm({
             accessibilityState={{ disabled: busy }}
             testID="dept-cancel-button"
           >
-            <Text style={styles.secondaryButtonText}>Cancel</Text>
+            <Text
+              style={[styles.secondaryButtonText, { color: colors.inkPrimary }]}
+            >
+              Cancel
+            </Text>
           </Pressable>
         </View>
       </View>
@@ -501,12 +551,26 @@ export function DepartmentAboutView({
   actor,
   mode,
   busy = false,
+  refreshing = false,
+  onRefresh,
+  onBackToOrgs,
   onEnterEdit,
   onCancelEdit,
   onCreate,
   onSave,
 }: DepartmentAboutViewProps) {
+  const { colors, isDark } = useAppPreferences();
   const canEdit = canManageDepartmentInfo(actor);
+  const accentColor = isDark ? colors.circuitBlue : colors.heroBlue;
+  const primaryActionBg = isDark ? colors.circuitBlue : colors.heroBlue;
+  const primaryActionPressedBg = isDark
+    ? colors.circuitBlueDeep
+    : colors.heroBlueDeep;
+  const primaryActionInk = isDark ? '#081426' : CCS_CREST_COLORS.paperWhite;
+  const cardSurfaceStyle = {
+    backgroundColor: colors.paperWhite,
+    borderColor: colors.crestRule,
+  };
 
   if (canEdit && mode === 'edit') {
     return (
@@ -514,6 +578,8 @@ export function DepartmentAboutView({
         key={departmentInfo?.id ?? 'new'}
         departmentInfo={departmentInfo}
         busy={busy}
+        refreshing={refreshing}
+        onRefresh={onRefresh}
         onCancelEdit={onCancelEdit}
         onCreate={onCreate}
         onSave={onSave}
@@ -523,10 +589,17 @@ export function DepartmentAboutView({
 
   if (!departmentInfo) {
     return (
-      <View style={styles.content}>
-        <View style={styles.sheet} testID="department-empty-state">
-          <Text style={styles.headline}>Department Information</Text>
-          <Text style={styles.bodyText}>
+      <View
+        style={[styles.content, { backgroundColor: colors.crestCanvas }]}
+      >
+        <View
+          style={[styles.sheet, cardSurfaceStyle]}
+          testID="department-empty-state"
+        >
+          <Text style={[styles.headline, { color: colors.inkPrimary }]}>
+            Department Information
+          </Text>
+          <Text style={[styles.bodyText, { color: colors.inkSecondary }]}>
             CCS department details have not been published yet.
           </Text>
           {canEdit ? (
@@ -534,7 +607,11 @@ export function DepartmentAboutView({
               style={({ pressed }) => [
                 styles.primaryButton,
                 styles.inlineEditButton,
-                pressed && styles.primaryButtonPressed,
+                { backgroundColor: primaryActionBg },
+                pressed && [
+                  styles.primaryButtonPressed,
+                  { backgroundColor: primaryActionPressedBg },
+                ],
                 busy && styles.buttonDisabled,
               ]}
               onPress={onEnterEdit}
@@ -543,7 +620,11 @@ export function DepartmentAboutView({
               accessibilityState={{ disabled: busy }}
               testID="dept-create-button"
             >
-              <Text style={styles.primaryButtonText}>Add Department Info</Text>
+              <Text
+                style={[styles.primaryButtonText, { color: primaryActionInk }]}
+              >
+                Add Department Info
+              </Text>
             </Pressable>
           ) : null}
         </View>
@@ -554,24 +635,69 @@ export function DepartmentAboutView({
   const contacts = normalizeDepartmentContacts(departmentInfo.contact_json);
 
   return (
-    <ScrollView contentContainerStyle={styles.content}>
+    <ScrollView
+      style={{ backgroundColor: colors.crestCanvas }}
+      contentContainerStyle={styles.content}
+      refreshControl={buildRefreshControl(refreshing, onRefresh)}
+    >
       <View style={styles.innerColumn} testID="department-about-view">
-        <View style={styles.card}>
+        {onBackToOrgs ? (
+          <AnimatedPressable
+            style={[
+              styles.backButton,
+              {
+                backgroundColor: colors.paperWhite,
+                borderColor: colors.crestRuleStrong,
+              },
+            ]}
+            onPress={onBackToOrgs}
+            accessibilityRole="button"
+            testID="department-back-to-orgs-button"
+          >
+            <View style={styles.backButtonRow}>
+              <BackIcon
+                size={15}
+                color={isDark ? colors.inkPrimary : colors.crestNavy}
+              />
+              <Text
+                style={[
+                  styles.backButtonText,
+                  { color: isDark ? colors.inkPrimary : colors.crestNavy },
+                ]}
+              >
+                Back to Organizations
+              </Text>
+            </View>
+          </AnimatedPressable>
+        ) : null}
+        <View style={[styles.card, cardSurfaceStyle]}>
           <View style={styles.heroBannerRow}>
-            <View style={styles.deptIconTile} accessibilityElementsHidden>
-              <ShieldIcon size={22} color={CCS_CREST_COLORS.heroBlue} />
+            <View
+              style={[
+                styles.deptIconTile,
+                { backgroundColor: colors.circuitTint },
+              ]}
+              accessibilityElementsHidden
+            >
+              <ShieldIcon size={22} color={accentColor} />
             </View>
             <View style={styles.heroTitleCol}>
-              <Text style={styles.displayTitle} testID="department-title">
+              <Text
+                style={[styles.displayTitle, { color: colors.inkPrimary }]}
+                testID="department-title"
+              >
                 {departmentInfo.title}
               </Text>
-              <Text style={styles.metaText}>
+              <Text style={[styles.metaText, { color: colors.inkMuted }]}>
                 {`Updated ${formatManilaDate(departmentInfo.updated_at)}`}
               </Text>
             </View>
           </View>
 
-          <Text style={styles.bodyText} testID="department-about-body">
+          <Text
+            style={[styles.bodyText, { color: colors.inkSecondary }]}
+            testID="department-about-body"
+          >
             {departmentInfo.about_markdown}
           </Text>
 
@@ -580,7 +706,11 @@ export function DepartmentAboutView({
               style={({ pressed }) => [
                 styles.primaryButton,
                 styles.inlineEditButton,
-                pressed && styles.primaryButtonPressed,
+                { backgroundColor: primaryActionBg },
+                pressed && [
+                  styles.primaryButtonPressed,
+                  { backgroundColor: primaryActionPressedBg },
+                ],
                 busy && styles.buttonDisabled,
               ]}
               onPress={onEnterEdit}
@@ -589,15 +719,23 @@ export function DepartmentAboutView({
               accessibilityState={{ disabled: busy }}
               testID="dept-edit-button"
             >
-              <Text style={styles.primaryButtonText}>Edit Department Info</Text>
+              <Text
+                style={[styles.primaryButtonText, { color: primaryActionInk }]}
+              >
+                Edit Department Info
+              </Text>
             </Pressable>
           ) : null}
         </View>
 
-        <View style={styles.card}>
-          <Text style={styles.sectionHeading}>Leadership & Faculty</Text>
+        <View style={[styles.card, cardSurfaceStyle]}>
+          <Text style={[styles.sectionHeading, { color: colors.inkPrimary }]}>
+            Leadership & Faculty
+          </Text>
           {departmentInfo.leadership_json.length === 0 ? (
-            <Text style={styles.mutedText}>No leadership entries listed.</Text>
+            <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
+              No leadership entries listed.
+            </Text>
           ) : (
             departmentInfo.leadership_json.map((leader, index) => {
               const initials = leader.name
@@ -609,18 +747,44 @@ export function DepartmentAboutView({
               return (
                 <View
                   key={`${leader.name}-${leader.title}-${index}`}
-                  style={[styles.leaderRow, index > 0 && styles.rowRule]}
+                  style={[
+                    styles.leaderRow,
+                    index > 0 && [
+                      styles.rowRule,
+                      { borderTopColor: colors.crestRule },
+                    ],
+                  ]}
                 >
-                  <View style={styles.leaderAvatar} accessibilityElementsHidden>
-                    <Text style={styles.leaderAvatarText}>
+                  <View
+                    style={[
+                      styles.leaderAvatar,
+                      { backgroundColor: colors.circuitTint },
+                    ]}
+                    accessibilityElementsHidden
+                  >
+                    <Text
+                      style={[styles.leaderAvatarText, { color: accentColor }]}
+                    >
                       {initials || 'CS'}
                     </Text>
                   </View>
                   <View style={styles.leaderMeta}>
-                    <Text style={styles.rowTitle}>{leader.name}</Text>
-                    <Text style={styles.bodyText}>{leader.title}</Text>
+                    <Text
+                      style={[styles.rowTitle, { color: colors.inkPrimary }]}
+                    >
+                      {leader.name}
+                    </Text>
+                    <Text
+                      style={[styles.bodyText, { color: colors.inkSecondary }]}
+                    >
+                      {leader.title}
+                    </Text>
                     {leader.email ? (
-                      <Text style={styles.mutedText}>{leader.email}</Text>
+                      <Text
+                        style={[styles.mutedText, { color: colors.inkMuted }]}
+                      >
+                        {leader.email}
+                      </Text>
                     ) : null}
                   </View>
                 </View>
@@ -629,10 +793,14 @@ export function DepartmentAboutView({
           )}
         </View>
 
-        <View style={styles.card}>
-          <Text style={styles.sectionHeading}>Contact Details</Text>
+        <View style={[styles.card, cardSurfaceStyle]}>
+          <Text style={[styles.sectionHeading, { color: colors.inkPrimary }]}>
+            Contact Details
+          </Text>
           {contacts.length === 0 ? (
-            <Text style={styles.mutedText}>No contact details listed.</Text>
+            <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
+              No contact details listed.
+            </Text>
           ) : (
             <View style={styles.contactGrid}>
               {contacts.map((contact, index) => {
@@ -640,24 +808,41 @@ export function DepartmentAboutView({
                 return (
                   <View
                     key={`${contact.label}-${index}`}
-                    style={styles.contactTile}
+                    style={[
+                      styles.contactTile,
+                      {
+                        backgroundColor: colors.inputBg,
+                        borderColor: colors.crestRule,
+                      },
+                    ]}
                   >
                     <View
-                      style={styles.contactIconTile}
+                      style={[
+                        styles.contactIconTile,
+                        { backgroundColor: colors.circuitTint },
+                      ]}
                       accessibilityElementsHidden
                     >
                       {isEmail ? (
-                        <MailIcon size={16} color={CCS_CREST_COLORS.heroBlue} />
+                        <MailIcon size={16} color={accentColor} />
                       ) : (
-                        <MapPinIcon
-                          size={16}
-                          color={CCS_CREST_COLORS.heroBlue}
-                        />
+                        <MapPinIcon size={16} color={accentColor} />
                       )}
                     </View>
                     <View style={styles.contactTileBody}>
-                      <Text style={styles.fieldLabel}>{contact.label}</Text>
-                      <Text style={styles.contactValue}>{contact.value}</Text>
+                      <Text
+                        style={[styles.fieldLabel, { color: colors.inkMuted }]}
+                      >
+                        {contact.label}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.contactValue,
+                          { color: colors.inkPrimary },
+                        ]}
+                      >
+                        {contact.value}
+                      </Text>
                     </View>
                   </View>
                 );
@@ -873,6 +1058,27 @@ const styles = StyleSheet.create({
     color: CCS_CREST_COLORS.inkPrimary,
     fontWeight: '600',
     fontSize: 14,
+  },
+  backButton: {
+    alignSelf: 'flex-start',
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: CCS_CREST_RADII.pill,
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.crestRuleStrong,
+    minHeight: 40,
+    justifyContent: 'center',
+  },
+  backButtonRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  backButtonText: {
+    color: CCS_CREST_COLORS.crestNavy,
+    fontSize: 13.5,
+    fontWeight: '700',
   },
   errorText: {
     color: CCS_CREST_COLORS.absentCrimson,

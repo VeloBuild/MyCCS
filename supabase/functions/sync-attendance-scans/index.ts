@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import type { EventModality, EventStatus } from '../_shared/attendance-engine.ts';
 import { getAllowedOriginsFromEnv, withCorsJson } from '../_shared/cors.ts';
+import { createEdgeSessionVerifier } from '../_shared/edge-auth.ts';
 import {
   createQrSecretResolver,
   createSyncRpcDatabaseAdapter,
@@ -108,6 +109,7 @@ function getOrCreateRuntime(): RuntimeInitResult {
         }
         return { id: data.user.id, email: data.user.email ?? undefined };
       },
+      verifyActiveSession: createEdgeSessionVerifier(serviceClient),
       loadAuthorizationContext: async (
         userId: string,
         eventId: string

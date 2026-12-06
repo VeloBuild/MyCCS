@@ -2,9 +2,9 @@ export const MAX_GMETRIX_CSV_BYTES = 2 * 1024 * 1024;
 export const MAX_GMETRIX_CSV_ROWS = 2000;
 export const EXPO_PUSH_BATCH_LIMIT = 100;
 export const GMETRIX_MY_KEYS_DEEP_LINK = 'myccs://certifications/my-keys' as const;
-export const GMETRIX_PUSH_TITLE = 'GMetrix Key Ready';
+export const GMETRIX_PUSH_TITLE = 'Access Key Ready';
 export const GMETRIX_PUSH_BODY =
-  'Your GMetrix certification key is ready. Open MyCCS to view it.';
+  'Your certification access key is ready. Open MyCCS to view it.';
 export const REJECTED_CSV_HEADER = 'row_number,email,reason';
 
 export const INSTITUTIONAL_EMAIL_REGEX = /^[a-z0-9._%+-]+@lpunetwork\.edu\.ph$/;

@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import type { PublicProfileDto } from '../../shared/auth';
 import type { Organization, RbacActor } from '../../shared/core-schema';
 import type { VisibleEvent } from '../../shared/events';
@@ -1379,8 +1379,12 @@ describe('spec-07 mobile forms and metrics UI', () => {
       expect(hubScreen.getByTestId('org-apply-button')).toBeTruthy();
     });
 
-    // Start overlapping loadHubSnapshot via Refresh while student submits application
-    await fireEvent.press(hubScreen.getByTestId('hub-refresh-button'));
+    // Start overlapping loadHubSnapshot via pull-to-refresh while student submits application
+    await act(async () => {
+      hubScreen
+        .getByTestId('org-detail-view')
+        .props.refreshControl.props.onRefresh();
+    });
     await waitFor(() => {
       expect(membershipSelectCount).toBe(2);
     });
@@ -1408,7 +1412,10 @@ describe('spec-07 mobile forms and metrics UI', () => {
     resolveRefreshMemberships({ data: [], error: null });
 
     await waitFor(() => {
-      expect(hubScreen.getByText('Refresh')).toBeTruthy();
+      expect(
+        hubScreen.getByTestId('org-detail-view').props.refreshControl.props
+          .refreshing
+      ).toBe(false);
     });
 
     // Newly submitted pending membership must NOT be overwritten

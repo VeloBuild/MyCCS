@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import {
+  AppState,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -9,7 +10,11 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import type { PublicProfileDto } from '../../shared/auth';
+import {
+  extractSessionIdFromAccessToken,
+  type PublicProfileDto,
+  SESSION_REVOKED_MESSAGE,
+} from '../../shared/auth';
 import {
   CcsCrestMark,
   EyeIcon,
@@ -27,13 +32,20 @@ import { OtpVerificationScreen } from './OtpVerificationScreen';
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase';
 import {
   type AuthSupabaseClient,
+  checkActiveSessionHealth,
+  enforceSingleActiveSession,
   provisionCurrentUserProfile,
   restoreAuthenticatedSession,
   signInWithInstitutionalEmail,
   signOutCurrentSession,
   signUpWithInstitutionalEmail,
+  subscribeToSessionRevocation,
+  updateFullName,
+  verifyMfaSignInChallenge,
   verifySignupOtpAndProvisionProfile,
 } from '../services/auth';
+import { useAppPreferences } from '../theme/appPreferences';
+import { formatUserFacingError } from '../utils/userFacingError';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
@@ -45,13 +57,14 @@ import {
   CCS_CREST_TYPOGRAPHY,
 } from '../theme/ccsCrest';
 
-type AuthStep = 'signup' | 'signin' | 'otp';
+type AuthStep = 'signup' | 'signin' | 'otp' | 'mfa';
 
 export interface AuthenticatedRenderContext {
   profile: PublicProfileDto;
   busy: boolean;
   errorMessage: string | null;
   onSignOut: () => void;
+  onUpdateFullName: (fullName: string) => Promise<PublicProfileDto>;
 }
 
 export interface AuthIdentityScreenProps {
@@ -63,6 +76,7 @@ export function AuthIdentityScreen({
   client,
   renderAuthenticated,
 }: AuthIdentityScreenProps) {
+  const { colors, isDark } = useAppPreferences();
   const [step, setStep] = useState<AuthStep>('signup');
   const [otpOrigin, setOtpOrigin] = useState<'signup' | 'recovery'>('signup');
   const [email, setEmail] = useState('');
@@ -71,6 +85,8 @@ export function AuthIdentityScreen({
   const [fullName, setFullName] = useState('');
   const [studentId, setStudentId] = useState('');
   const [otpCode, setOtpCode] = useState('');
+  const [mfaCode, setMfaCode] = useState('');
+  const [pendingMfaFactorId, setPendingMfaFactorId] = useState<string | null>(null);
   const [profile, setProfile] = useState<PublicProfileDto | null>(null);
   const [signedInEmail, setSignedInEmail] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -84,6 +100,7 @@ export function AuthIdentityScreen({
     setShowPassword(false);
     setStudentId('');
     setOtpCode('');
+    setMfaCode('');
     setFullName('');
   };
 
@@ -98,7 +115,23 @@ export function AuthIdentityScreen({
         const restored = await restoreAuthenticatedSession(
           client ?? getSupabaseClient()
         );
-        if (!active || !restored.session) {
+        if (!active) {
+          return;
+        }
+        if (restored.sessionRevoked) {
+          setErrorMessage(SESSION_REVOKED_MESSAGE);
+          setStep('signin');
+          return;
+        }
+        if (!restored.session) {
+          return;
+        }
+        if (restored.mfaRequired && restored.mfaFactorId) {
+          setPendingMfaFactorId(restored.mfaFactorId);
+          setSignedInEmail(
+            restored.session.user?.email ?? 'Verified institutional session'
+          );
+          setStep('mfa');
           return;
         }
         setProfile(restored.profile);
@@ -110,7 +143,10 @@ export function AuthIdentityScreen({
       } catch (err) {
         if (active) {
           setErrorMessage(
-            err instanceof Error ? err.message : 'Session restore failed.'
+            formatUserFacingError(
+              err,
+              'We could not restore your session. Please sign in again.'
+            )
           );
         }
       }
@@ -120,6 +156,102 @@ export function AuthIdentityScreen({
       active = false;
     };
   }, [client]);
+
+  useEffect(() => {
+    if (!profile) {
+      return;
+    }
+    if (!client && !isSupabaseConfigured()) {
+      return;
+    }
+    if (typeof AppState?.addEventListener !== 'function') {
+      return;
+    }
+
+    let active = true;
+    let checking = false;
+
+    const handleAppStateChange = (nextState: string) => {
+      if (nextState !== 'active' || checking || !active) {
+        return;
+      }
+      checking = true;
+      const activeClient = client ?? getSupabaseClient();
+      void (async () => {
+        try {
+          const sessionRes = await activeClient.auth.getSession();
+          if (
+            !extractSessionIdFromAccessToken(
+              sessionRes?.data?.session?.access_token
+            )
+          ) {
+            return;
+          }
+          const health = await checkActiveSessionHealth(activeClient);
+          if (!active) {
+            return;
+          }
+          if (health.reason === 'session_revoked') {
+            try {
+              await activeClient.auth.signOut({ scope: 'local' });
+            } catch {
+              // Ignore sign-out errors while clearing displaced session locally.
+            }
+            setProfile(null);
+            setSignedInEmail(null);
+            setPendingMfaFactorId(null);
+            clearSensitiveFields();
+            setErrorMessage(SESSION_REVOKED_MESSAGE);
+            setStep('signin');
+          }
+        } catch {
+          // Ignore transient offline errors on foreground resume.
+        } finally {
+          checking = false;
+        }
+      })();
+    };
+
+    const subscription = AppState.addEventListener('change', handleAppStateChange);
+    return () => {
+      active = false;
+      subscription?.remove?.();
+    };
+  }, [client, profile]);
+
+  useEffect(() => {
+    const activeClient = client ?? (isSupabaseConfigured() ? getSupabaseClient() : null);
+    if (!activeClient || !profile) {
+      return;
+    }
+
+    let disposed = false;
+    let unsubscribe: (() => void) | null = null;
+    void subscribeToSessionRevocation(activeClient, () => {
+      if (disposed) {
+        return;
+      }
+      setProfile(null);
+      setSignedInEmail(null);
+      setPendingMfaFactorId(null);
+      clearSensitiveFields();
+      setErrorMessage(SESSION_REVOKED_MESSAGE);
+      setStep('signin');
+    })
+      .then((fn) => {
+        if (disposed) {
+          fn();
+          return;
+        }
+        unsubscribe = fn;
+      })
+      .catch(() => undefined);
+
+    return () => {
+      disposed = true;
+      unsubscribe?.();
+    };
+  }, [client, profile]);
 
   const handleSwitchStep = (nextStep: 'signup' | 'signin') => {
     setErrorMessage(null);
@@ -150,7 +282,12 @@ export function AuthIdentityScreen({
       setOtpOrigin('signup');
       setStep('otp');
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Signup failed.');
+      setErrorMessage(
+        formatUserFacingError(
+          err,
+          'We could not start your sign-up. Please check your details and try again.'
+        )
+      );
     } finally {
       setBusy(false);
     }
@@ -169,7 +306,10 @@ export function AuthIdentityScreen({
       setResendMessage('A fresh 6-digit code was sent to your inbox.');
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'Could not resend OTP.'
+        formatUserFacingError(
+          err,
+          'We could not resend the verification code. Please try again shortly.'
+        )
       );
     }
   };
@@ -192,7 +332,10 @@ export function AuthIdentityScreen({
       clearSensitiveFields();
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'OTP verification failed.'
+        formatUserFacingError(
+          err,
+          'We could not verify that code. Check your 6-digit OTP and details, then try again.'
+        )
       );
     } finally {
       setBusy(false);
@@ -203,18 +346,35 @@ export function AuthIdentityScreen({
     setErrorMessage(null);
     setBusy(true);
     try {
-      const { user, profile: loadedProfile } =
+      const signInResult =
         await signInWithInstitutionalEmail(resolveClient(), {
           email,
           password,
         });
-      setProfile(loadedProfile);
+      if (signInResult.mfaRequired && signInResult.mfaFactorId) {
+        setPendingMfaFactorId(signInResult.mfaFactorId);
+        setSignedInEmail(
+          signInResult.user.email ?? email.trim().toLowerCase()
+        );
+        setPassword('');
+        setMfaCode('');
+        setStep('mfa');
+        return;
+      }
+      setProfile(signInResult.profile);
       setSignedInEmail(
-        loadedProfile?.email ?? user.email ?? email.trim().toLowerCase()
+        signInResult.profile?.email ??
+          signInResult.user.email ??
+          email.trim().toLowerCase()
       );
       clearSensitiveFields();
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Sign-in failed.');
+      setErrorMessage(
+        formatUserFacingError(
+          err,
+          'We could not sign you in. Check your institutional email and password, then try again.'
+        )
+      );
     } finally {
       setBusy(false);
     }
@@ -224,16 +384,59 @@ export function AuthIdentityScreen({
     setErrorMessage(null);
     setBusy(true);
     try {
-      const provisioned = await provisionCurrentUserProfile(resolveClient(), {
+      const activeClient = resolveClient();
+      const provisioned = await provisionCurrentUserProfile(activeClient, {
         fullName,
         studentId,
       });
+      const sessionRes = await activeClient.auth.getSession();
+      await enforceSingleActiveSession(
+        activeClient,
+        sessionRes?.data?.session?.access_token,
+        'mobile'
+      );
       setProfile(provisioned);
       setSignedInEmail(provisioned.email);
       clearSensitiveFields();
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'Profile provisioning failed.'
+        formatUserFacingError(
+          err,
+          'We could not finish setting up your profile. Please check your details and try again.'
+        )
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleVerifyMfa = async () => {
+    if (!pendingMfaFactorId) {
+      return;
+    }
+    setErrorMessage(null);
+    setBusy(true);
+    try {
+      const result = await verifyMfaSignInChallenge(
+        resolveClient(),
+        pendingMfaFactorId,
+        mfaCode
+      );
+      setPendingMfaFactorId(null);
+      setProfile(result.profile);
+      setSignedInEmail(
+        result.profile?.email ??
+          result.session?.user?.email ??
+          signedInEmail ??
+          email.trim().toLowerCase()
+      );
+      clearSensitiveFields();
+    } catch (err) {
+      setErrorMessage(
+        formatUserFacingError(
+          err,
+          'Invalid 6-digit authenticator code. Check your app and try again.'
+        )
       );
     } finally {
       setBusy(false);
@@ -247,13 +450,27 @@ export function AuthIdentityScreen({
       await signOutCurrentSession(resolveClient());
       setProfile(null);
       setSignedInEmail(null);
+      setPendingMfaFactorId(null);
       clearSensitiveFields();
       setStep('signin');
     } catch (err) {
-      setErrorMessage(err instanceof Error ? err.message : 'Sign-out failed.');
+      setErrorMessage(
+        formatUserFacingError(
+          err,
+          'We could not sign you out right now. Please try again.'
+        )
+      );
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleUpdateFullName = async (
+    nextName: string
+  ): Promise<PublicProfileDto> => {
+    const updated = await updateFullName(resolveClient(), nextName);
+    setProfile(updated);
+    return updated;
   };
 
   if (profile) {
@@ -263,6 +480,7 @@ export function AuthIdentityScreen({
         busy,
         errorMessage,
         onSignOut: handleSignOut,
+        onUpdateFullName: handleUpdateFullName,
       });
     }
 
@@ -272,13 +490,154 @@ export function AuthIdentityScreen({
         busy={busy}
         errorMessage={errorMessage}
         onSignOut={handleSignOut}
+        onUpdateProfileName={handleUpdateFullName}
       />
+    );
+  }
+
+  if (step === 'mfa' && pendingMfaFactorId) {
+    return (
+      <View style={[styles.screen, { backgroundColor: colors.crestCanvas }]}>
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
+          <ScrollView
+            contentContainerStyle={styles.scrollContent}
+            keyboardShouldPersistTaps="handled"
+          >
+            <CurvedHeroHeader>
+              <View style={styles.heroBadgeRow}>
+                <CcsCrestMark size={44} />
+              </View>
+              <Text style={styles.heroTitle}>Two-Factor Verification</Text>
+              <Text style={styles.heroSubtitle}>
+                {signedInEmail ?? 'Enter the 6-digit code from your authenticator app.'}
+              </Text>
+            </CurvedHeroHeader>
+
+            <View style={styles.cardOverlapWrap} testID="mfa-challenge-form">
+              <View
+                style={[
+                  styles.card,
+                  {
+                    backgroundColor: colors.paperWhite,
+                    borderColor: colors.crestRule,
+                  },
+                ]}
+              >
+                <View style={styles.fieldGroup}>
+                  <Text style={[styles.fieldLabel, { color: colors.inkSecondary }]}>
+                    Authenticator Code
+                  </Text>
+                  <View
+                    style={[
+                      styles.inputRow,
+                      {
+                        backgroundColor: colors.inputBg,
+                        borderColor: colors.crestRule,
+                      },
+                    ]}
+                  >
+                    <ShieldIcon size={16} color={colors.inkMuted} />
+                    <TextInput
+                      style={[styles.input, { color: colors.inkPrimary }]}
+                      placeholder="123456"
+                      placeholderTextColor={colors.inkMuted}
+                      keyboardType="number-pad"
+                      autoComplete="one-time-code"
+                      textContentType="oneTimeCode"
+                      maxLength={6}
+                      value={mfaCode}
+                      onChangeText={(text) =>
+                        setMfaCode(text.replace(/\D+/g, '').slice(0, 6))
+                      }
+                      accessibilityLabel="6-digit authenticator verification code"
+                      testID="mfa-code-input"
+                    />
+                  </View>
+                </View>
+
+                {errorMessage ? (
+                  <View
+                    style={[
+                      styles.errorBanner,
+                      {
+                        backgroundColor: colors.absentCrimsonSoft,
+                        borderColor: colors.absentCrimsonBorder,
+                      },
+                    ]}
+                    accessibilityRole="alert"
+                    accessibilityLiveRegion="polite"
+                  >
+                    <Text
+                      style={[styles.error, { color: colors.absentCrimson }]}
+                      testID="error-text"
+                    >
+                      {errorMessage}
+                    </Text>
+                  </View>
+                ) : null}
+
+                <AnimatedPressable
+                  style={({ pressed }) => [
+                    styles.primaryButton,
+                    isDark && { backgroundColor: colors.circuitBlue },
+                    pressed && styles.primaryButtonPressed,
+                    (busy || mfaCode.length !== 6) && styles.buttonDisabled,
+                  ]}
+                  onPress={handleVerifyMfa}
+                  disabled={busy || mfaCode.length !== 6}
+                  accessibilityRole="button"
+                  accessibilityLabel="Verify authenticator code and sign in"
+                  testID="verify-mfa-button"
+                >
+                  <Text
+                    style={[
+                      styles.primaryButtonText,
+                      isDark && { color: colors.crestCanvas },
+                    ]}
+                  >
+                    {busy ? 'Verifying…' : 'Verify & Sign In'}
+                  </Text>
+                </AnimatedPressable>
+
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.secondaryButton,
+                    {
+                      backgroundColor: colors.slateWell,
+                      borderColor: colors.crestRuleStrong,
+                    },
+                    pressed && styles.secondaryButtonPressed,
+                    busy && styles.buttonDisabled,
+                  ]}
+                  onPress={handleSignOut}
+                  disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel two-factor verification and sign out"
+                  testID="cancel-mfa-button"
+                >
+                  <Text
+                    style={[
+                      styles.secondaryButtonText,
+                      { color: colors.inkPrimary },
+                    ]}
+                  >
+                    Cancel &amp; Sign Out
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </View>
     );
   }
 
   if (signedInEmail) {
     return (
-      <View style={styles.screen}>
+      <View style={[styles.screen, { backgroundColor: colors.crestCanvas }]}>
         <KeyboardAvoidingView
           style={styles.flex}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -296,15 +655,33 @@ export function AuthIdentityScreen({
             </CurvedHeroHeader>
 
             <View style={styles.cardOverlapWrap} testID="complete-profile-form">
-              <View style={styles.card}>
+              <View
+                style={[
+                  styles.card,
+                  {
+                    backgroundColor: colors.paperWhite,
+                    borderColor: colors.crestRule,
+                  },
+                ]}
+              >
                 <View style={styles.fieldGroup}>
-                  <Text style={styles.fieldLabel}>Full Name</Text>
-                  <View style={styles.inputRow}>
-                    <UserIcon size={16} color={CCS_CREST_COLORS.inkMuted} />
+                  <Text style={[styles.fieldLabel, { color: colors.inkSecondary }]}>
+                    Full Name
+                  </Text>
+                  <View
+                    style={[
+                      styles.inputRow,
+                      {
+                        backgroundColor: colors.inputBg,
+                        borderColor: colors.crestRule,
+                      },
+                    ]}
+                  >
+                    <UserIcon size={16} color={colors.inkMuted} />
                     <TextInput
-                      style={styles.input}
+                      style={[styles.input, { color: colors.inkPrimary }]}
                       placeholder="Juan Dela Cruz"
-                      placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                      placeholderTextColor={colors.inkMuted}
                       autoComplete="name"
                       textContentType="name"
                       value={fullName}
@@ -315,31 +692,50 @@ export function AuthIdentityScreen({
                 </View>
 
                 <View style={styles.fieldGroup}>
-                  <Text style={styles.fieldLabel}>Private Student ID</Text>
-                  <View style={styles.inputRow}>
-                    <IdCardIcon size={16} color={CCS_CREST_COLORS.inkMuted} />
+                  <Text style={[styles.fieldLabel, { color: colors.inkSecondary }]}>
+                    Private Student ID
+                  </Text>
+                  <View
+                    style={[
+                      styles.inputRow,
+                      {
+                        backgroundColor: colors.inputBg,
+                        borderColor: colors.crestRule,
+                      },
+                    ]}
+                  >
+                    <IdCardIcon size={16} color={colors.inkMuted} />
                     <TextInput
-                      style={styles.input}
+                      style={[styles.input, { color: colors.inkPrimary }]}
                       placeholder="e.g. 2024-1-00123"
-                      placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                      placeholderTextColor={colors.inkMuted}
                       autoCapitalize="characters"
                       value={studentId}
                       onChangeText={setStudentId}
                       testID="complete-student-id-input"
                     />
                   </View>
-                  <Text style={styles.helperText}>
+                  <Text style={[styles.helperText, { color: colors.inkMuted }]}>
                     Encrypted at rest under RA 10173 and never shown to other users.
                   </Text>
                 </View>
 
                 {errorMessage ? (
                   <View
-                    style={styles.errorBanner}
+                    style={[
+                      styles.errorBanner,
+                      {
+                        backgroundColor: colors.absentCrimsonSoft,
+                        borderColor: colors.absentCrimsonBorder,
+                      },
+                    ]}
                     accessibilityRole="alert"
                     accessibilityLiveRegion="polite"
                   >
-                    <Text style={styles.error} testID="error-text">
+                    <Text
+                      style={[styles.error, { color: colors.absentCrimson }]}
+                      testID="error-text"
+                    >
                       {errorMessage}
                     </Text>
                   </View>
@@ -348,6 +744,7 @@ export function AuthIdentityScreen({
                 <AnimatedPressable
                   style={({ pressed }) => [
                     styles.primaryButton,
+                    isDark && { backgroundColor: colors.circuitBlue },
                     pressed && styles.primaryButtonPressed,
                     busy && styles.buttonDisabled,
                   ]}
@@ -357,7 +754,12 @@ export function AuthIdentityScreen({
                   accessibilityState={{ disabled: busy }}
                   testID="complete-profile-button"
                 >
-                  <Text style={styles.primaryButtonText}>
+                  <Text
+                    style={[
+                      styles.primaryButtonText,
+                      isDark && { color: colors.crestCanvas },
+                    ]}
+                  >
                     {busy ? 'Provisioning...' : 'Complete Profile & Provision QR'}
                   </Text>
                 </AnimatedPressable>
@@ -365,6 +767,10 @@ export function AuthIdentityScreen({
                 <Pressable
                   style={({ pressed }) => [
                     styles.secondaryButton,
+                    {
+                      backgroundColor: colors.slateWell,
+                      borderColor: colors.crestRule,
+                    },
                     pressed && styles.secondaryButtonPressed,
                     busy && styles.buttonDisabled,
                   ]}
@@ -374,7 +780,14 @@ export function AuthIdentityScreen({
                   accessibilityState={{ disabled: busy }}
                   testID="signout-button"
                 >
-                  <Text style={styles.secondaryButtonText}>Sign Out</Text>
+                  <Text
+                    style={[
+                      styles.secondaryButtonText,
+                      { color: colors.inkPrimary },
+                    ]}
+                  >
+                    Sign Out
+                  </Text>
                 </Pressable>
               </View>
             </View>
@@ -422,7 +835,7 @@ export function AuthIdentityScreen({
       : 'Use your @lpunetwork.edu.ph email to get your verified CCS pass.';
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: colors.crestCanvas }]}>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -443,7 +856,15 @@ export function AuthIdentityScreen({
           </CurvedHeroHeader>
 
           <View style={styles.cardOverlapWrap}>
-            <View style={styles.card}>
+            <View
+              style={[
+                styles.card,
+                {
+                  backgroundColor: colors.paperWhite,
+                  borderColor: colors.crestRule,
+                },
+              ]}
+            >
               <SegmentedControl
                 value={step === 'signin' ? 'signin' : 'signup'}
                 onChange={handleSwitchStep}
@@ -454,13 +875,23 @@ export function AuthIdentityScreen({
               />
 
               <View style={styles.fieldGroup}>
-                <Text style={styles.fieldLabel}>Institutional Email</Text>
-                <View style={styles.inputRow}>
-                  <MailIcon size={16} color={CCS_CREST_COLORS.inkMuted} />
+                <Text style={[styles.fieldLabel, { color: colors.inkSecondary }]}>
+                  Institutional Email
+                </Text>
+                <View
+                  style={[
+                    styles.inputRow,
+                    {
+                      backgroundColor: colors.inputBg,
+                      borderColor: colors.crestRule,
+                    },
+                  ]}
+                >
+                  <MailIcon size={16} color={colors.inkMuted} />
                   <TextInput
-                    style={styles.input}
+                    style={[styles.input, { color: colors.inkPrimary }]}
                     placeholder="name@lpunetwork.edu.ph"
-                    placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                    placeholderTextColor={colors.inkMuted}
                     autoCapitalize="none"
                     autoCorrect={false}
                     autoComplete="email"
@@ -474,13 +905,23 @@ export function AuthIdentityScreen({
               </View>
 
               <View style={styles.fieldGroup}>
-                <Text style={styles.fieldLabel}>Password</Text>
-                <View style={styles.inputRow}>
-                  <LockIcon size={16} color={CCS_CREST_COLORS.inkMuted} />
+                <Text style={[styles.fieldLabel, { color: colors.inkSecondary }]}>
+                  Password
+                </Text>
+                <View
+                  style={[
+                    styles.inputRow,
+                    {
+                      backgroundColor: colors.inputBg,
+                      borderColor: colors.crestRule,
+                    },
+                  ]}
+                >
+                  <LockIcon size={16} color={colors.inkMuted} />
                   <TextInput
-                    style={styles.input}
+                    style={[styles.input, { color: colors.inkPrimary }]}
                     placeholder="Minimum 8 characters"
-                    placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                    placeholderTextColor={colors.inkMuted}
                     secureTextEntry={!showPassword}
                     autoComplete={
                       step === 'signup' ? 'new-password' : 'current-password'
@@ -502,9 +943,9 @@ export function AuthIdentityScreen({
                     hitSlop={8}
                   >
                     {showPassword ? (
-                      <EyeOffIcon size={16} color={CCS_CREST_COLORS.inkMuted} />
+                      <EyeOffIcon size={16} color={colors.inkMuted} />
                     ) : (
-                      <EyeIcon size={16} color={CCS_CREST_COLORS.inkMuted} />
+                      <EyeIcon size={16} color={colors.inkMuted} />
                     )}
                   </Pressable>
                 </View>
@@ -513,13 +954,23 @@ export function AuthIdentityScreen({
               {step === 'signup' ? (
                 <>
                   <View style={styles.fieldGroup}>
-                    <Text style={styles.fieldLabel}>Full Name</Text>
-                    <View style={styles.inputRow}>
-                      <UserIcon size={16} color={CCS_CREST_COLORS.inkMuted} />
+                    <Text style={[styles.fieldLabel, { color: colors.inkSecondary }]}>
+                      Full Name
+                    </Text>
+                    <View
+                      style={[
+                        styles.inputRow,
+                        {
+                          backgroundColor: colors.inputBg,
+                          borderColor: colors.crestRule,
+                        },
+                      ]}
+                    >
+                      <UserIcon size={16} color={colors.inkMuted} />
                       <TextInput
-                        style={styles.input}
+                        style={[styles.input, { color: colors.inkPrimary }]}
                         placeholder="Juan Dela Cruz"
-                        placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                        placeholderTextColor={colors.inkMuted}
                         autoComplete="name"
                         textContentType="name"
                         value={fullName}
@@ -530,20 +981,30 @@ export function AuthIdentityScreen({
                   </View>
 
                   <View style={styles.fieldGroup}>
-                    <Text style={styles.fieldLabel}>Private Student ID</Text>
-                    <View style={styles.inputRow}>
-                      <IdCardIcon size={16} color={CCS_CREST_COLORS.inkMuted} />
+                    <Text style={[styles.fieldLabel, { color: colors.inkSecondary }]}>
+                      Private Student ID
+                    </Text>
+                    <View
+                      style={[
+                        styles.inputRow,
+                        {
+                          backgroundColor: colors.inputBg,
+                          borderColor: colors.crestRule,
+                        },
+                      ]}
+                    >
+                      <IdCardIcon size={16} color={colors.inkMuted} />
                       <TextInput
-                        style={styles.input}
+                        style={[styles.input, { color: colors.inkPrimary }]}
                         placeholder="e.g. 2024-1-00123"
-                        placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                        placeholderTextColor={colors.inkMuted}
                         autoCapitalize="characters"
                         value={studentId}
                         onChangeText={setStudentId}
                         testID="student-id-input"
                       />
                     </View>
-                    <Text style={styles.helperText}>
+                    <Text style={[styles.helperText, { color: colors.inkMuted }]}>
                       Encrypted at rest (RA 10173). Never encoded in QR codes.
                     </Text>
                   </View>
@@ -551,6 +1012,7 @@ export function AuthIdentityScreen({
                   <AnimatedPressable
                     style={({ pressed }) => [
                       styles.primaryButton,
+                      isDark && { backgroundColor: colors.circuitBlue },
                       pressed && styles.primaryButtonPressed,
                       busy && styles.buttonDisabled,
                     ]}
@@ -560,20 +1022,41 @@ export function AuthIdentityScreen({
                     accessibilityState={{ disabled: busy }}
                     testID="signup-button"
                   >
-                    <Text style={styles.primaryButtonText}>
+                    <Text
+                      style={[
+                        styles.primaryButtonText,
+                        isDark && { color: colors.crestCanvas },
+                      ]}
+                    >
                       {busy ? 'Sending OTP...' : 'Send 6-Digit OTP'}
                     </Text>
                   </AnimatedPressable>
 
                   <View style={styles.dividerRow}>
-                    <View style={styles.dividerLine} />
-                    <Text style={styles.dividerLabel}>or</Text>
-                    <View style={styles.dividerLine} />
+                    <View
+                      style={[
+                        styles.dividerLine,
+                        { backgroundColor: colors.crestRule },
+                      ]}
+                    />
+                    <Text style={[styles.dividerLabel, { color: colors.inkMuted }]}>
+                      or
+                    </Text>
+                    <View
+                      style={[
+                        styles.dividerLine,
+                        { backgroundColor: colors.crestRule },
+                      ]}
+                    />
                   </View>
 
                   <Pressable
                     style={({ pressed }) => [
                       styles.secondaryButton,
+                      {
+                        backgroundColor: colors.slateWell,
+                        borderColor: colors.crestRule,
+                      },
                       pressed && styles.secondaryButtonPressed,
                       busy && styles.buttonDisabled,
                     ]}
@@ -583,7 +1066,12 @@ export function AuthIdentityScreen({
                     accessibilityState={{ disabled: busy }}
                     testID="enter-otp-link"
                   >
-                    <Text style={styles.secondaryButtonText}>
+                    <Text
+                      style={[
+                        styles.secondaryButtonText,
+                        { color: colors.inkPrimary },
+                      ]}
+                    >
                       Already have a 6-digit OTP?
                     </Text>
                   </Pressable>
@@ -594,6 +1082,7 @@ export function AuthIdentityScreen({
                 <AnimatedPressable
                   style={({ pressed }) => [
                     styles.primaryButton,
+                    isDark && { backgroundColor: colors.circuitBlue },
                     pressed && styles.primaryButtonPressed,
                     busy && styles.buttonDisabled,
                   ]}
@@ -603,7 +1092,12 @@ export function AuthIdentityScreen({
                   accessibilityState={{ disabled: busy }}
                   testID="signin-button"
                 >
-                  <Text style={styles.primaryButtonText}>
+                  <Text
+                    style={[
+                      styles.primaryButtonText,
+                      isDark && { color: colors.crestCanvas },
+                    ]}
+                  >
                     {busy ? 'Signing in...' : 'Sign In'}
                   </Text>
                 </AnimatedPressable>
@@ -611,11 +1105,20 @@ export function AuthIdentityScreen({
 
               {errorMessage ? (
                 <View
-                  style={styles.errorBanner}
+                  style={[
+                    styles.errorBanner,
+                    {
+                      backgroundColor: colors.absentCrimsonSoft,
+                      borderColor: colors.absentCrimsonBorder,
+                    },
+                  ]}
                   accessibilityRole="alert"
                   accessibilityLiveRegion="polite"
                 >
-                  <Text style={styles.error} testID="error-text">
+                  <Text
+                    style={[styles.error, { color: colors.absentCrimson }]}
+                    testID="error-text"
+                  >
                     {errorMessage}
                   </Text>
                 </View>
@@ -623,8 +1126,8 @@ export function AuthIdentityScreen({
             </View>
 
             <View style={styles.privacyFooter}>
-              <ShieldIcon size={14} color={CCS_CREST_COLORS.inkMuted} />
-              <Text style={styles.privacyFooterText}>
+              <ShieldIcon size={14} color={colors.inkMuted} />
+              <Text style={[styles.privacyFooterText, { color: colors.inkMuted }]}>
                 Protected under RA 10173 (Data Privacy Act of 2012).
               </Text>
             </View>
@@ -777,7 +1280,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   secondaryButtonPressed: {
-    backgroundColor: CCS_CREST_COLORS.slateWell,
     opacity: CCS_CREST_INTERACTION.pressedOpacity,
   },
   secondaryButtonText: {

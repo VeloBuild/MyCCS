@@ -24,7 +24,15 @@ import {
 } from '../../shared/dept-org';
 import { MegaphoneIcon, PlusIcon } from './AppIcons';
 import { AnimatedPressable } from './MotionPrimitives';
-import { SearchField, SegmentedControl } from './UiPrimitives';
+import { SwipeableActionRow } from './SwipeableActionRow';
+import { canManageAnnouncement } from '../services/announcementActions';
+import { useAppPreferences } from '../theme/appPreferences';
+import { formatUserFacingError } from '../utils/userFacingError';
+import {
+  buildRefreshControl,
+  SearchField,
+  SegmentedControl,
+} from './UiPrimitives';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
@@ -40,10 +48,15 @@ export interface AnnouncementsFeedViewProps {
   organizations: readonly Organization[];
   actor: RbacActor;
   busy?: boolean;
+  refreshing?: boolean;
+  onRefresh?: () => void;
   now?: Date;
   onPublishDepartmentAnnouncement?: (
     input: AnnouncementCreateInput
   ) => Promise<void>;
+  onArchiveAnnouncement?: (announcement: Announcement) => void;
+  onDeleteAnnouncement?: (announcement: Announcement) => void;
+  reduceMotion?: boolean;
 }
 
 const FILTER_OPTIONS: ReadonlyArray<{ id: AnnouncementFilter; label: string }> = [
@@ -57,9 +70,15 @@ export function AnnouncementsFeedView({
   organizations,
   actor,
   busy = false,
+  refreshing = false,
+  onRefresh,
   now,
   onPublishDepartmentAnnouncement,
+  onArchiveAnnouncement,
+  onDeleteAnnouncement,
+  reduceMotion = false,
 }: AnnouncementsFeedViewProps) {
+  const { colors, isDark } = useAppPreferences();
   const [filter, setFilter] = useState<AnnouncementFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [composerOpen, setComposerOpen] = useState(false);
@@ -159,7 +178,10 @@ export function AnnouncementsFeedView({
     } catch (err) {
       if (mountedRef.current) {
         setFormError(
-          err instanceof Error ? err.message : 'Failed to publish notice.'
+          formatUserFacingError(
+            err,
+            'We could not publish this notice. Please try again.'
+          )
         );
       }
     } finally {
@@ -171,9 +193,16 @@ export function AnnouncementsFeedView({
     <ScrollView
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
+      refreshControl={buildRefreshControl(refreshing, onRefresh)}
+      testID="announcements-feed-view"
     >
       <View style={styles.innerColumn}>
-        <View style={styles.filterCard}>
+        <View
+          style={[
+            styles.filterCard,
+            { backgroundColor: colors.paperWhite, borderColor: colors.crestRule },
+          ]}
+        >
           <SegmentedControl
             value={filter}
             onChange={setFilter}
@@ -218,25 +247,52 @@ export function AnnouncementsFeedView({
         </View>
 
         {canPublishDepartment && composerOpen ? (
-          <View style={styles.composerCard} testID="dept-notice-composer">
-            <Text style={styles.headline}>New Department Notice</Text>
+          <View
+            style={[
+              styles.composerCard,
+              { backgroundColor: colors.paperWhite, borderColor: colors.crestRule },
+            ]}
+            testID="dept-notice-composer"
+          >
+            <Text style={[styles.headline, { color: colors.inkPrimary }]}>
+              New Department Notice
+            </Text>
 
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Title</Text>
+              <Text style={[styles.fieldLabel, { color: colors.inkSecondary }]}>
+                Title
+              </Text>
               <TextInput
-                style={styles.input}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.crestRule,
+                    color: colors.inkPrimary,
+                  },
+                ]}
                 value={title}
                 onChangeText={setTitle}
                 placeholder="Announcement headline"
-                placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                placeholderTextColor={colors.inkMuted}
                 testID="dept-notice-title-input"
               />
             </View>
 
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Details</Text>
+              <Text style={[styles.fieldLabel, { color: colors.inkSecondary }]}>
+                Details
+              </Text>
               <TextInput
-                style={[styles.input, styles.multilineInput]}
+                style={[
+                  styles.input,
+                  styles.multilineInput,
+                  {
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.crestRule,
+                    color: colors.inkPrimary,
+                  },
+                ]}
                 value={content}
                 onChangeText={setContent}
                 multiline
@@ -310,20 +366,39 @@ export function AnnouncementsFeedView({
         ) : null}
 
         <View style={styles.sectionHeaderRow}>
-          <Text style={styles.sectionHeading}>Latest Updates</Text>
-          <Text style={styles.sectionCount}>
+          <Text style={[styles.sectionHeading, { color: colors.inkPrimary }]}>
+            Latest Updates
+          </Text>
+          <Text style={[styles.sectionCount, { color: colors.inkMuted }]}>
             {`${visibleAnnouncements.length} ${visibleAnnouncements.length === 1 ? 'post' : 'posts'}`}
           </Text>
         </View>
 
         <View style={styles.feedStack} testID="announcements-feed-list">
           {visibleAnnouncements.length === 0 ? (
-            <View style={styles.emptyCard} testID="announcements-empty">
-              <View style={styles.emptyIconCircle} accessibilityElementsHidden>
-                <MegaphoneIcon size={22} color={CCS_CREST_COLORS.heroBlue} />
+            <View
+              style={[
+                styles.emptyCard,
+                { backgroundColor: colors.paperWhite, borderColor: colors.crestRule },
+              ]}
+              testID="announcements-empty"
+            >
+              <View
+                style={[
+                  styles.emptyIconCircle,
+                  { backgroundColor: colors.circuitTint },
+                ]}
+                accessibilityElementsHidden
+              >
+                <MegaphoneIcon
+                  size={22}
+                  color={isDark ? colors.circuitBlue : CCS_CREST_COLORS.heroBlue}
+                />
               </View>
-              <Text style={styles.emptyTitle}>Nothing here yet</Text>
-              <Text style={styles.mutedText}>
+              <Text style={[styles.emptyTitle, { color: colors.inkPrimary }]}>
+                Nothing here yet
+              </Text>
+              <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
                 No announcements match this filter.
               </Text>
             </View>
@@ -341,11 +416,19 @@ export function AnnouncementsFeedView({
                       : org.name
                     : 'Organization';
               const expired = isAnnouncementExpired(item, referenceNow);
+              const canSwipeManage =
+                (Boolean(onArchiveAnnouncement) || Boolean(onDeleteAnnouncement)) &&
+                canManageAnnouncement(actor, item);
 
-              return (
+              const cardContent = (
                 <View
-                  key={item.id}
-                  style={styles.announcementCard}
+                  style={[
+                    styles.announcementCard,
+                    {
+                      backgroundColor: colors.paperWhite,
+                      borderColor: colors.crestRule,
+                    },
+                  ]}
                   testID={`announcement-item-${item.id}`}
                 >
                   <View style={styles.badgeRow}>
@@ -353,16 +436,22 @@ export function AnnouncementsFeedView({
                       style={[
                         styles.scopeBadge,
                         item.organization_id === null
-                          ? styles.deptBadge
-                          : styles.orgBadge,
+                          ? [
+                              styles.deptBadge,
+                              { backgroundColor: colors.circuitTint },
+                            ]
+                          : [
+                              styles.orgBadge,
+                              { backgroundColor: colors.slateWell },
+                            ],
                       ]}
                     >
                       <Text
                         style={[
                           styles.scopeBadgeText,
                           item.organization_id === null
-                            ? styles.deptBadgeText
-                            : styles.orgBadgeText,
+                            ? [styles.deptBadgeText, { color: colors.circuitBlue }]
+                            : [styles.orgBadgeText, { color: colors.inkSecondary }],
                         ]}
                       >
                         {scopeLabel}
@@ -371,24 +460,46 @@ export function AnnouncementsFeedView({
 
                     {expired ? (
                       <View
-                        style={styles.expiredBadge}
+                        style={[
+                          styles.expiredBadge,
+                          {
+                            backgroundColor: colors.laurelGoldSoft,
+                            borderColor: colors.laurelGoldBorder,
+                          },
+                        ]}
                         testID={`announcement-expired-badge-${item.id}`}
                       >
-                        <Text style={styles.expiredBadgeText}>Expired</Text>
+                        <Text
+                          style={[
+                            styles.expiredBadgeText,
+                            { color: colors.laurelGoldInk },
+                          ]}
+                        >
+                          Expired
+                        </Text>
                       </View>
                     ) : null}
                   </View>
 
-                  <Text style={styles.itemTitle}>{item.title}</Text>
-                  <Text style={styles.bodyText}>{item.content}</Text>
+                  <Text style={[styles.itemTitle, { color: colors.inkPrimary }]}>
+                    {item.title}
+                  </Text>
+                  <Text style={[styles.bodyText, { color: colors.inkSecondary }]}>
+                    {item.content}
+                  </Text>
 
-                  <View style={styles.metaFooter}>
-                    <Text style={styles.metaText}>
+                  <View
+                    style={[
+                      styles.metaFooter,
+                      { borderTopColor: colors.crestRule },
+                    ]}
+                  >
+                    <Text style={[styles.metaText, { color: colors.inkMuted }]}>
                       {`Published ${formatManilaDate(item.published_at)}`}
                     </Text>
                     {item.expires_at ? (
                       <Text
-                        style={styles.metaText}
+                        style={[styles.metaText, { color: colors.inkMuted }]}
                         testID={`announcement-expires-${item.id}`}
                       >
                         {`Expires ${formatManilaDate(item.expires_at)}`}
@@ -396,6 +507,32 @@ export function AnnouncementsFeedView({
                     ) : null}
                   </View>
                 </View>
+              );
+
+              if (!canSwipeManage) {
+                return <View key={item.id}>{cardContent}</View>;
+              }
+
+              return (
+                <SwipeableActionRow
+                  key={item.id}
+                  enabled={canSwipeManage}
+                  itemLabel={item.title}
+                  onArchive={
+                    onArchiveAnnouncement
+                      ? () => onArchiveAnnouncement(item)
+                      : undefined
+                  }
+                  onDelete={
+                    onDeleteAnnouncement
+                      ? () => onDeleteAnnouncement(item)
+                      : undefined
+                  }
+                  reduceMotion={reduceMotion}
+                  testID={`announcement-swipe-${item.id}`}
+                >
+                  {cardContent}
+                </SwipeableActionRow>
               );
             })
           )}

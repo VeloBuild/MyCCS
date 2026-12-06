@@ -44,6 +44,10 @@ import { ConditionalFormBuilder } from './ConditionalFormBuilder';
 import { ConditionalFormRenderer } from './ConditionalFormRenderer';
 import { AnimatedPressable } from './MotionPrimitives';
 import { OrgMembershipApplicationsPanel } from './OrgMembershipApplicationsPanel';
+import { SwipeableActionRow } from './SwipeableActionRow';
+import { canManageAnnouncement } from '../services/announcementActions';
+import { buildRefreshControl } from './UiPrimitives';
+import { useAppPreferences } from '../theme/appPreferences';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
@@ -90,6 +94,8 @@ export interface OrgDetailViewProps {
   actor: RbacActor;
   panel: OrgDetailPanel;
   busy?: boolean;
+  refreshing?: boolean;
+  onRefresh?: () => void;
   postsLoading?: boolean;
   postsError?: string | null;
   now?: Date;
@@ -106,6 +112,9 @@ export interface OrgDetailViewProps {
     kind: 'logo' | 'cover',
     localUri: string
   ) => Promise<CompressImageResponse>;
+  onArchivePost?: (post: Announcement) => void;
+  onDeletePost?: (post: Announcement) => void;
+  reduceMotion?: boolean;
   membershipForms?: OrgMembershipFormsBinding;
 }
 
@@ -131,6 +140,21 @@ function OrgEditPanel({
   onUpdateOrg,
   onUploadMedia,
 }: OrgEditPanelProps) {
+  const { colors, isDark } = useAppPreferences();
+  const primaryActionBg = isDark ? colors.circuitBlue : colors.heroBlue;
+  const primaryActionPressedBg = isDark
+    ? colors.circuitBlueDeep
+    : colors.heroBlueDeep;
+  const primaryActionInk = isDark ? '#081426' : CCS_CREST_COLORS.paperWhite;
+  const inputThemeStyle = {
+    backgroundColor: colors.inputBg,
+    borderColor: colors.crestRuleStrong,
+    color: colors.inkPrimary,
+  };
+  const secondaryBtnThemeStyle = {
+    backgroundColor: colors.paperWhite,
+    borderColor: colors.crestRuleStrong,
+  };
   const [name, setName] = useState(organization.name);
   const [details, setDetails] = useState(organization.details);
   const [coverLocalUri, setCoverLocalUri] = useState('');
@@ -242,82 +266,110 @@ function OrgEditPanel({
 
   return (
     <View
-      style={[styles.sectionBlock, styles.sectionRule]}
+      style={[
+        styles.sectionBlock,
+        styles.sectionRule,
+        { borderTopColor: colors.crestRule },
+      ]}
       testID="org-edit-panel"
     >
-      <Text style={styles.sectionHeading}>Customize Organization</Text>
+      <Text style={[styles.sectionHeading, { color: colors.inkPrimary }]}>
+        Customize Organization
+      </Text>
 
-      <Text style={styles.fieldLabel}>Organization Name</Text>
+      <Text style={[styles.fieldLabel, { color: colors.inkMuted }]}>
+        Organization Name
+      </Text>
       <TextInput
-        style={styles.input}
+        style={[styles.input, inputThemeStyle]}
         value={name}
         onChangeText={setName}
         placeholder="Organization name"
+        placeholderTextColor={colors.inkMuted}
         testID="org-edit-name-input"
       />
 
-      <Text style={styles.fieldLabel}>Details</Text>
+      <Text style={[styles.fieldLabel, { color: colors.inkMuted }]}>
+        Details
+      </Text>
       <TextInput
-        style={[styles.input, styles.multilineInput]}
+        style={[styles.input, styles.multilineInput, inputThemeStyle]}
         value={details}
         onChangeText={setDetails}
         multiline
         placeholder="Describe the organization's mission and activities"
+        placeholderTextColor={colors.inkMuted}
         testID="org-edit-details-input"
       />
 
-      <Text style={styles.fieldLabel}>Cover Image Local URI</Text>
+      <Text style={[styles.fieldLabel, { color: colors.inkMuted }]}>
+        Cover Image Local URI
+      </Text>
       <View style={styles.uploadRow}>
         <TextInput
-          style={[styles.input, styles.uploadInput]}
+          style={[styles.input, styles.uploadInput, inputThemeStyle]}
           value={coverLocalUri}
           onChangeText={setCoverLocalUri}
           autoCapitalize="none"
           placeholder="file:///path/to/cover.jpg"
+          placeholderTextColor={colors.inkMuted}
           testID="org-cover-uri-input"
         />
         <Pressable
-          style={styles.secondaryButton}
+          style={[styles.secondaryButton, secondaryBtnThemeStyle]}
           onPress={() => void handleUploadAsset('cover')}
           disabled={controlsDisabled}
           testID="org-upload-cover-button"
         >
-          <Text style={styles.secondaryButtonText}>
+          <Text
+            style={[styles.secondaryButtonText, { color: colors.inkPrimary }]}
+          >
             {uploadingKind === 'cover' ? 'Uploading...' : 'Upload Cover'}
           </Text>
         </Pressable>
       </View>
 
-      <Text style={styles.fieldLabel}>Logo Image Local URI</Text>
+      <Text style={[styles.fieldLabel, { color: colors.inkMuted }]}>
+        Logo Image Local URI
+      </Text>
       <View style={styles.uploadRow}>
         <TextInput
-          style={[styles.input, styles.uploadInput]}
+          style={[styles.input, styles.uploadInput, inputThemeStyle]}
           value={logoLocalUri}
           onChangeText={setLogoLocalUri}
           autoCapitalize="none"
           placeholder="file:///path/to/logo.png"
+          placeholderTextColor={colors.inkMuted}
           testID="org-logo-uri-input"
         />
         <Pressable
-          style={styles.secondaryButton}
+          style={[styles.secondaryButton, secondaryBtnThemeStyle]}
           onPress={() => void handleUploadAsset('logo')}
           disabled={controlsDisabled}
           testID="org-upload-logo-button"
         >
-          <Text style={styles.secondaryButtonText}>
+          <Text
+            style={[styles.secondaryButtonText, { color: colors.inkPrimary }]}
+          >
             {uploadingKind === 'logo' ? 'Uploading...' : 'Upload Logo'}
           </Text>
         </Pressable>
       </View>
 
       {mediaStatus ? (
-        <Text style={styles.successText} testID="org-media-status">
+        <Text
+          style={[styles.successText, { color: colors.presentEmerald }]}
+          testID="org-media-status"
+        >
           {mediaStatus}
         </Text>
       ) : null}
 
       {editError ? (
-        <Text style={styles.errorText} testID="org-edit-error">
+        <Text
+          style={[styles.errorText, { color: colors.absentCrimson }]}
+          testID="org-edit-error"
+        >
           {editError}
         </Text>
       ) : null}
@@ -326,7 +378,11 @@ function OrgEditPanel({
         <Pressable
           style={({ pressed }) => [
             styles.primaryButton,
-            pressed && styles.primaryButtonPressed,
+            { backgroundColor: primaryActionBg },
+            pressed && [
+              styles.primaryButtonPressed,
+              { backgroundColor: primaryActionPressedBg },
+            ],
             controlsDisabled && styles.buttonDisabled,
           ]}
           onPress={() => void handleSaveOrgDetails()}
@@ -335,11 +391,14 @@ function OrgEditPanel({
           accessibilityState={{ disabled: controlsDisabled }}
           testID="org-edit-save-button"
         >
-          <Text style={styles.primaryButtonText}>Save Changes</Text>
+          <Text style={[styles.primaryButtonText, { color: primaryActionInk }]}>
+            Save Changes
+          </Text>
         </Pressable>
         <Pressable
           style={({ pressed }) => [
             styles.secondaryButton,
+            secondaryBtnThemeStyle,
             pressed && styles.pressed,
             controlsDisabled && styles.buttonDisabled,
           ]}
@@ -349,7 +408,11 @@ function OrgEditPanel({
           accessibilityState={{ disabled: controlsDisabled }}
           testID="org-edit-cancel-button"
         >
-          <Text style={styles.secondaryButtonText}>Cancel</Text>
+          <Text
+            style={[styles.secondaryButtonText, { color: colors.inkPrimary }]}
+          >
+            Cancel
+          </Text>
         </Pressable>
       </View>
     </View>
@@ -371,6 +434,17 @@ function OrgPostComposer({
   onChangePanel,
   onCreatePost,
 }: OrgPostComposerProps) {
+  const { colors, isDark } = useAppPreferences();
+  const primaryActionBg = isDark ? colors.circuitBlue : colors.heroBlue;
+  const primaryActionPressedBg = isDark
+    ? colors.circuitBlueDeep
+    : colors.heroBlueDeep;
+  const primaryActionInk = isDark ? '#081426' : CCS_CREST_COLORS.paperWhite;
+  const inputThemeStyle = {
+    backgroundColor: colors.inputBg,
+    borderColor: colors.crestRuleStrong,
+    color: colors.inkPrimary,
+  };
   const [postTitle, setPostTitle] = useState('');
   const [postContent, setPostContent] = useState('');
   const [postExpiresInput, setPostExpiresInput] = useState('');
@@ -440,46 +514,56 @@ function OrgPostComposer({
 
   return (
     <View
-      style={[styles.sectionBlock, styles.sectionRule]}
+      style={[
+        styles.sectionBlock,
+        styles.sectionRule,
+        { borderTopColor: colors.crestRule },
+      ]}
       testID="org-new-post-panel"
     >
-      <Text style={styles.sectionHeading}>New Organization Post</Text>
+      <Text style={[styles.sectionHeading, { color: colors.inkPrimary }]}>
+        New Organization Post
+      </Text>
 
-      <Text style={styles.fieldLabel}>Title</Text>
+      <Text style={[styles.fieldLabel, { color: colors.inkMuted }]}>Title</Text>
       <TextInput
-        style={styles.input}
+        style={[styles.input, inputThemeStyle]}
         value={postTitle}
         onChangeText={setPostTitle}
         placeholder="Post headline"
-        placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+        placeholderTextColor={colors.inkMuted}
         testID="org-post-title-input"
       />
 
-      <Text style={styles.fieldLabel}>Content</Text>
+      <Text style={[styles.fieldLabel, { color: colors.inkMuted }]}>
+        Content
+      </Text>
       <TextInput
-        style={[styles.input, styles.multilineInput]}
+        style={[styles.input, styles.multilineInput, inputThemeStyle]}
         value={postContent}
         onChangeText={setPostContent}
         multiline
         placeholder="Share an update with members..."
-        placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+        placeholderTextColor={colors.inkMuted}
         testID="org-post-content-input"
       />
 
-      <Text style={styles.fieldLabel}>Expiration (optional)</Text>
+      <Text style={[styles.fieldLabel, { color: colors.inkMuted }]}>
+        Expiration (optional)
+      </Text>
       <TextInput
-        style={styles.input}
+        style={[styles.input, inputThemeStyle]}
         value={postExpiresInput}
         onChangeText={setPostExpiresInput}
         autoCapitalize="none"
         placeholder="YYYY-MM-DD or ISO timestamp"
-        placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+        placeholderTextColor={colors.inkMuted}
         testID="org-post-expires-input"
       />
 
       {postError ? (
         <Text
-          style={styles.errorText}
+          style={[styles.errorText, { color: colors.absentCrimson }]}
           accessibilityRole="alert"
           accessibilityLiveRegion="polite"
           testID="org-post-error"
@@ -492,7 +576,11 @@ function OrgPostComposer({
         <Pressable
           style={({ pressed }) => [
             styles.primaryButton,
-            pressed && styles.primaryButtonPressed,
+            { backgroundColor: primaryActionBg },
+            pressed && [
+              styles.primaryButtonPressed,
+              { backgroundColor: primaryActionPressedBg },
+            ],
             busy && styles.buttonDisabled,
           ]}
           onPress={() => void handlePublishOrgPost()}
@@ -501,11 +589,17 @@ function OrgPostComposer({
           accessibilityState={{ disabled: busy }}
           testID="org-post-publish-button"
         >
-          <Text style={styles.primaryButtonText}>Publish Post</Text>
+          <Text style={[styles.primaryButtonText, { color: primaryActionInk }]}>
+            Publish Post
+          </Text>
         </Pressable>
         <Pressable
           style={({ pressed }) => [
             styles.secondaryButton,
+            {
+              backgroundColor: colors.paperWhite,
+              borderColor: colors.crestRuleStrong,
+            },
             pressed && styles.pressed,
             busy && styles.buttonDisabled,
           ]}
@@ -515,7 +609,11 @@ function OrgPostComposer({
           accessibilityState={{ disabled: busy }}
           testID="org-post-cancel-button"
         >
-          <Text style={styles.secondaryButtonText}>Cancel</Text>
+          <Text
+            style={[styles.secondaryButtonText, { color: colors.inkPrimary }]}
+          >
+            Cancel
+          </Text>
         </Pressable>
       </View>
     </View>
@@ -530,6 +628,8 @@ export function OrgDetailView({
   actor,
   panel,
   busy = false,
+  refreshing = false,
+  onRefresh,
   postsLoading = false,
   postsError = null,
   now,
@@ -539,8 +639,26 @@ export function OrgDetailView({
   onUpdateOrg,
   onCreatePost,
   onUploadMedia,
+  onArchivePost,
+  onDeletePost,
+  reduceMotion = false,
   membershipForms,
 }: OrgDetailViewProps) {
+  const { colors, isDark } = useAppPreferences();
+  const primaryActionBg = isDark ? colors.circuitBlue : colors.heroBlue;
+  const primaryActionPressedBg = isDark
+    ? colors.circuitBlueDeep
+    : colors.heroBlueDeep;
+  const primaryActionInk = isDark ? '#081426' : CCS_CREST_COLORS.paperWhite;
+  const sheetThemeStyle = {
+    backgroundColor: colors.paperWhite,
+    borderColor: colors.crestRule,
+  };
+  const ruleThemeStyle = { borderTopColor: colors.crestRule };
+  const secondaryBtnThemeStyle = {
+    backgroundColor: colors.paperWhite,
+    borderColor: colors.crestRuleStrong,
+  };
   const referenceNow = now ?? new Date();
   const canCustomize = canManageOrganization(actor, organization, 'update');
   const canPost = canPublishAnnouncement(actor, {
@@ -572,7 +690,7 @@ export function OrgDetailView({
     : 'Main organization';
 
   const membership = getMembershipForOrg(memberships, organization.id);
-  const badge = resolveMembershipBadge(membership);
+  const badge = resolveMembershipBadge(membership, colors, isDark);
   const canApply =
     Boolean(membershipForms) &&
     !canManageForms &&
@@ -614,14 +732,17 @@ export function OrgDetailView({
 
   return (
     <ScrollView
+      style={{ backgroundColor: colors.crestCanvas }}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
+      refreshControl={buildRefreshControl(refreshing, onRefresh)}
       testID="org-detail-view"
     >
       <View style={styles.innerColumn}>
       <AnimatedPressable
         style={({ pressed }) => [
           styles.backButton,
+          sheetThemeStyle,
           pressed && styles.pressed,
         ]}
         onPress={onBack}
@@ -629,22 +750,30 @@ export function OrgDetailView({
         testID="org-detail-back-button"
       >
         <View style={styles.inlineIconRow}>
-          <BackIcon size={15} color={CCS_CREST_COLORS.crestNavy} />
-          <Text style={styles.backButtonText}>Back to Organizations</Text>
+          <BackIcon
+            size={15}
+            color={isDark ? colors.inkPrimary : colors.crestNavy}
+          />
+          <Text style={[styles.backButtonText, { color: colors.inkPrimary }]}>
+            Back to Organizations
+          </Text>
         </View>
       </AnimatedPressable>
 
-      <View style={styles.sheet}>
+      <View style={[styles.sheet, sheetThemeStyle]}>
         {organization.cover_url ? (
           <Image
             source={{ uri: organization.cover_url }}
-            style={styles.coverImage}
+            style={[styles.coverImage, { backgroundColor: colors.slateWell }]}
             accessibilityLabel={`${organization.name} cover`}
             testID="org-detail-cover-image"
           />
         ) : (
           <View
-            style={styles.coverFallback}
+            style={[
+              styles.coverFallback,
+              { backgroundColor: isDark ? colors.crestNavy : colors.heroBlue },
+            ]}
             testID="org-detail-cover-fallback"
           >
             <View style={styles.crestAccentRow}>
@@ -659,12 +788,20 @@ export function OrgDetailView({
           {organization.logo_url ? (
             <Image
               source={{ uri: organization.logo_url }}
-              style={styles.logoImage}
+              style={[styles.logoImage, { borderColor: colors.crestRule }]}
               accessibilityLabel={`${organization.name} logo`}
               testID="org-detail-logo-image"
             />
           ) : (
-            <View style={styles.logoMonogram} testID="org-detail-logo-monogram">
+            <View
+              style={[
+                styles.logoMonogram,
+                {
+                  backgroundColor: isDark ? colors.crestNavy : colors.heroBlue,
+                },
+              ]}
+              testID="org-detail-logo-monogram"
+            >
               <Text style={styles.logoMonogramText}>
                 {getOrgInitials(organization.name)}
               </Text>
@@ -673,7 +810,10 @@ export function OrgDetailView({
 
           <View style={styles.headerMeta}>
             <View style={styles.titleRow}>
-              <Text style={styles.orgTitle} testID="org-detail-name">
+              <Text
+                style={[styles.orgTitle, { color: colors.inkPrimary }]}
+                testID="org-detail-name"
+              >
                 {organization.name}
               </Text>
               {badge ? (
@@ -698,15 +838,23 @@ export function OrgDetailView({
                 </View>
               ) : null}
             </View>
-            <Text style={styles.tierText} testID="org-detail-tier">
+            <Text
+              style={[styles.tierText, { color: colors.inkMuted }]}
+              testID="org-detail-tier"
+            >
               {tierLabel}
             </Text>
           </View>
         </View>
 
-        <View style={[styles.sectionBlock, styles.sectionRule]}>
-          <Text style={styles.sectionHeading}>About</Text>
-          <Text style={styles.bodyText} testID="org-detail-about">
+        <View style={[styles.sectionBlock, styles.sectionRule, ruleThemeStyle]}>
+          <Text style={[styles.sectionHeading, { color: colors.inkPrimary }]}>
+            About
+          </Text>
+          <Text
+            style={[styles.bodyText, { color: colors.inkSecondary }]}
+            testID="org-detail-about"
+          >
             {organization.details.trim().length > 0
               ? organization.details
               : 'No organization details provided yet.'}
@@ -714,13 +862,17 @@ export function OrgDetailView({
         </View>
 
         {canCustomize || canPost || canApply || (canManageForms && membershipForms) ? (
-          <View style={[styles.sectionBlock, styles.sectionRule]}>
+          <View style={[styles.sectionBlock, styles.sectionRule, ruleThemeStyle]}>
             <View style={styles.actionRow}>
               {canApply ? (
                 <Pressable
                   style={({ pressed }) => [
                     styles.primaryButton,
-                    pressed && styles.primaryButtonPressed,
+                    { backgroundColor: primaryActionBg },
+                    pressed && [
+                      styles.primaryButtonPressed,
+                      { backgroundColor: primaryActionPressedBg },
+                    ],
                     (busy || membershipForms?.mutating) && styles.buttonDisabled,
                   ]}
                   onPress={() =>
@@ -735,7 +887,12 @@ export function OrgDetailView({
                   }
                   testID="org-apply-button"
                 >
-                  <Text style={styles.primaryButtonText}>
+                  <Text
+                    style={[
+                      styles.primaryButtonText,
+                      { color: primaryActionInk },
+                    ]}
+                  >
                     {membership?.status === 'rejected'
                       ? 'Re-apply to Join'
                       : 'Apply to Join'}
@@ -746,7 +903,11 @@ export function OrgDetailView({
                 <Pressable
                   style={({ pressed }) => [
                     styles.primaryButton,
-                    pressed && styles.primaryButtonPressed,
+                    { backgroundColor: primaryActionBg },
+                    pressed && [
+                      styles.primaryButtonPressed,
+                      { backgroundColor: primaryActionPressedBg },
+                    ],
                     busy && styles.buttonDisabled,
                   ]}
                   onPress={() =>
@@ -759,7 +920,12 @@ export function OrgDetailView({
                   accessibilityState={{ disabled: busy }}
                   testID="org-customize-button"
                 >
-                  <Text style={styles.primaryButtonText}>
+                  <Text
+                    style={[
+                      styles.primaryButtonText,
+                      { color: primaryActionInk },
+                    ]}
+                  >
                     Customize Org Page
                   </Text>
                 </Pressable>
@@ -768,6 +934,7 @@ export function OrgDetailView({
                 <Pressable
                   style={({ pressed }) => [
                     styles.secondaryButton,
+                    secondaryBtnThemeStyle,
                     pressed && styles.pressed,
                     busy && styles.buttonDisabled,
                   ]}
@@ -781,7 +948,14 @@ export function OrgDetailView({
                   accessibilityState={{ disabled: busy }}
                   testID="org-new-post-button"
                 >
-                  <Text style={styles.secondaryButtonText}>New Org Post</Text>
+                  <Text
+                    style={[
+                      styles.secondaryButtonText,
+                      { color: colors.inkPrimary },
+                    ]}
+                  >
+                    New Org Post
+                  </Text>
                 </Pressable>
               ) : null}
               {canManageForms && membershipForms ? (
@@ -789,6 +963,7 @@ export function OrgDetailView({
                   <Pressable
                     style={({ pressed }) => [
                       styles.secondaryButton,
+                      secondaryBtnThemeStyle,
                       pressed && styles.pressed,
                       (busy || membershipForms.mutating) && styles.buttonDisabled,
                     ]}
@@ -804,13 +979,19 @@ export function OrgDetailView({
                     accessibilityLabel="Configure membership form"
                     testID="org-membership-form-button"
                   >
-                    <Text style={styles.secondaryButtonText}>
+                    <Text
+                      style={[
+                        styles.secondaryButtonText,
+                        { color: colors.inkPrimary },
+                      ]}
+                    >
                       Membership Form
                     </Text>
                   </Pressable>
                   <Pressable
                     style={({ pressed }) => [
                       styles.secondaryButton,
+                      secondaryBtnThemeStyle,
                       pressed && styles.pressed,
                       (busy || membershipForms.mutating) && styles.buttonDisabled,
                     ]}
@@ -824,7 +1005,12 @@ export function OrgDetailView({
                     accessibilityLabel="Review membership applications"
                     testID="org-applications-button"
                   >
-                    <Text style={styles.secondaryButtonText}>
+                    <Text
+                      style={[
+                        styles.secondaryButtonText,
+                        { color: colors.inkPrimary },
+                      ]}
+                    >
                       {pendingApplicationsCount > 0
                         ? `Applications (${pendingApplicationsCount})`
                         : 'Applications'}
@@ -838,11 +1024,13 @@ export function OrgDetailView({
 
         {membership?.status === 'pending' && membershipForms ? (
           <View
-            style={[styles.sectionBlock, styles.sectionRule]}
+            style={[styles.sectionBlock, styles.sectionRule, ruleThemeStyle]}
             testID="org-application-pending-card"
           >
-            <Text style={styles.sectionHeading}>Application Pending</Text>
-            <Text style={styles.mutedText}>
+            <Text style={[styles.sectionHeading, { color: colors.inkPrimary }]}>
+              Application Pending
+            </Text>
+            <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
               Your membership application has been submitted and is awaiting officer review.
             </Text>
             {orgForm && orgMySubmission ? (
@@ -861,11 +1049,13 @@ export function OrgDetailView({
 
         {canApply && panel === 'apply' && membershipForms ? (
           <View
-            style={[styles.sectionBlock, styles.sectionRule]}
+            style={[styles.sectionBlock, styles.sectionRule, ruleThemeStyle]}
             testID="org-apply-panel"
           >
             {membershipForms.loading ? (
-              <Text style={styles.mutedText}>Loading application form...</Text>
+              <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
+                Loading application form...
+              </Text>
             ) : orgForm && orgForm.is_active ? (
               <ConditionalFormRenderer
                 key={`${orgForm.id}-${orgForm.updated_at}`}
@@ -892,15 +1082,17 @@ export function OrgDetailView({
               />
             ) : orgForm && !orgForm.is_active ? (
               <View style={styles.formStack} testID="org-apply-paused-notice">
-                <Text style={styles.sectionHeading}>
+                <Text
+                  style={[styles.sectionHeading, { color: colors.inkPrimary }]}
+                >
                   Applications Paused
                 </Text>
-                <Text style={styles.mutedText}>
+                <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
                   Membership applications are currently paused by organization officers.
                 </Text>
                 {membershipForms.errorMessage ? (
                   <Text
-                    style={styles.errorText}
+                    style={[styles.errorText, { color: colors.absentCrimson }]}
                     accessibilityRole="alert"
                     testID="org-apply-error"
                   >
@@ -910,15 +1102,17 @@ export function OrgDetailView({
               </View>
             ) : (
               <View style={styles.formStack}>
-                <Text style={styles.sectionHeading}>
+                <Text
+                  style={[styles.sectionHeading, { color: colors.inkPrimary }]}
+                >
                   Apply to {organization.name}
                 </Text>
-                <Text style={styles.mutedText}>
+                <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
                   No additional questions are required. Submit your request for officer review.
                 </Text>
                 {membershipForms.errorMessage ? (
                   <Text
-                    style={styles.errorText}
+                    style={[styles.errorText, { color: colors.absentCrimson }]}
                     accessibilityRole="alert"
                     testID="org-apply-error"
                   >
@@ -928,7 +1122,11 @@ export function OrgDetailView({
                 <Pressable
                   style={({ pressed }) => [
                     styles.primaryButton,
-                    pressed && styles.primaryButtonPressed,
+                    { backgroundColor: primaryActionBg },
+                    pressed && [
+                      styles.primaryButtonPressed,
+                      { backgroundColor: primaryActionPressedBg },
+                    ],
                     membershipForms.mutating && styles.buttonDisabled,
                   ]}
                   onPress={async () => {
@@ -942,7 +1140,12 @@ export function OrgDetailView({
                   accessibilityLabel="Submit membership request"
                   testID="org-formless-apply-submit"
                 >
-                  <Text style={styles.primaryButtonText}>
+                  <Text
+                    style={[
+                      styles.primaryButtonText,
+                      { color: primaryActionInk },
+                    ]}
+                  >
                     {membershipForms.mutating
                       ? 'Submitting...'
                       : 'Submit Request'}
@@ -955,11 +1158,13 @@ export function OrgDetailView({
 
         {canManageForms && panel === 'membership_form' && membershipForms ? (
           <View
-            style={[styles.sectionBlock, styles.sectionRule]}
+            style={[styles.sectionBlock, styles.sectionRule, ruleThemeStyle]}
             testID="org-membership-form-panel"
           >
             {membershipForms.loading && orgForm === null ? (
-              <Text style={styles.mutedText}>Loading membership form...</Text>
+              <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
+                Loading membership form...
+              </Text>
             ) : (
               <ConditionalFormBuilder
                 key={orgForm?.id ?? `new-org-form-${organization.id}`}
@@ -979,7 +1184,7 @@ export function OrgDetailView({
 
         {canManageForms && panel === 'applications' && membershipForms ? (
           <View
-            style={[styles.sectionBlock, styles.sectionRule]}
+            style={[styles.sectionBlock, styles.sectionRule, ruleThemeStyle]}
             testID="org-applications-section"
           >
             <OrgMembershipApplicationsPanel
@@ -1020,16 +1225,21 @@ export function OrgDetailView({
       </View>
 
       {subOrgs.length > 0 ? (
-        <View style={styles.sheet} testID="org-suborgs-section">
+        <View
+          style={[styles.sheet, sheetThemeStyle]}
+          testID="org-suborgs-section"
+        >
           <View style={styles.sectionBlock}>
-            <Text style={styles.sectionHeading}>Sub-organizations</Text>
+            <Text style={[styles.sectionHeading, { color: colors.inkPrimary }]}>
+              Sub-organizations
+            </Text>
             {subOrgs.map((subOrg, index) => (
               <AnimatedPressable
                 key={subOrg.id}
                 scaleTo={0.985}
                 style={({ pressed }) => [
                   styles.subOrgRow,
-                  index > 0 && styles.sectionRule,
+                  index > 0 && [styles.sectionRule, ruleThemeStyle],
                   pressed && styles.pressed,
                 ]}
                 onPress={() => onSelectOrg(subOrg.id)}
@@ -1037,11 +1247,16 @@ export function OrgDetailView({
                 testID={`org-suborg-row-${subOrg.id}`}
               >
                 <View style={styles.subOrgHeaderRow}>
-                  <Text style={styles.rowTitle}>{subOrg.name}</Text>
-                  <ChevronIcon size={16} color={CCS_CREST_COLORS.inkMuted} />
+                  <Text style={[styles.rowTitle, { color: colors.inkPrimary }]}>
+                    {subOrg.name}
+                  </Text>
+                  <ChevronIcon size={16} color={colors.inkMuted} />
                 </View>
                 {subOrg.details.trim().length > 0 ? (
-                  <Text style={styles.mutedText} numberOfLines={2}>
+                  <Text
+                    style={[styles.mutedText, { color: colors.inkMuted }]}
+                    numberOfLines={2}
+                  >
                     {subOrg.details}
                   </Text>
                 ) : null}
@@ -1051,51 +1266,114 @@ export function OrgDetailView({
         </View>
       ) : null}
 
-      <View style={styles.sheet} testID="org-posts-section">
+      <View style={[styles.sheet, sheetThemeStyle]} testID="org-posts-section">
         <View style={styles.sectionBlock}>
-          <Text style={styles.sectionHeading}>Posts</Text>
+          <Text style={[styles.sectionHeading, { color: colors.inkPrimary }]}>
+            Posts
+          </Text>
           {postsError ? (
-            <Text style={styles.errorText} testID="org-posts-error">
+            <Text
+              style={[styles.errorText, { color: colors.absentCrimson }]}
+              testID="org-posts-error"
+            >
               {postsError}
             </Text>
           ) : null}
           {postsLoading && posts.length === 0 ? (
-            <Text style={styles.mutedText} testID="org-posts-loading">
+            <Text
+              style={[styles.mutedText, { color: colors.inkMuted }]}
+              testID="org-posts-loading"
+            >
               Loading organization posts...
             </Text>
           ) : posts.length === 0 && !postsError ? (
-            <Text style={styles.mutedText} testID="org-posts-empty">
+            <Text
+              style={[styles.mutedText, { color: colors.inkMuted }]}
+              testID="org-posts-empty"
+            >
               No organization posts yet.
             </Text>
           ) : (
             posts.map((post, index) => {
               const expired = isAnnouncementExpired(post, referenceNow);
-              return (
+              const canSwipeManage =
+                (Boolean(onArchivePost) || Boolean(onDeletePost)) &&
+                canManageAnnouncement(actor, post);
+              const postRow = (
                 <View
-                  key={post.id}
-                  style={[styles.postRow, index > 0 && styles.sectionRule]}
+                  style={[
+                    styles.postRow,
+                    {
+                      backgroundColor: colors.paperWhite,
+                      borderRadius: CCS_CREST_RADII.deck,
+                    },
+                    index > 0 && [styles.sectionRule, ruleThemeStyle],
+                  ]}
                   testID={`org-post-item-${post.id}`}
                 >
                   <View style={styles.titleRow}>
-                    <Text style={styles.rowTitle}>{post.title}</Text>
+                    <Text
+                      style={[styles.rowTitle, { color: colors.inkPrimary }]}
+                    >
+                      {post.title}
+                    </Text>
                     {expired ? (
-                      <View style={styles.expiredBadge}>
-                        <Text style={styles.expiredBadgeText}>Expired</Text>
+                      <View
+                        style={[
+                          styles.expiredBadge,
+                          {
+                            backgroundColor: colors.laurelGoldSoft,
+                            borderColor: colors.laurelGoldBorder,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.expiredBadgeText,
+                            { color: colors.laurelGoldInk },
+                          ]}
+                        >
+                          Expired
+                        </Text>
                       </View>
                     ) : null}
                   </View>
-                  <Text style={styles.bodyText}>{post.content}</Text>
+                  <Text
+                    style={[styles.bodyText, { color: colors.inkSecondary }]}
+                  >
+                    {post.content}
+                  </Text>
                   <View style={styles.metaRow}>
-                    <Text style={styles.metaText}>
+                    <Text style={[styles.metaText, { color: colors.inkMuted }]}>
                       {`Published ${formatManilaDate(post.published_at)}`}
                     </Text>
                     {post.expires_at ? (
-                      <Text style={styles.metaText}>
+                      <Text
+                        style={[styles.metaText, { color: colors.inkMuted }]}
+                      >
                         {`Expires ${formatManilaDate(post.expires_at)}`}
                       </Text>
                     ) : null}
                   </View>
                 </View>
+              );
+
+              if (!canSwipeManage) {
+                return <View key={post.id}>{postRow}</View>;
+              }
+
+              return (
+                <SwipeableActionRow
+                  key={post.id}
+                  enabled={canSwipeManage}
+                  itemLabel={post.title}
+                  onArchive={onArchivePost ? () => onArchivePost(post) : undefined}
+                  onDelete={onDeletePost ? () => onDeletePost(post) : undefined}
+                  reduceMotion={reduceMotion}
+                  testID={`org-post-swipe-${post.id}`}
+                >
+                  {postRow}
+                </SwipeableActionRow>
               );
             })
           )}

@@ -13,12 +13,12 @@ import {
   EventsIcon,
   HomeIcon,
   OrgsIcon,
-  QrIcon,
-  RefreshIcon,
+  PersonIcon,
+  SettingsIcon,
   ShieldIcon,
 } from '../components/AppIcons';
-import { AnimatedPressable, FadeSlideView } from '../components/MotionPrimitives';
-import { CurvedHeroHeader } from '../components/UiPrimitives';
+import { AnimatedPressable } from '../components/MotionPrimitives';
+import { MorphingCurvedHeroHeader } from '../components/UiPrimitives';
 import type {
   Announcement,
   AnnouncementCreateInput,
@@ -43,14 +43,26 @@ import { AnnouncementsFeedView } from '../components/AnnouncementsFeedView';
 import { CertificationsAndKeysView } from '../components/CertificationsAndKeysView';
 import { DepartmentAboutView } from '../components/DepartmentAboutView';
 import { EventsAndAttendanceView } from '../components/EventsAndAttendanceView';
-import { IdentityCard } from '../components/IdentityCard';
+import { IdentityCard, ProfileHeroContent } from '../components/IdentityCard';
+import { NotificationBellButton } from '../components/NotificationBellButton';
+import { NotificationsScreen } from '../components/NotificationsScreen';
 import { OfficerQrScannerView } from '../components/OfficerQrScannerView';
 import { OrgDetailView } from '../components/OrgDetailView';
 import { OrgDirectoryView } from '../components/OrgDirectoryView';
+import { SettingsView } from '../components/SettingsView';
+import { UndoToast } from '../components/UndoToast';
 import { useEventEvaluationForms } from '../hooks/useEventEvaluationForms';
 import { useEventsAndAttendance } from '../hooks/useEventsAndAttendance';
 import { useKeysAndAlerts } from '../hooks/useKeysAndAlerts';
 import { useOrgMembershipForms } from '../hooks/useOrgMembershipForms';
+import { useUndoableActions } from '../hooks/useUndoableActions';
+import {
+  archiveAnnouncement,
+  softDeleteAnnouncement,
+} from '../services/announcementActions';
+import type { AuthSupabaseClient } from '../services/auth';
+import { useAppPreferences } from '../theme/appPreferences';
+import { formatUserFacingError } from '../utils/userFacingError';
 import {
   getClientSupabaseConfig,
   getSupabaseClient,
@@ -116,13 +128,13 @@ export interface MyCcsHubScreenProps {
   ) => Promise<CompressImageResponse>;
   onSyncAttendanceBatch?: UploadAttendanceScanBatchFn;
   formsClient?: FormsSupabaseClient;
+  onUpdateProfileName?: (fullName: string) => Promise<PublicProfileDto>;
 }
 
 type HubTabId = MobileHubRoute['tab'];
 
 const TAB_ITEMS: ReadonlyArray<{ id: HubTabId; label: string }> = [
   { id: 'feed', label: 'Home' },
-  { id: 'department', label: 'Dept' },
   { id: 'orgs', label: 'Orgs' },
   { id: 'events', label: 'Events' },
   { id: 'keys', label: 'Keys' },
@@ -155,7 +167,7 @@ function renderTabIcon(tabId: HubTabId, color: string) {
     case 'keys':
       return <CertsIcon size={20} color={color} />;
     case 'identity':
-      return <QrIcon size={20} color={color} />;
+      return <PersonIcon size={20} color={color} />;
   }
 }
 
@@ -243,6 +255,7 @@ export function MyCcsHubScreen({
   busy,
   errorMessage,
   onSignOut,
+  onUpdateProfileName,
   deptOrgClient,
   onUploadOrgMedia,
   certificationsClient,
@@ -275,6 +288,20 @@ export function MyCcsHubScreen({
   const [refreshing, setRefreshing] = useState(false);
   const [mutating, setMutating] = useState(false);
   const [hubError, setHubError] = useState<string | null>(null);
+  const [overlayView, setOverlayView] = useState<
+    'none' | 'notifications' | 'settings'
+  >('none');
+  const [identityCollapsed, setIdentityCollapsed] = useState(false);
+
+  useEffect(() => {
+    if (route.tab !== 'identity') {
+      setIdentityCollapsed(false);
+    }
+  }, [route.tab]);
+
+  const { colors, isDark, reduceMotion } = useAppPreferences();
+  const { activeToast, triggerUndoableAction, undo, dismiss } =
+    useUndoableActions();
 
   const actor: RbacActor = {
     profileId: profile.id,
@@ -329,6 +356,7 @@ export function MyCcsHubScreen({
     refreshNotificationsBadge,
     handleMarkKeyViewed,
     handleOpenNotification,
+    handleMarkAllNotificationsRead,
     handleSignOutWithPushCleanup,
   } = useKeysAndAlerts({
     profileId: profile.id,
@@ -883,7 +911,115 @@ export function MyCcsHubScreen({
     });
   };
 
+  const removeAnnouncementFromState = useCallback((item: Announcement) => {
+    setAnnouncements((current) => current.filter((row) => row.id !== item.id));
+    if (item.organization_id !== null) {
+      const orgId = item.organization_id;
+      setOrgAnnouncementsByOrgId((current) => {
+        const existing = current[orgId];
+        if (!existing) {
+          return current;
+        }
+        return {
+          ...current,
+          [orgId]: existing.filter((row) => row.id !== item.id),
+        };
+      });
+    }
+  }, []);
+
+  const restoreAnnouncementInState = useCallback((item: Announcement) => {
+    setAnnouncements((current) => {
+      if (current.some((row) => row.id === item.id)) {
+        return current;
+      }
+      return [item, ...current].sort(compareAnnouncementsNewestFirst);
+    });
+    if (item.organization_id !== null) {
+      const orgId = item.organization_id;
+      setOrgAnnouncementsByOrgId((current) => {
+        const existing = current[orgId] ?? [];
+        if (existing.some((row) => row.id === item.id)) {
+          return current;
+        }
+        return {
+          ...current,
+          [orgId]: [item, ...existing].sort(compareAnnouncementsNewestFirst),
+        };
+      });
+    }
+  }, []);
+
+  const handleArchiveAnnouncement = useCallback(
+    (item: Announcement) => {
+      triggerUndoableAction({
+        id: `archive-${item.id}`,
+        message: `"${item.title}" archived`,
+        undoLabel: 'Undo',
+        onOptimisticApply: () => removeAnnouncementFromState(item),
+        onUndo: () => restoreAnnouncementInState(item),
+        onCommit: async () => {
+          if (deptOrgClient || isSupabaseConfigured()) {
+            await archiveAnnouncement(resolveClient(), item.id);
+          }
+        },
+        onCommitError: (err) => {
+          if (mountedRef.current) {
+            setHubError(
+              formatUserFacingError(
+                err,
+                'We could not archive that announcement. Please try again.'
+              )
+            );
+          }
+        },
+      });
+    },
+    [
+      deptOrgClient,
+      removeAnnouncementFromState,
+      resolveClient,
+      restoreAnnouncementInState,
+      triggerUndoableAction,
+    ]
+  );
+
+  const handleDeleteAnnouncement = useCallback(
+    (item: Announcement) => {
+      triggerUndoableAction({
+        id: `delete-${item.id}`,
+        message: `"${item.title}" deleted`,
+        undoLabel: 'Undo',
+        onOptimisticApply: () => removeAnnouncementFromState(item),
+        onUndo: () => restoreAnnouncementInState(item),
+        onCommit: async () => {
+          if (deptOrgClient || isSupabaseConfigured()) {
+            await softDeleteAnnouncement(resolveClient(), item.id);
+          }
+        },
+        onCommitError: (err) => {
+          if (mountedRef.current) {
+            setHubError(
+              formatUserFacingError(
+                err,
+                'We could not delete that announcement. Please try again.'
+              )
+            );
+          }
+        },
+      });
+    },
+    [
+      deptOrgClient,
+      removeAnnouncementFromState,
+      resolveClient,
+      restoreAnnouncementInState,
+      triggerUndoableAction,
+    ]
+  );
+
   const handleSelectTab = (tab: HubTabId) => {
+    setOverlayView('none');
     switch (tab) {
       case 'feed':
         setRoute({ tab: 'feed' });
@@ -907,6 +1043,40 @@ export function MyCcsHubScreen({
   };
 
   const renderBody = () => {
+    if (overlayView === 'notifications') {
+      return (
+        <NotificationsScreen
+          notifications={notifications}
+          loading={keysLoading}
+          refreshing={refreshing}
+          errorMessage={notificationsError}
+          isDark={isDark}
+          colors={colors}
+          onRefresh={() => void refreshNotificationsBadge()}
+          onBack={() => setOverlayView('none')}
+          onOpenNotification={async (notification) => {
+            setOverlayView('none');
+            await handleOpenNotification(notification);
+          }}
+          onMarkAllRead={handleMarkAllNotificationsRead}
+        />
+      );
+    }
+
+    if (overlayView === 'settings') {
+      const authClient = isSupabaseConfigured()
+        ? (getSupabaseClient() as unknown as AuthSupabaseClient)
+        : undefined;
+      return (
+        <SettingsView
+          profile={profile}
+          onBack={() => setOverlayView('none')}
+          onSignOut={() => void handleSignOutWithPushCleanup()}
+          authClient={authClient}
+        />
+      );
+    }
+
     if (route.tab === 'identity') {
       const registeredEventsCount = events.filter((e) => e.is_registered).length;
       const activeOrgsCount = memberships.filter(
@@ -918,12 +1088,16 @@ export function MyCcsHubScreen({
           busy={busy}
           errorMessage={errorMessage}
           onSignOut={() => void handleSignOutWithPushCleanup()}
+          onUpdateProfileName={onUpdateProfileName}
           stats={{
             registeredEvents: registeredEventsCount,
             myOrgs: activeOrgsCount,
             unreadAlerts: unreadAlertsCount,
           }}
           onNavigateTab={(tab) => handleSelectTab(tab)}
+          onOpenSettings={() => setOverlayView('settings')}
+          hideHeader
+          onCollapseChange={setIdentityCollapsed}
         />
       );
     }
@@ -945,8 +1119,13 @@ export function MyCcsHubScreen({
             organizations={organizations}
             actor={actor}
             busy={mutating}
+            refreshing={refreshing}
+            onRefresh={() => void refreshHub()}
             now={now}
             onPublishDepartmentAnnouncement={handlePublishAnnouncement}
+            onArchiveAnnouncement={handleArchiveAnnouncement}
+            onDeleteAnnouncement={handleDeleteAnnouncement}
+            reduceMotion={reduceMotion}
           />
         );
       case 'department':
@@ -956,6 +1135,11 @@ export function MyCcsHubScreen({
             actor={actor}
             mode={route.mode}
             busy={mutating}
+            refreshing={refreshing}
+            onRefresh={() => void refreshHub()}
+            onBackToOrgs={() =>
+              setRoute({ tab: 'orgs', view: { kind: 'directory' } })
+            }
             onEnterEdit={() => setRoute({ tab: 'department', mode: 'edit' })}
             onCancelEdit={() => setRoute({ tab: 'department', mode: 'view' })}
             onCreate={handleCreateDepartmentInfo}
@@ -987,6 +1171,8 @@ export function MyCcsHubScreen({
                 actor={actor}
                 panel={route.view.panel}
                 busy={mutating}
+                refreshing={refreshing}
+                onRefresh={() => void refreshHub()}
                 postsLoading={isLoadingOrgPosts}
                 postsError={orgPostsError}
                 now={now}
@@ -1008,6 +1194,9 @@ export function MyCcsHubScreen({
                 onUpdateOrg={handleUpdateOrganization}
                 onCreatePost={handlePublishAnnouncement}
                 onUploadMedia={handleUploadMedia}
+                onArchivePost={handleArchiveAnnouncement}
+                onDeletePost={handleDeleteAnnouncement}
+                reduceMotion={reduceMotion}
                 membershipForms={
                   resolvedFormsClient
                     ? {
@@ -1039,6 +1228,9 @@ export function MyCcsHubScreen({
           <OrgDirectoryView
             organizations={organizations}
             memberships={memberships}
+            refreshing={refreshing}
+            onRefresh={() => void refreshHub()}
+            onOpenDepartment={() => setRoute({ tab: 'department', mode: 'view' })}
             onSelectOrg={(orgId) =>
               setRoute({
                 tab: 'orgs',
@@ -1065,6 +1257,8 @@ export function MyCcsHubScreen({
               lastScanResult={lastScanResult}
               lastSyncSummary={lastSyncSummary}
               busy={scannerBusy}
+              refreshing={refreshing}
+              onRefresh={() => void refreshHub()}
               errorMessage={scannerError}
               syncOnly={scannerEvent?.status === 'completed'}
               onBack={() =>
@@ -1090,6 +1284,8 @@ export function MyCcsHubScreen({
             actor={actor}
             loading={eventsLoading}
             mutating={eventMutating}
+            refreshing={refreshing}
+            onRefresh={() => void refreshHub()}
             errorMessage={eventsError}
             actionMessage={eventActionMessage}
             attendanceRecords={selectedEventAttendance}
@@ -1135,6 +1331,8 @@ export function MyCcsHubScreen({
             keys={decryptedKeys}
             notifications={notifications}
             loading={keysLoading}
+            refreshing={refreshing}
+            onRefresh={() => void refreshHub()}
             keysError={keysError}
             certificationsError={certificationsError}
             notificationsError={notificationsError}
@@ -1148,93 +1346,137 @@ export function MyCcsHubScreen({
 
   const isScannerDarkMode =
     route.tab === 'events' && route.view.kind === 'scanner';
-  const refreshDisabled = loading || refreshing || mutating;
+  const effectiveDarkChrome = isScannerDarkMode || isDark;
   const firstName = getFirstName(profile.fullName);
   const userInitial = getInitial(profile.fullName);
+  const activeHeaderTitle =
+    overlayView === 'notifications'
+      ? 'Notifications'
+      : overlayView === 'settings'
+        ? 'Settings'
+        : getHeaderTitle(route);
+
+  const isOverlayOpen = overlayView !== 'none';
+  const statusBarStyle =
+    isScannerDarkMode || !isOverlayOpen || isDark ? 'light' : 'dark';
 
   return (
     <View
-      style={[styles.screen, isScannerDarkMode && styles.screenDark]}
+      style={[
+        styles.screen,
+        { backgroundColor: colors.crestCanvas },
+        isScannerDarkMode && styles.screenDark,
+        isOverlayOpen && { paddingTop: CCS_CREST_SAFE_AREA.top },
+      ]}
       testID="myccs-hub-screen"
     >
-      <StatusBar style="light" />
-      {route.tab !== 'identity' ? (
-        isScannerDarkMode ? (
-          <View style={styles.topBarDark}>
-            <View style={styles.brandRow}>
-              <CcsCrestMark size={34} />
-              <View>
-                <Text style={styles.brandTitleDark}>MyCCS</Text>
-                <Text style={styles.sectionSubtitleDark}>
-                  {getHeaderTitle(route)}
-                </Text>
-              </View>
+      <StatusBar style={statusBarStyle} />
+      {isScannerDarkMode ? (
+        <View style={styles.topBarDark}>
+          <View style={styles.brandRow}>
+            <CcsCrestMark size={34} />
+            <View>
+              <Text style={styles.brandTitleDark}>MyCCS</Text>
+              <Text style={styles.sectionSubtitleDark}>
+                {activeHeaderTitle}
+              </Text>
             </View>
-            <AnimatedPressable
-              style={({ pressed }) => [
-                styles.refreshButtonDark,
-                pressed && styles.buttonPressed,
-                refreshDisabled && styles.buttonDisabled,
-              ]}
-              onPress={() => void refreshHub()}
-              disabled={refreshDisabled}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: refreshDisabled }}
-              testID="hub-refresh-button"
-            >
-              <View style={styles.refreshInner}>
-                <RefreshIcon size={15} color={CCS_CREST_COLORS.darkInk} />
-                <Text style={styles.refreshButtonTextDark}>
-                  {refreshing ? 'Refreshing...' : 'Refresh'}
-                </Text>
-              </View>
-            </AnimatedPressable>
           </View>
-        ) : (
-          <CurvedHeroHeader compact>
-            <View style={styles.heroHeaderRow}>
-              <View style={styles.heroTitleCol}>
-                <Text style={styles.heroGreeting}>{`Hi, ${firstName}`}</Text>
-                <Text style={styles.heroHeadline}>{getHeaderTitle(route)}</Text>
-              </View>
+        </View>
+      ) : isOverlayOpen ? null : (
+        <MorphingCurvedHeroHeader
+          expanded={route.tab === 'identity' && !identityCollapsed}
+          compactContent={
+            route.tab === 'identity' ? (
+              <View style={styles.heroHeaderRow}>
+                <View style={styles.heroTitleCol}>
+                  <Text
+                    style={styles.heroHeadline}
+                    numberOfLines={1}
+                    testID="profile-compact-name"
+                  >
+                    {profile.fullName}
+                  </Text>
+                </View>
 
-              <View style={styles.heroActions}>
-                <AnimatedPressable
-                  style={({ pressed }) => [
-                    styles.heroRefreshButton,
-                    pressed && styles.buttonPressed,
-                    refreshDisabled && styles.buttonDisabled,
-                  ]}
-                  onPress={() => void refreshHub()}
-                  disabled={refreshDisabled}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: refreshDisabled }}
-                  testID="hub-refresh-button"
-                >
-                  <View style={styles.refreshInner}>
-                    <RefreshIcon size={14} color={CCS_CREST_COLORS.paperWhite} />
-                    <Text style={styles.heroRefreshText}>
-                      {refreshing ? 'Refreshing...' : 'Refresh'}
-                    </Text>
-                  </View>
-                </AnimatedPressable>
-
-                <AnimatedPressable
-                  style={({ pressed }) => [
-                    styles.heroAvatarButton,
-                    pressed && styles.buttonPressed,
-                  ]}
-                  onPress={() => handleSelectTab('identity')}
-                  accessibilityRole="button"
-                  accessibilityLabel="Open profile and QR pass"
-                >
-                  <Text style={styles.heroAvatarText}>{userInitial}</Text>
-                </AnimatedPressable>
+                <View style={styles.heroActions}>
+                  <NotificationBellButton
+                    unreadCount={unreadAlertsCount}
+                    active={false}
+                    variant="hero"
+                    onPress={() => setOverlayView('notifications')}
+                    testID="header-notifications-bell"
+                  />
+                  <AnimatedPressable
+                    style={({ pressed }) => [
+                      styles.heroIconButton,
+                      pressed && styles.buttonPressed,
+                    ]}
+                    onPress={() => setOverlayView('settings')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Open settings"
+                    testID="header-settings-button"
+                  >
+                    <SettingsIcon
+                      size={18}
+                      color={CCS_CREST_COLORS.paperWhite}
+                    />
+                  </AnimatedPressable>
+                </View>
               </View>
-            </View>
-          </CurvedHeroHeader>
-        )
-      ) : null}
+            ) : (
+              <View style={styles.heroHeaderRow}>
+                <View style={styles.heroTitleCol}>
+                  <Text style={styles.heroGreeting}>{`Hi, ${firstName}`}</Text>
+                  <Text style={styles.heroHeadline}>{activeHeaderTitle}</Text>
+                </View>
+
+                <View style={styles.heroActions}>
+                  <NotificationBellButton
+                    unreadCount={unreadAlertsCount}
+                    active={false}
+                    variant="hero"
+                    onPress={() => setOverlayView('notifications')}
+                    testID="header-notifications-bell"
+                  />
+                  <AnimatedPressable
+                    style={({ pressed }) => [
+                      styles.heroIconButton,
+                      pressed && styles.buttonPressed,
+                    ]}
+                    onPress={() => setOverlayView('settings')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Open settings"
+                    testID="header-settings-button"
+                  >
+                    <SettingsIcon
+                      size={18}
+                      color={CCS_CREST_COLORS.paperWhite}
+                    />
+                  </AnimatedPressable>
+                  <AnimatedPressable
+                    style={({ pressed }) => [
+                      styles.heroAvatarButton,
+                      pressed && styles.buttonPressed,
+                    ]}
+                    onPress={() => handleSelectTab('identity')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Open profile and QR pass"
+                  >
+                    <Text style={styles.heroAvatarText}>{userInitial}</Text>
+                  </AnimatedPressable>
+                </View>
+              </View>
+            )
+          }
+          expandedContent={
+            <ProfileHeroContent
+              profile={profile}
+              onUpdateProfileName={onUpdateProfileName}
+            />
+          }
+        />
+      )}
 
       {hubError && route.tab !== 'identity' ? (
         <View
@@ -1247,26 +1489,43 @@ export function MyCcsHubScreen({
         </View>
       ) : null}
 
-      <FadeSlideView key={route.tab} style={styles.body}>
-        {renderBody()}
-      </FadeSlideView>
+      <View style={styles.body}>{renderBody()}</View>
+
+      <UndoToast
+        toast={activeToast}
+        onUndo={undo}
+        onDismiss={dismiss}
+        bottomOffset={CCS_CREST_SIZES.bottomNavHeight + CCS_CREST_SAFE_AREA.bottom + 12}
+        isDark={effectiveDarkChrome}
+      />
 
       <View
-        style={[styles.bottomNav, isScannerDarkMode && styles.bottomNavDark]}
+        style={[
+          styles.bottomNav,
+          effectiveDarkChrome && styles.bottomNavDark,
+          isDark &&
+            !isScannerDarkMode && {
+              backgroundColor: colors.paperWhite,
+              borderTopColor: colors.crestRule,
+            },
+        ]}
         accessibilityRole="tablist"
         testID="hub-bottom-nav"
       >
         {TAB_ITEMS.map((item) => {
-          const isActive = route.tab === item.id;
+          const isActive =
+            overlayView === 'none' &&
+            (route.tab === item.id ||
+              (item.id === 'orgs' && route.tab === 'department'));
           const unreadSuffix =
             item.id === 'keys' && unreadAlertsCount > 0
               ? `, ${unreadAlertsCount} unread alerts`
               : '';
           const iconColor = isActive
-            ? isScannerDarkMode
+            ? effectiveDarkChrome
               ? CCS_CREST_COLORS.scannerBeam
               : CCS_CREST_COLORS.circuitBlue
-            : isScannerDarkMode
+            : effectiveDarkChrome
               ? CCS_CREST_COLORS.darkInkMuted
               : CCS_CREST_COLORS.inkMuted;
           return (
@@ -1289,7 +1548,7 @@ export function MyCcsHubScreen({
                   styles.tabIconPill,
                   {
                     backgroundColor: isActive
-                      ? isScannerDarkMode
+                      ? effectiveDarkChrome
                         ? 'rgba(56, 189, 248, 0.16)'
                         : CCS_CREST_COLORS.circuitTint
                       : 'transparent',
@@ -1311,9 +1570,9 @@ export function MyCcsHubScreen({
               <Text
                 style={[
                   styles.tabLabel,
-                  isScannerDarkMode && styles.tabLabelDark,
+                  effectiveDarkChrome && styles.tabLabelDark,
                   isActive &&
-                    (isScannerDarkMode
+                    (effectiveDarkChrome
                       ? styles.tabLabelActiveDark
                       : styles.tabLabelActive),
                 ]}
@@ -1378,10 +1637,24 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
+  heroIconButton: {
+    minWidth: CCS_CREST_SIZES.minTouchHeight,
+    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    borderRadius: CCS_CREST_RADII.pill,
+    backgroundColor: CCS_CREST_COLORS.heroFrostBg,
+    borderWidth: 1.25,
+    borderColor: CCS_CREST_COLORS.heroFrostBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroIconButtonActive: {
+    backgroundColor: 'rgba(255, 255, 255, 0.28)',
+    borderColor: CCS_CREST_COLORS.paperWhite,
+  },
   heroAvatarButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    minWidth: CCS_CREST_SIZES.minTouchHeight,
+    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    borderRadius: CCS_CREST_RADII.pill,
     backgroundColor: CCS_CREST_COLORS.heroFrostBg,
     borderWidth: 1.25,
     borderColor: CCS_CREST_COLORS.heroFrostBorder,
@@ -1479,7 +1752,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: CCS_CREST_COLORS.crestRule,
     flexDirection: 'row',
-    paddingHorizontal: 6,
+    paddingHorizontal: 10,
     paddingTop: 8,
     paddingBottom: CCS_CREST_SAFE_AREA.bottom + 6,
     ...CCS_CREST_SHADOWS.bottomNav,
@@ -1493,25 +1766,25 @@ const styles = StyleSheet.create({
   },
   tabButton: {
     flex: 1,
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    minHeight: 48,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
+    gap: 4,
   },
   tabButtonPressed: {
     opacity: CCS_CREST_INTERACTION.pressedOpacity,
   },
   tabIconPill: {
     position: 'relative',
-    width: 44,
-    height: 30,
-    borderRadius: 15,
+    width: 52,
+    height: 32,
+    borderRadius: 16,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },
   tabLabel: {
-    fontSize: 10.5,
+    fontSize: 11.5,
     fontWeight: '600',
     color: CCS_CREST_COLORS.inkMuted,
   },

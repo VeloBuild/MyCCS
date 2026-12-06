@@ -9,7 +9,12 @@ export interface SupabaseEdgeRuntimeEnv {
 }
 
 export type JwtClaimValidationResult =
-  | { ok: true; sub: string }
+  | {
+      ok: true;
+      sub: string;
+      sessionId?: string | null;
+      aal?: 'aal1' | 'aal2' | null;
+    }
   | { ok: false; message: string };
 
 export type BoundedBodyReadResult =
@@ -22,12 +27,28 @@ export type EdgeJsonResponder = (
   headers?: Record<string, string>
 ) => Response;
 
+export type EdgeSessionAccessStatus = 'ok' | 'session_revoked' | 'mfa_required';
+
+export type EdgeSessionVerifier = (
+  userId: string,
+  sessionId: string | null,
+  aal: 'aal1' | 'aal2' | null
+) => Promise<boolean | EdgeSessionAccessStatus>;
+
+export interface EdgeSessionRpcClientLike {
+  rpc(
+    fn: string,
+    params?: Record<string, unknown>
+  ): PromiseLike<{ data: unknown; error: { message?: string } | null }>;
+}
+
 export interface EdgeAuthOptions {
   allowedMethod: string;
   allowedOrigins: readonly string[];
   supabaseUrl: string;
   expectedJwtIssuer?: string;
   verifyUser: (accessToken: string) => Promise<{ id: string; email?: string } | null>;
+  verifyActiveSession?: EdgeSessionVerifier;
   nowSeconds?: () => number;
   defaultResponseHeaders?: Record<string, string>;
 }
@@ -37,6 +58,8 @@ export type EdgeAuthResult =
       ok: true;
       userId: string;
       email?: string;
+      sessionId: string | null;
+      aal: 'aal1' | 'aal2' | null;
       origin: string | null;
       json: EdgeJsonResponder;
     }
@@ -44,6 +67,8 @@ export type EdgeAuthResult =
 
 const BASE64URL_SEGMENT_REGEX = /^[A-Za-z0-9_-]+$/;
 const BEARER_HEADER_REGEX = /^bearer\s+(\S+)$/i;
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function extractBearerToken(authHeader: string | null): string | null {
   if (!authHeader) {
@@ -205,7 +230,44 @@ export function validateJwtClaims(
     return { ok: false, message: 'Token is missing subject claim.' };
   }
 
-  return { ok: true, sub: claims.sub.trim() };
+  const result: Extract<JwtClaimValidationResult, { ok: true }> = {
+    ok: true,
+    sub: claims.sub.trim(),
+  };
+
+  if (Object.prototype.hasOwnProperty.call(claims, 'session_id')) {
+    const rawSessionId =
+      typeof claims.session_id === 'string' ? claims.session_id.trim() : '';
+    result.sessionId = UUID_REGEX.test(rawSessionId)
+      ? rawSessionId.toLowerCase()
+      : null;
+  }
+
+  if (Object.prototype.hasOwnProperty.call(claims, 'aal')) {
+    result.aal =
+      claims.aal === 'aal1' || claims.aal === 'aal2' ? claims.aal : null;
+  }
+
+  return result;
+}
+
+export function createEdgeSessionVerifier(
+  rpcClient: EdgeSessionRpcClientLike
+): EdgeSessionVerifier {
+  return async (userId, sessionId, aal): Promise<EdgeSessionAccessStatus> => {
+    const { data, error } = await rpcClient.rpc('verify_edge_session_access', {
+      p_user_id: userId,
+      p_session_id: sessionId,
+      p_aal: aal,
+    });
+    if (error) {
+      throw new Error(error.message ?? 'Failed to verify active session.');
+    }
+    if (data === 'ok' || data === 'mfa_required' || data === 'session_revoked') {
+      return data;
+    }
+    throw new Error('Unexpected verify_edge_session_access response.');
+  };
 }
 
 export async function authenticateEdgeRequest(
@@ -292,10 +354,53 @@ export async function authenticateEdgeRequest(
     return { ok: false, response: json({ error: 'Token subject mismatch.' }, 401) };
   }
 
+  const sessionId = claimsResult.sessionId ?? null;
+  const aal = claimsResult.aal ?? null;
+
+  if (opts.verifyActiveSession) {
+    let sessionStatus: boolean | EdgeSessionAccessStatus;
+    try {
+      sessionStatus = await opts.verifyActiveSession(userId, sessionId, aal);
+    } catch {
+      return {
+        ok: false,
+        response: json({ error: 'Unable to verify active session.' }, 500),
+      };
+    }
+
+    if (sessionStatus === 'mfa_required') {
+      return {
+        ok: false,
+        response: json(
+          {
+            error: 'Two-factor authentication verification required.',
+            code: 'mfa_required',
+          },
+          403
+        ),
+      };
+    }
+
+    if (sessionStatus !== true && sessionStatus !== 'ok') {
+      return {
+        ok: false,
+        response: json(
+          {
+            error: 'Session revoked: signed in on another device.',
+            code: 'session_revoked',
+          },
+          401
+        ),
+      };
+    }
+  }
+
   return {
     ok: true,
     userId,
     email: verifiedUser.email,
+    sessionId,
+    aal,
     origin,
     json,
   };

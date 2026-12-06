@@ -18,7 +18,10 @@ import {
   type DecryptedCertificationKey,
   type Notification,
 } from '../../shared/gmetrix';
-import { CertificationsAndKeysView } from '../../src/components/CertificationsAndKeysView';
+import {
+  CertificationsAndKeysView,
+  groupCertificationsByProvider,
+} from '../../src/components/CertificationsAndKeysView';
 import * as supabaseLib from '../../src/lib/supabase';
 import { MyCcsHubScreen } from '../../src/screens/MyCcsHubScreen';
 import {
@@ -958,6 +961,79 @@ describe('spec-05-gmetrix-csv-and-push (SCRUM-14) — Mobile Keys, Alerts & Push
       expect(view.getByTestId('notifications-error-banner')).toBeTruthy();
       expect(view.getByTestId('notifications-empty')).toBeTruthy();
     });
+
+    it('uses generalized Access Key terminology and renders adaptive provider dividers in Directory', async () => {
+      const groupedCerts: Certification[] = [
+        ...SAMPLE_CERTIFICATIONS.filter((c) => c.is_active),
+        {
+          id: '44444444-4444-4444-8444-444444444444',
+          title: 'CCNP Enterprise Core',
+          provider: ' cisco ',
+          description: 'Advanced enterprise networking track.',
+          is_active: true,
+          created_at: '2026-11-03T00:00:00.000Z',
+        },
+      ];
+
+      expect(groupCertificationsByProvider(groupedCerts).map((g) => ({
+        key: g.key,
+        provider: g.provider,
+        count: g.items.length,
+      }))).toEqual([
+        { key: 'cisco', provider: 'Cisco', count: 2 },
+        { key: 'comptia', provider: 'CompTIA', count: 1 },
+      ]);
+
+      const view = await render(
+        createElement(CertificationsAndKeysView, {
+          section: 'my_keys',
+          certifications: groupedCerts,
+          keys: [],
+          notifications: SAMPLE_NOTIFICATIONS,
+          onSelectSection: jest.fn(),
+          onMarkKeyViewed: jest.fn(),
+          onOpenNotification: jest.fn(),
+        })
+      );
+
+      expect(view.getByText('No access keys assigned yet')).toBeTruthy();
+
+      await view.rerender(
+        createElement(CertificationsAndKeysView, {
+          section: 'notifications',
+          certifications: groupedCerts,
+          keys: [],
+          notifications: SAMPLE_NOTIFICATIONS,
+          onSelectSection: jest.fn(),
+          onMarkKeyViewed: jest.fn(),
+          onOpenNotification: jest.fn(),
+        })
+      );
+      expect(view.getByText('Access Key')).toBeTruthy();
+
+      await view.rerender(
+        createElement(CertificationsAndKeysView, {
+          section: 'directory',
+          certifications: groupedCerts,
+          keys: [],
+          notifications: SAMPLE_NOTIFICATIONS,
+          onSelectSection: jest.fn(),
+          onMarkKeyViewed: jest.fn(),
+          onOpenNotification: jest.fn(),
+        })
+      );
+
+      const ciscoDivider = view.getByTestId('certification-provider-divider-cisco');
+      const comptiaDivider = view.getByTestId('certification-provider-divider-comptia');
+      expect(within(ciscoDivider).getByText('Cisco')).toBeTruthy();
+      expect(within(ciscoDivider).getByText('2')).toBeTruthy();
+      expect(within(comptiaDivider).getByText('CompTIA')).toBeTruthy();
+      expect(within(comptiaDivider).getByText('1')).toBeTruthy();
+
+      const ciscoGroup = view.getByTestId('certification-provider-group-cisco');
+      expect(within(ciscoGroup).getByText('CCNA Switching and Routing')).toBeTruthy();
+      expect(within(ciscoGroup).getByText('CCNP Enterprise Core')).toBeTruthy();
+    });
   });
 
   describe('<MyCcsHubScreen /> Keys tab, Alerts, Deep Links & Push Sync', () => {
@@ -1174,7 +1250,11 @@ describe('spec-05-gmetrix-csv-and-push (SCRUM-14) — Mobile Keys, Alerts & Push
       expect(screen.queryByTestId(`cert-key-item-${KEY_NEW_ID}`)).toBeNull();
 
       onFetchMyCertificationKeys.mockResolvedValueOnce(SAMPLE_KEYS);
-      await fireEvent.press(screen.getByTestId('hub-refresh-button'));
+      await act(async () => {
+        screen
+          .getByTestId('certifications-and-keys-view')
+          .props.refreshControl.props.onRefresh();
+      });
       await waitFor(() => {
         expect(screen.getByTestId(`cert-key-item-${KEY_NEW_ID}`)).toBeTruthy();
       });
@@ -1524,7 +1604,11 @@ describe('spec-05-gmetrix-csv-and-push (SCRUM-14) — Mobile Keys, Alerts & Push
 
       feedRefreshState.notifications.unshift({ ...SAMPLE_NOTIFICATIONS[0] });
 
-      await fireEvent.press(feedScreen.getByTestId('hub-refresh-button'));
+      await act(async () => {
+        feedScreen
+          .getByTestId('announcements-feed-view')
+          .props.refreshControl.props.onRefresh();
+      });
       await waitFor(() => {
         expect(
           within(feedScreen.getByTestId('tab-keys-unread-badge')).getByText('1')

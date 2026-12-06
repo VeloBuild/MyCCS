@@ -72,7 +72,7 @@ function extractEdgeErrorMessage(payload: unknown, status: number): string {
       return record.message.trim();
     }
   }
-  return `Failed to import GMetrix keys (HTTP ${status}).`;
+  return `Failed to import access keys (HTTP ${status}).`;
 }
 
 export async function listCertifications(client: SupabaseClient): Promise<Certification[]> {
@@ -157,12 +157,12 @@ export async function uploadGMetrixCsvBatch({
 
   const accessToken = sessionData.session?.access_token?.trim();
   if (!accessToken) {
-    throw new Error('Your admin session expired. Sign in again to upload GMetrix keys.');
+    throw new Error('Your admin session expired. Sign in again to upload access keys.');
   }
 
   const formData = new FormData();
   formData.append('certification_id', validCertificationId);
-  formData.append('file', file, file.name || 'gmetrix-keys.csv');
+  formData.append('file', file, file.name || 'access-keys.csv');
 
   const endpoint = `${supabaseUrl.trim().replace(/\/+$/, '')}/functions/v1/import-gmetrix-keys`;
   const response = await fetchFn(endpoint, {
@@ -224,7 +224,7 @@ export function downloadRejectedRowsCsv(batchId: string, rejectedRowsCsv: string
 
   const link = document.createElement('a');
   link.href = objectUrl;
-  link.download = `gmetrix-rejected-rows-${shortBatchId}.csv`;
+  link.download = `access-keys-rejected-rows-${shortBatchId}.csv`;
   link.style.display = 'none';
   document.body.appendChild(link);
   link.click();

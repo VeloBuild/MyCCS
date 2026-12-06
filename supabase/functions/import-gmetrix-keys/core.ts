@@ -4,6 +4,7 @@ import {
   resolveExpectedJwtIssuer,
   resolveSupabaseRuntimeEnv,
   validateJwtClaims,
+  type EdgeSessionVerifier,
   type JwtClaimValidationResult,
   type SupabaseEdgeRuntimeEnv,
 } from '../_shared/edge-auth';
@@ -156,6 +157,7 @@ export interface ImportGMetrixKeysDeps {
   expectedJwtIssuer?: string;
   allowedOrigins: readonly string[];
   verifyUser: (accessToken: string) => Promise<{ id: string; email?: string } | null>;
+  verifyActiveSession?: EdgeSessionVerifier;
   loadCallerProfile: (userId: string) => Promise<CallerProfileRecord>;
   loadCertification: (certificationId: string) => Promise<CertificationRecord | null>;
   loadCryptoSecrets: () => Promise<GMetrixCryptoSecrets | null>;
@@ -737,6 +739,7 @@ export async function handleImportGMetrixKeysRequest(
     supabaseUrl: deps.supabaseUrl,
     expectedJwtIssuer: deps.expectedJwtIssuer,
     verifyUser: deps.verifyUser,
+    verifyActiveSession: deps.verifyActiveSession,
     nowSeconds: deps.nowSeconds,
   });
   if (!auth.ok) {
@@ -753,7 +756,7 @@ export async function handleImportGMetrixKeysRequest(
 
   if (!callerProfile.active || callerProfile.role !== 'admin') {
     return json(
-      { error: 'Only active Department Admins may import GMetrix certification keys.' },
+      { error: 'Only active Department Admins may import certification access keys.' },
       403
     );
   }
@@ -979,7 +982,7 @@ export async function handleImportGMetrixKeysRequest(
       deepLink: GMETRIX_MY_KEYS_DEEP_LINK,
     });
   } catch {
-    return json({ error: 'Failed to commit GMetrix key batch.' }, 500);
+    return json({ error: 'Failed to commit access key batch.' }, 500);
   }
 
   const committedHashSet = new Set(commitResult.committedHashes);

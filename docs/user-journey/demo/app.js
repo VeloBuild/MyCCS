@@ -86,7 +86,7 @@
     {
       id: 's3', persona: 'student', num: 3, stage: 'Discover', title: 'Home feed', fr: 'FR-DEPT-02 · FR-CERT-05',
       desc: 'Department-wide and joined-org announcements with expiry dates, registered event shortcuts, and a content-free key-ready alert linking to My Keys.',
-      hints: ['Filter announcements by All, Department, or My orgs', 'Tap the GMetrix alert banner to jump directly to My Keys']
+      hints: ['Filter announcements by All, Department, or My orgs', 'Tap the Access Key alert banner to jump directly to My Keys']
     },
     {
       id: 's4', persona: 'student', num: 4, stage: 'Discover', title: 'Org page + sub-orgs', fr: 'FR-ORG-01/02',
@@ -110,8 +110,8 @@
     },
     {
       id: 's8', persona: 'student', num: 8, stage: 'Certify', title: 'My Keys & Directory', fr: 'FR-CERT-01/05',
-      desc: 'GMetrix keys remain masked until explicitly revealed inside the authenticated view; push alerts never carry raw keys. Certification directory below.',
-      hints: ['Click "Reveal key" to unmask the GMetrix code', 'Click "Copy key" or switch between My Keys and Directory']
+      desc: 'Access keys remain masked until explicitly revealed inside the authenticated view; push alerts never carry raw keys. Certification directory below.',
+      hints: ['Click "Reveal key" to unmask the access code', 'Click "Copy key" or switch between My Keys and Directory']
     },
     {
       id: 's9', persona: 'student', num: 9, stage: 'Feedback', title: 'Post-event evaluation', fr: 'FR-FORM-02',
@@ -480,7 +480,7 @@
             <button type="button" class="key-alert" data-nav="s8">
               <span class="key-alert-icon">${ICONS.key}</span>
               <span style="flex:1;min-width:0;">
-                <span style="display:block;font-size:14px;font-weight:700;color:var(--ink-primary);">Your GMetrix key is ready</span>
+                <span style="display:block;font-size:14px;font-weight:700;color:var(--ink-primary);">Your access key is ready</span>
                 <span style="display:block;font-size:12.5px;color:var(--ink-secondary);margin-top:2px;">MOS Excel · open My Keys to view</span>
               </span>
               <span style="color:var(--brand);">${ICONS.chevron}</span>
@@ -1607,7 +1607,7 @@
       return;
     }
     if (target.id === 'notifBellBtn') {
-      showToast('1 unread: Your GMetrix key is ready (no raw key in push)');
+      showToast('1 unread: Your access key is ready (no raw key in push)');
       return;
     }
     if (target.dataset.feedFilter) {
@@ -1690,7 +1690,7 @@
     if (target.dataset.copyKey) {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(target.dataset.copyKey)
-          .then(() => showToast('GMetrix key copied to clipboard'))
+          .then(() => showToast('Access key copied to clipboard'))
           .catch(() => showToast('Clipboard unavailable — tap Reveal key to copy manually'));
       } else {
         showToast('Clipboard unavailable — tap Reveal key to copy manually');

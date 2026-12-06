@@ -1,15 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
 import * as Brightness from 'expo-brightness';
 import type { PublicProfileDto } from '../../shared/auth';
+import { SignupRequestSchema } from '../../shared/auth';
 import type { MobileHubRoute } from '../../shared/dept-org';
 import {
   BellIcon,
@@ -20,17 +25,22 @@ import {
   FlipIcon,
   KeyIcon,
   LogOutIcon,
+  PencilIcon,
   QrMatrixSvg,
+  SettingsIcon,
   ShieldIcon,
   SunIcon,
 } from './AppIcons';
 import { Lanyard, type LanyardHandle } from './Lanyard';
 import { AnimatedPressable } from './MotionPrimitives';
 import {
+  buildRefreshControl,
   CurvedHeroHeader,
   SegmentedControl,
   StatStripCard,
 } from './UiPrimitives';
+import { useAppPreferences } from '../theme/appPreferences';
+import { formatUserFacingError } from '../utils/userFacingError';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
@@ -55,8 +65,221 @@ export interface IdentityCardProps {
   busy: boolean;
   errorMessage: string | null;
   onSignOut: () => void;
+  onUpdateProfileName?: (fullName: string) => Promise<PublicProfileDto>;
   stats?: IdentityHubStats;
   onNavigateTab?: (tab: MobileHubRoute['tab']) => void;
+  onOpenSettings?: () => void;
+  hideHeader?: boolean;
+  refreshing?: boolean;
+  onRefresh?: () => void;
+  onCollapseChange?: (collapsed: boolean) => void;
+}
+
+const FullNameInputSchema = SignupRequestSchema.shape.fullName;
+
+export function ProfileHeroContent({
+  profile,
+  onUpdateProfileName,
+}: {
+  profile: PublicProfileDto;
+  onUpdateProfileName?: (fullName: string) => Promise<PublicProfileDto>;
+}) {
+  const { colors, isDark } = useAppPreferences();
+  const accentColor = isDark ? colors.circuitBlue : colors.heroBlue;
+  const initial = getProfileInitial(profile.fullName);
+  const [editNameVisible, setEditNameVisible] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
+  const [nameBusy, setNameBusy] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
+
+  const closeEditName = () => {
+    if (!nameBusy) {
+      setEditNameVisible(false);
+    }
+  };
+
+  const openEditName = () => {
+    setNameDraft(profile.fullName);
+    setNameError(null);
+    setEditNameVisible(true);
+  };
+
+  const handleSaveName = async () => {
+    if (!onUpdateProfileName || nameBusy) {
+      return;
+    }
+    const parsed = FullNameInputSchema.safeParse(nameDraft);
+    if (!parsed.success) {
+      setNameError(
+        parsed.error.issues[0]?.message ?? 'Please enter your full name.'
+      );
+      return;
+    }
+    if (parsed.data === profile.fullName) {
+      setEditNameVisible(false);
+      return;
+    }
+    setNameBusy(true);
+    setNameError(null);
+    try {
+      await onUpdateProfileName(parsed.data);
+      setEditNameVisible(false);
+    } catch (err) {
+      setNameError(
+        formatUserFacingError(
+          err,
+          'We could not update your name. Please try again.'
+        )
+      );
+    } finally {
+      setNameBusy(false);
+    }
+  };
+
+  return (
+    <View style={styles.heroCenter}>
+      <Text style={styles.heroTopLabel}>Profile</Text>
+      <View style={styles.avatarRing} accessibilityElementsHidden>
+        <Text style={styles.avatarLetter}>{initial}</Text>
+      </View>
+      {onUpdateProfileName ? (
+        <AnimatedPressable
+          style={({ pressed }) => [
+            styles.heroNameRow,
+            pressed && styles.heroNameRowPressed,
+          ]}
+          onPress={openEditName}
+          accessibilityRole="button"
+          accessibilityLabel={`Edit name, currently ${profile.fullName}`}
+          testID="profile-edit-name-button"
+        >
+          <Text style={styles.heroName} numberOfLines={2}>
+            {profile.fullName}
+          </Text>
+          <View style={styles.heroNameEditBadge}>
+            <PencilIcon size={13} color={CCS_CREST_COLORS.paperWhite} />
+          </View>
+        </AnimatedPressable>
+      ) : (
+        <Text style={styles.heroName} numberOfLines={2}>
+          {profile.fullName}
+        </Text>
+      )}
+      <Text style={styles.heroEmail}>{profile.email}</Text>
+
+      <Modal
+        visible={editNameVisible}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={closeEditName}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.editNameBackdrop}
+        >
+          <AnimatedPressable
+            style={styles.editNameBackdropTouchable}
+            onPress={closeEditName}
+            accessibilityRole="button"
+            accessibilityLabel="Close name editor"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
+            <View />
+          </AnimatedPressable>
+          <View
+            style={[styles.editNameCard, { backgroundColor: colors.paperWhite }]}
+            testID="edit-name-modal"
+          >
+            <Text style={[styles.editNameTitle, { color: colors.inkPrimary }]}>
+              Edit name
+            </Text>
+            <Text
+              style={[styles.editNameSubtitle, { color: colors.inkSecondary }]}
+            >
+              Shown on your profile and digital ID.
+            </Text>
+            <TextInput
+              value={nameDraft}
+              onChangeText={(next) => {
+                setNameDraft(next);
+                if (nameError) {
+                  setNameError(null);
+                }
+              }}
+              style={[
+                styles.editNameInput,
+                {
+                  backgroundColor: colors.inputBg,
+                  borderColor: nameError
+                    ? colors.absentCrimson
+                    : colors.crestRule,
+                  color: colors.inkPrimary,
+                },
+              ]}
+              placeholderTextColor={colors.inkMuted}
+              editable={!nameBusy}
+              maxLength={120}
+              autoCapitalize="words"
+              autoComplete="name"
+              textContentType="name"
+              returnKeyType="done"
+              onSubmitEditing={() => void handleSaveName()}
+              accessibilityLabel="Full name"
+              testID="edit-name-input"
+            />
+            {nameError ? (
+              <Text
+                style={[styles.editNameError, { color: colors.absentCrimson }]}
+                testID="edit-name-error"
+              >
+                {nameError}
+              </Text>
+            ) : null}
+            <View style={styles.editNameActions}>
+              <AnimatedPressable
+                style={({ pressed }) => [
+                  styles.editNameSecondaryButton,
+                  pressed && styles.utilityButtonPressed,
+                ]}
+                onPress={closeEditName}
+                disabled={nameBusy}
+                accessibilityRole="button"
+                testID="edit-name-cancel-button"
+              >
+                <Text
+                  style={[
+                    styles.editNameCancelText,
+                    { color: colors.inkSecondary },
+                  ]}
+                >
+                  Cancel
+                </Text>
+              </AnimatedPressable>
+              <AnimatedPressable
+                style={({ pressed }) => [
+                  styles.editNamePrimaryButton,
+                  { backgroundColor: accentColor },
+                  nameBusy && styles.editNameButtonDisabled,
+                  pressed && !nameBusy && styles.utilityButtonPressed,
+                ]}
+                onPress={() => void handleSaveName()}
+                disabled={nameBusy}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: nameBusy }}
+                testID="edit-name-save-button"
+              >
+                <Text style={styles.editNameSaveText}>
+                  {nameBusy ? 'Saving...' : 'Save'}
+                </Text>
+              </AnimatedPressable>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+    </View>
+  );
 }
 
 function getProfileInitial(fullName: string): string {
@@ -73,15 +296,26 @@ function FlatDigitalPassCard({
   flipped: boolean;
   large?: boolean;
 }) {
+  const { colors, isDark } = useAppPreferences();
+  const accentColor = isDark ? colors.circuitBlue : colors.heroBlue;
   const qrSize = large ? 228 : 188;
   const roleLabel = profile.role.toUpperCase();
 
   return (
     <View
-      style={[styles.flatPassCard, large && styles.flatPassCardLarge]}
+      style={[
+        styles.flatPassCard,
+        { backgroundColor: colors.paperWhite, borderColor: colors.crestRule },
+        large && styles.flatPassCardLarge,
+      ]}
       testID={large ? 'pass-2d-fullscreen-card' : 'pass-2d-card'}
     >
-      <View style={styles.flatPassHeader}>
+      <View
+        style={[
+          styles.flatPassHeader,
+          { backgroundColor: colors.crestNavy },
+        ]}
+      >
         <View style={styles.crestAccentBar} accessibilityElementsHidden>
           <View style={styles.crestCyanBar} />
           <View style={styles.crestGoldBar} />
@@ -103,35 +337,72 @@ function FlatDigitalPassCard({
       <View style={styles.flatPassBody}>
         {flipped ? (
           <View style={styles.flatPassBack} testID="pass-2d-back">
-            <View style={styles.flatBackIconTile} accessibilityElementsHidden>
-              <ShieldIcon size={24} color={CCS_CREST_COLORS.heroBlue} />
+            <View
+              style={[
+                styles.flatBackIconTile,
+                { backgroundColor: colors.circuitTint },
+              ]}
+              accessibilityElementsHidden
+            >
+              <ShieldIcon size={24} color={accentColor} />
             </View>
-            <Text style={styles.flatBackTitle}>Verified Offline Pass</Text>
-            <Text style={styles.flatBackCopy}>
+            <Text style={[styles.flatBackTitle, { color: colors.inkPrimary }]}>
+              Verified Offline Pass
+            </Text>
+            <Text style={[styles.flatBackCopy, { color: colors.inkSecondary }]}>
               This permanent QR carries an HMAC-signed opaque token with zero
               raw Student ID or personal data inside the barcode.
             </Text>
-            <View style={styles.flatBackMetaGrid}>
+            <View
+              style={[
+                styles.flatBackMetaGrid,
+                { borderTopColor: colors.crestRule },
+              ]}
+            >
               <View style={styles.flatBackMetaCell}>
-                <Text style={styles.flatMetaMicro}>ROLE</Text>
-                <Text style={styles.flatMetaValue}>{roleLabel}</Text>
+                <Text
+                  style={[styles.flatMetaMicro, { color: colors.inkMuted }]}
+                >
+                  ROLE
+                </Text>
+                <Text
+                  style={[styles.flatMetaValue, { color: colors.inkPrimary }]}
+                >
+                  {roleLabel}
+                </Text>
               </View>
               <View style={styles.flatBackMetaCell}>
-                <Text style={styles.flatMetaMicro}>MODE</Text>
-                <Text style={styles.flatMetaValue}>2D Lightweight</Text>
+                <Text
+                  style={[styles.flatMetaMicro, { color: colors.inkMuted }]}
+                >
+                  MODE
+                </Text>
+                <Text
+                  style={[styles.flatMetaValue, { color: colors.inkPrimary }]}
+                >
+                  2D Lightweight
+                </Text>
               </View>
               <View style={styles.flatBackMetaCell}>
-                <Text style={styles.flatMetaMicro}>PRIVACY</Text>
-                <Text style={styles.flatMetaValue}>RA 10173</Text>
+                <Text
+                  style={[styles.flatMetaMicro, { color: colors.inkMuted }]}
+                >
+                  PRIVACY
+                </Text>
+                <Text
+                  style={[styles.flatMetaValue, { color: colors.inkPrimary }]}
+                >
+                  RA 10173
+                </Text>
               </View>
             </View>
           </View>
         ) : (
           <View style={styles.flatQrWrap} testID="pass-2d-front">
-            <View style={styles.qrFrame}>
+            <View style={[styles.qrFrame, { borderColor: colors.crestRule }]}>
               <QrMatrixSvg token={profile.qrToken} size={qrSize} />
             </View>
-            <Text style={styles.flatQrCaption}>
+            <Text style={[styles.flatQrCaption, { color: colors.inkMuted }]}>
               Show this code to an officer to check in or out
             </Text>
           </View>
@@ -146,9 +417,26 @@ export function IdentityCard({
   busy,
   errorMessage,
   onSignOut,
+  onUpdateProfileName,
   stats,
   onNavigateTab,
+  onOpenSettings,
+  hideHeader = false,
+  refreshing = false,
+  onRefresh,
+  onCollapseChange,
 }: IdentityCardProps) {
+  const { colors, isDark } = useAppPreferences();
+  const accentColor = isDark ? colors.circuitBlue : colors.heroBlue;
+  const primaryActionBg = isDark ? colors.circuitBlue : colors.heroBlue;
+  const primaryActionPressedBg = isDark
+    ? colors.circuitBlueDeep
+    : colors.heroBlueDeep;
+  const primaryActionInk = isDark ? '#081426' : CCS_CREST_COLORS.paperWhite;
+  const cardSurfaceStyle = {
+    backgroundColor: colors.paperWhite,
+    borderColor: colors.crestRule,
+  };
   const inlineLanyardRef = useRef<LanyardHandle | null>(null);
   const fullScreenLanyardRef = useRef<LanyardHandle | null>(null);
   const previousBrightnessRef = useRef<number | null>(null);
@@ -158,6 +446,27 @@ export function IdentityCard({
   const [flipped, setFlipped] = useState(false);
   const [maxBrightness, setMaxBrightness] = useState(false);
   const [lanyardDragging, setLanyardDragging] = useState(false);
+  const collapsedRef = useRef(false);
+  const collapseCooldownRef = useRef(0);
+  // Collapse once scrolled past the threshold; expand only when scrolled fully
+  // back to the top. The collapse relayouts the scroll view (the header shrinks),
+  // so ignore scroll events for the morph's duration to avoid a shrink/grow loop.
+  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (!onCollapseChange) {
+      return;
+    }
+    const now = Date.now();
+    if (now < collapseCooldownRef.current) {
+      return;
+    }
+    const y = event.nativeEvent.contentOffset.y;
+    const next = collapsedRef.current ? y > 2 : y > 40;
+    if (next !== collapsedRef.current) {
+      collapsedRef.current = next;
+      collapseCooldownRef.current = now + 320;
+      onCollapseChange(next);
+    }
+  };
 
   // Respect system Reduce Motion preference by keeping lightweight 2D card active
   useEffect(() => {
@@ -265,9 +574,18 @@ export function IdentityCard({
 
   return (
     <ScrollView
-      style={styles.screen}
-      contentContainerStyle={styles.scrollContent}
+      style={[
+        styles.screen,
+        { backgroundColor: hideHeader ? 'transparent' : colors.crestCanvas },
+      ]}
+      contentContainerStyle={[
+        styles.scrollContent,
+        hideHeader && styles.scrollContentEmbedded,
+      ]}
       scrollEnabled={!lanyardDragging}
+      refreshControl={buildRefreshControl(refreshing, onRefresh)}
+      onScroll={onCollapseChange ? handleScroll : undefined}
+      scrollEventThrottle={16}
       testID="identity-card"
     >
       {/* Screen-reader & test accessible QR token without cluttering the QR badge */}
@@ -279,32 +597,49 @@ export function IdentityCard({
         {profile.qrToken}
       </Text>
 
-      <CurvedHeroHeader>
-        <View style={styles.heroCenter}>
-          <Text style={styles.heroTopLabel}>Profile</Text>
-          <View style={styles.avatarRing} accessibilityElementsHidden>
-            <Text style={styles.avatarLetter}>{initial}</Text>
-          </View>
-          <Text style={styles.heroName}>{profile.fullName}</Text>
-          <Text style={styles.heroEmail}>{profile.email}</Text>
-        </View>
-      </CurvedHeroHeader>
+      {!hideHeader ? (
+        <CurvedHeroHeader>
+          <ProfileHeroContent
+            profile={profile}
+            onUpdateProfileName={onUpdateProfileName}
+          />
+        </CurvedHeroHeader>
+      ) : null}
 
       <View style={styles.bodyColumn}>
-        <StatStripCard items={statItems} style={styles.statOverlap} />
+        <StatStripCard
+          items={statItems}
+          style={hideHeader ? styles.statOverlapFlush : styles.statOverlap}
+        />
 
-        <View style={styles.passCard}>
+        <View style={[styles.passCard, cardSurfaceStyle]}>
           <View style={styles.passHeader}>
             <View style={styles.passHeaderText}>
-              <Text style={styles.passMicroLabel}>PERMANENT QR PASS</Text>
-              <Text style={styles.passSubLabel}>
+              <Text style={[styles.passMicroLabel, { color: colors.inkMuted }]}>
+                PERMANENT QR PASS
+              </Text>
+              <Text
+                style={[styles.passSubLabel, { color: colors.inkSecondary }]}
+              >
                 {passMode === '3d'
                   ? 'Drag to swing · Tap 3D badge to flip'
                   : 'Lightweight 2D pass · Optimized for any device'}
               </Text>
             </View>
-            <View style={styles.verifiedPill}>
-              <Text style={styles.verifiedPillText}>OFFLINE READY</Text>
+            <View
+              style={[
+                styles.verifiedPill,
+                { backgroundColor: colors.presentEmeraldSoft },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.verifiedPillText,
+                  { color: colors.presentEmerald },
+                ]}
+              >
+                OFFLINE READY
+              </Text>
             </View>
           </View>
 
@@ -319,7 +654,10 @@ export function IdentityCard({
 
           {passMode === '3d' ? (
             <View
-              style={styles.lanyardStage}
+              style={[
+                styles.lanyardStage,
+                { backgroundColor: colors.inputBg },
+              ]}
               onTouchStart={() => setLanyardDragging(true)}
               onTouchEnd={() => setLanyardDragging(false)}
               onTouchCancel={() => setLanyardDragging(false)}
@@ -356,13 +694,20 @@ export function IdentityCard({
             <FlatDigitalPassCard profile={profile} flipped={flipped} />
           )}
 
-          <View style={styles.perforationRule} accessibilityElementsHidden />
+          <View
+            style={[
+              styles.perforationRule,
+              { borderColor: colors.crestRuleStrong },
+            ]}
+            accessibilityElementsHidden
+          />
 
           <View style={styles.lanyardActions}>
             <AnimatedPressable
               containerStyle={styles.actionFlex}
               style={({ pressed }) => [
                 styles.utilityButton,
+                { backgroundColor: colors.circuitTint },
                 pressed && styles.utilityButtonPressed,
               ]}
               onPress={handleFlipPress}
@@ -370,8 +715,8 @@ export function IdentityCard({
               accessibilityState={{ expanded: flipped }}
               testID="lanyard-flip-button"
             >
-              <FlipIcon size={15} color={CCS_CREST_COLORS.heroBlue} />
-              <Text style={styles.utilityButtonText}>
+              <FlipIcon size={15} color={accentColor} />
+              <Text style={[styles.utilityButtonText, { color: accentColor }]}>
                 {flipped ? 'Show QR' : 'Flip card'}
               </Text>
             </AnimatedPressable>
@@ -380,7 +725,11 @@ export function IdentityCard({
               containerStyle={styles.actionFlex}
               style={({ pressed }) => [
                 styles.utilityButton,
-                maxBrightness && styles.utilityButtonActive,
+                { backgroundColor: colors.circuitTint },
+                maxBrightness && [
+                  styles.utilityButtonActive,
+                  { backgroundColor: primaryActionBg },
+                ],
                 pressed && styles.utilityButtonPressed,
               ]}
               onPress={() => void handleToggleBrightness()}
@@ -390,16 +739,16 @@ export function IdentityCard({
             >
               <SunIcon
                 size={15}
-                color={
-                  maxBrightness
-                    ? CCS_CREST_COLORS.paperWhite
-                    : CCS_CREST_COLORS.heroBlue
-                }
+                color={maxBrightness ? primaryActionInk : accentColor}
               />
               <Text
                 style={[
                   styles.utilityButtonText,
-                  maxBrightness && styles.utilityButtonTextActive,
+                  { color: accentColor },
+                  maxBrightness && [
+                    styles.utilityButtonTextActive,
+                    { color: primaryActionInk },
+                  ],
                 ]}
               >
                 {maxBrightness ? 'Max brightness on' : 'Max brightness'}
@@ -411,7 +760,11 @@ export function IdentityCard({
             containerStyle={styles.fullWidth}
             style={({ pressed }) => [
               styles.fullScreenButton,
-              pressed && styles.fullScreenButtonPressed,
+              { backgroundColor: primaryActionBg },
+              pressed && [
+                styles.fullScreenButtonPressed,
+                { backgroundColor: primaryActionPressedBg },
+              ],
             ]}
             onPress={() => {
               setLanyardDragging(false);
@@ -421,8 +774,12 @@ export function IdentityCard({
             accessibilityLabel="Show ID pass in full screen"
             testID="pass-fullscreen-button"
           >
-            <ExpandIcon size={16} color={CCS_CREST_COLORS.paperWhite} />
-            <Text style={styles.fullScreenButtonText}>Show Full Screen</Text>
+            <ExpandIcon size={16} color={primaryActionInk} />
+            <Text
+              style={[styles.fullScreenButtonText, { color: primaryActionInk }]}
+            >
+              Show Full Screen
+            </Text>
           </AnimatedPressable>
         </View>
 
@@ -432,59 +789,120 @@ export function IdentityCard({
               scaleTo={0.985}
               style={({ pressed }) => [
                 styles.menuCard,
+                cardSurfaceStyle,
                 pressed && styles.utilityButtonPressed,
               ]}
               onPress={() => onNavigateTab('events')}
               accessibilityRole="button"
             >
-              <View style={styles.menuIconTile}>
-                <EventsIcon size={18} color={CCS_CREST_COLORS.heroBlue} />
+              <View
+                style={[
+                  styles.menuIconTile,
+                  { backgroundColor: colors.circuitTint },
+                ]}
+              >
+                <EventsIcon size={18} color={accentColor} />
               </View>
-              <Text style={styles.menuLabel}>My Events</Text>
-              <ChevronIcon size={16} color={CCS_CREST_COLORS.inkMuted} />
+              <Text style={[styles.menuLabel, { color: colors.inkPrimary }]}>
+                My Events
+              </Text>
+              <ChevronIcon size={16} color={colors.inkMuted} />
             </AnimatedPressable>
 
             <AnimatedPressable
               scaleTo={0.985}
               style={({ pressed }) => [
                 styles.menuCard,
+                cardSurfaceStyle,
                 pressed && styles.utilityButtonPressed,
               ]}
               onPress={() => onNavigateTab('keys')}
               accessibilityRole="button"
             >
-              <View style={styles.menuIconTile}>
-                <KeyIcon size={18} color={CCS_CREST_COLORS.heroBlue} />
+              <View
+                style={[
+                  styles.menuIconTile,
+                  { backgroundColor: colors.circuitTint },
+                ]}
+              >
+                <KeyIcon size={18} color={accentColor} />
               </View>
-              <Text style={styles.menuLabel}>GMetrix Keys & Alerts</Text>
-              <ChevronIcon size={16} color={CCS_CREST_COLORS.inkMuted} />
+              <Text style={[styles.menuLabel, { color: colors.inkPrimary }]}>
+                Access Keys & Alerts
+              </Text>
+              <ChevronIcon size={16} color={colors.inkMuted} />
             </AnimatedPressable>
 
             <AnimatedPressable
               scaleTo={0.985}
               style={({ pressed }) => [
                 styles.menuCard,
+                cardSurfaceStyle,
                 pressed && styles.utilityButtonPressed,
               ]}
               onPress={() => onNavigateTab('feed')}
               accessibilityRole="button"
             >
-              <View style={styles.menuIconTile}>
-                <BellIcon size={18} color={CCS_CREST_COLORS.heroBlue} />
+              <View
+                style={[
+                  styles.menuIconTile,
+                  { backgroundColor: colors.circuitTint },
+                ]}
+              >
+                <BellIcon size={18} color={accentColor} />
               </View>
-              <Text style={styles.menuLabel}>Announcements</Text>
-              <ChevronIcon size={16} color={CCS_CREST_COLORS.inkMuted} />
+              <Text style={[styles.menuLabel, { color: colors.inkPrimary }]}>
+                Announcements
+              </Text>
+              <ChevronIcon size={16} color={colors.inkMuted} />
             </AnimatedPressable>
+
+            {onOpenSettings ? (
+              <AnimatedPressable
+                scaleTo={0.985}
+                style={({ pressed }) => [
+                  styles.menuCard,
+                  cardSurfaceStyle,
+                  pressed && styles.utilityButtonPressed,
+                ]}
+                onPress={onOpenSettings}
+                accessibilityRole="button"
+                accessibilityLabel="Open settings and preferences"
+                testID="profile-settings-button"
+              >
+                <View
+                  style={[
+                    styles.menuIconTile,
+                    { backgroundColor: colors.circuitTint },
+                  ]}
+                >
+                  <SettingsIcon size={18} color={accentColor} />
+                </View>
+                <Text style={[styles.menuLabel, { color: colors.inkPrimary }]}>
+                  Settings & Preferences
+                </Text>
+                <ChevronIcon size={16} color={colors.inkMuted} />
+              </AnimatedPressable>
+            ) : null}
           </View>
         ) : null}
 
         {errorMessage ? (
           <View
-            style={styles.errorBanner}
+            style={[
+              styles.errorBanner,
+              {
+                backgroundColor: colors.absentCrimsonSoft,
+                borderColor: colors.absentCrimsonBorder,
+              },
+            ]}
             accessibilityRole="alert"
             accessibilityLiveRegion="polite"
           >
-            <Text style={styles.error} testID="error-text">
+            <Text
+              style={[styles.error, { color: colors.absentCrimson }]}
+              testID="error-text"
+            >
               {errorMessage}
             </Text>
           </View>
@@ -494,6 +912,10 @@ export function IdentityCard({
           containerStyle={styles.fullWidth}
           style={({ pressed }) => [
             styles.signOutButton,
+            {
+              backgroundColor: colors.absentCrimsonSoft,
+              borderColor: colors.absentCrimsonBorder,
+            },
             pressed && styles.signOutButtonPressed,
             busy && styles.buttonDisabled,
           ]}
@@ -503,8 +925,10 @@ export function IdentityCard({
           accessibilityState={{ disabled: busy }}
           testID="signout-button"
         >
-          <LogOutIcon size={16} color={CCS_CREST_COLORS.absentCrimson} />
-          <Text style={styles.signOutButtonText}>
+          <LogOutIcon size={16} color={colors.absentCrimson} />
+          <Text
+            style={[styles.signOutButtonText, { color: colors.absentCrimson }]}
+          >
             {busy ? 'Signing out...' : 'Sign Out'}
           </Text>
         </AnimatedPressable>
@@ -517,7 +941,10 @@ export function IdentityCard({
         statusBarTranslucent
         onRequestClose={() => setFullScreen(false)}
       >
-        <View style={styles.modalScreen} testID="pass-fullscreen-modal">
+        <View
+          style={[styles.modalScreen, { backgroundColor: colors.crestCanvas }]}
+          testID="pass-fullscreen-modal"
+        >
           <CurvedHeroHeader compact>
             <View style={styles.modalHeaderRow}>
               <AnimatedPressable
@@ -543,7 +970,7 @@ export function IdentityCard({
           </CurvedHeroHeader>
 
           <View style={styles.modalBody}>
-            <View style={styles.modalModeWrap}>
+            <View style={[styles.modalModeWrap, cardSurfaceStyle]}>
               <SegmentedControl
                 value={passMode}
                 onChange={handleChangePassMode}
@@ -607,6 +1034,7 @@ export function IdentityCard({
                   containerStyle={styles.actionFlex}
                   style={({ pressed }) => [
                     styles.utilityButton,
+                    { backgroundColor: colors.circuitTint },
                     pressed && styles.utilityButtonPressed,
                   ]}
                   onPress={handleFlipPress}
@@ -614,8 +1042,10 @@ export function IdentityCard({
                   accessibilityState={{ expanded: flipped }}
                   testID="modal-lanyard-flip-button"
                 >
-                  <FlipIcon size={15} color={CCS_CREST_COLORS.heroBlue} />
-                  <Text style={styles.utilityButtonText}>
+                  <FlipIcon size={15} color={accentColor} />
+                  <Text
+                    style={[styles.utilityButtonText, { color: accentColor }]}
+                  >
                     {flipped ? 'Show QR' : 'Flip card'}
                   </Text>
                 </AnimatedPressable>
@@ -624,7 +1054,11 @@ export function IdentityCard({
                   containerStyle={styles.actionFlex}
                   style={({ pressed }) => [
                     styles.utilityButton,
-                    maxBrightness && styles.utilityButtonActive,
+                    { backgroundColor: colors.circuitTint },
+                    maxBrightness && [
+                      styles.utilityButtonActive,
+                      { backgroundColor: primaryActionBg },
+                    ],
                     pressed && styles.utilityButtonPressed,
                   ]}
                   onPress={() => void handleToggleBrightness()}
@@ -634,16 +1068,16 @@ export function IdentityCard({
                 >
                   <SunIcon
                     size={15}
-                    color={
-                      maxBrightness
-                        ? CCS_CREST_COLORS.paperWhite
-                        : CCS_CREST_COLORS.heroBlue
-                    }
+                    color={maxBrightness ? primaryActionInk : accentColor}
                   />
                   <Text
                     style={[
                       styles.utilityButtonText,
-                      maxBrightness && styles.utilityButtonTextActive,
+                      { color: accentColor },
+                      maxBrightness && [
+                        styles.utilityButtonTextActive,
+                        { color: primaryActionInk },
+                      ],
                     ]}
                   >
                     {maxBrightness ? 'Max brightness on' : 'Max brightness'}
@@ -665,6 +1099,9 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingBottom: CCS_CREST_SPACING.xxxl,
+  },
+  scrollContentEmbedded: {
+    paddingTop: CCS_CREST_SPACING.md,
   },
   visuallyHidden: {
     position: 'absolute',
@@ -699,11 +1136,101 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: CCS_CREST_COLORS.paperWhite,
   },
+  heroNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 48,
+    paddingHorizontal: 10,
+    borderRadius: 14,
+  },
+  heroNameRowPressed: {
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  heroNameEditBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   heroName: {
     fontSize: 22,
     fontWeight: '800',
     color: CCS_CREST_COLORS.paperWhite,
     textAlign: 'center',
+    flexShrink: 1,
+  },
+  editNameBackdrop: {
+    flex: 1,
+    justifyContent: 'center',
+    paddingHorizontal: CCS_CREST_SPACING.xl,
+    backgroundColor: 'rgba(8, 20, 38, 0.62)',
+  },
+  editNameBackdropTouchable: {
+    ...StyleSheet.absoluteFill,
+  },
+  editNameCard: {
+    borderRadius: CCS_CREST_RADII.lg,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.crestRule,
+    padding: CCS_CREST_SPACING.lg,
+    gap: CCS_CREST_SPACING.sm,
+    ...CCS_CREST_SHADOWS.card,
+  },
+  editNameTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  editNameSubtitle: {
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  editNameInput: {
+    minHeight: 48,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  editNameError: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  editNameActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: CCS_CREST_SPACING.sm,
+    marginTop: CCS_CREST_SPACING.xs,
+  },
+  editNameSecondaryButton: {
+    minHeight: 48,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editNameCancelText: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  editNamePrimaryButton: {
+    minHeight: 48,
+    paddingHorizontal: 20,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editNameButtonDisabled: {
+    opacity: 0.6,
+  },
+  editNameSaveText: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: CCS_CREST_COLORS.paperWhite,
   },
   heroEmail: {
     fontSize: 13,
@@ -720,6 +1247,9 @@ const styles = StyleSheet.create({
   },
   statOverlap: {
     marginTop: -22,
+  },
+  statOverlapFlush: {
+    marginTop: 0,
   },
   passCard: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,

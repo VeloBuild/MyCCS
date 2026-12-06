@@ -16,7 +16,12 @@ interface MockPersona {
 
 interface MockRouteOptions {
   persona?: MockPersona;
+  sessionId?: string;
+  mfaFactorId?: string;
+  mfaExpectedCode?: string;
+  validateSessionReason?: 'ok' | 'session_revoked' | 'mfa_required';
   profileStatus?: number;
+  profileErrorMessage?: string;
   profileNull?: boolean;
   profileDelayMs?: number;
   logoutStatus?: number;
@@ -27,6 +32,9 @@ interface MockCounters {
   logoutRequests: number;
   logoutScopes: Array<string | null>;
   profileRequests: number;
+  claimSessionRequests: number;
+  validateSessionRequests: number;
+  mfaVerifyRequests: number;
 }
 
 function encodeBase64Url(value: string): string {
@@ -38,7 +46,10 @@ function encodeBase64Url(value: string): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 }
 
-function createSyntheticAccessToken(persona: MockPersona): string {
+function createSyntheticAccessToken(
+  persona: MockPersona,
+  extraClaims?: { session_id?: string; aal?: 'aal1' | 'aal2' }
+): string {
   const nowSec = Math.floor(Date.now() / 1000);
   const header = encodeBase64Url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
   const payload = encodeBase64Url(
@@ -49,15 +60,35 @@ function createSyntheticAccessToken(persona: MockPersona): string {
       sub: persona.id,
       email: persona.email,
       role: 'authenticated',
+      ...(extraClaims?.session_id ? { session_id: extraClaims.session_id } : {}),
+      ...(extraClaims?.aal ? { aal: extraClaims.aal } : {}),
     })
   );
   return `${header}.${payload}.synthetic-e2e-signature`;
 }
 
-function createSyntheticSessionPayload(persona: MockPersona) {
+function createSyntheticSessionPayload(
+  persona: MockPersona,
+  options?: { sessionId?: string; aal?: 'aal1' | 'aal2'; mfaFactorId?: string }
+) {
   const nowSec = Math.floor(Date.now() / 1000);
+  const factors = options?.mfaFactorId
+    ? [
+        {
+          id: options.mfaFactorId,
+          friendly_name: 'Admin Authenticator',
+          factor_type: 'totp',
+          status: 'verified',
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        },
+      ]
+    : [];
   return {
-    access_token: createSyntheticAccessToken(persona),
+    access_token: createSyntheticAccessToken(persona, {
+      session_id: options?.sessionId,
+      aal: options?.aal,
+    }),
     token_type: 'bearer',
     expires_in: 3600,
     expires_at: nowSec + 3600,
@@ -70,6 +101,7 @@ function createSyntheticSessionPayload(persona: MockPersona) {
       email_confirmed_at: '2026-01-01T00:00:00Z',
       app_metadata: { provider: 'email', providers: ['email'] },
       user_metadata: { full_name: persona.fullName },
+      factors,
       created_at: '2026-01-01T00:00:00Z',
       updated_at: '2026-01-01T00:00:00Z',
     },
@@ -86,6 +118,10 @@ async function setupSupabaseRoutes(
 ): Promise<MockCounters> {
   const {
     persona,
+    sessionId,
+    mfaFactorId,
+    mfaExpectedCode = '654321',
+    validateSessionReason = 'ok',
     profileStatus = 200,
     profileNull = false,
     profileDelayMs = 0,
@@ -96,6 +132,9 @@ async function setupSupabaseRoutes(
     logoutRequests: 0,
     logoutScopes: [],
     profileRequests: 0,
+    claimSessionRequests: 0,
+    validateSessionRequests: 0,
+    mfaVerifyRequests: 0,
   };
 
   await page.route(`${SUPABASE_TEST_ORIGIN}/**`, async (route) => {
@@ -116,7 +155,101 @@ async function setupSupabaseRoutes(
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify(createSyntheticSessionPayload(persona)),
+        body: JSON.stringify(
+          createSyntheticSessionPayload(persona, {
+            sessionId,
+            aal: mfaFactorId ? 'aal1' : undefined,
+            mfaFactorId,
+          })
+        ),
+      });
+      return;
+    }
+
+    if (
+      mfaFactorId &&
+      url.pathname === `/auth/v1/factors/${mfaFactorId}/challenge` &&
+      request.method() === 'POST'
+    ) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+          type: 'totp',
+          expires_at: Math.floor(Date.now() / 1000) + 300,
+        }),
+      });
+      return;
+    }
+
+    if (
+      mfaFactorId &&
+      url.pathname === `/auth/v1/factors/${mfaFactorId}/verify` &&
+      request.method() === 'POST' &&
+      persona
+    ) {
+      counters.mfaVerifyRequests += 1;
+      const body = request.postDataJSON() as { code?: string } | null;
+      if (body?.code !== mfaExpectedCode) {
+        await route.fulfill({
+          status: 422,
+          contentType: 'application/json',
+          body: JSON.stringify({ message: 'Invalid TOTP code supplied' }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify(
+          createSyntheticSessionPayload(persona, {
+            sessionId,
+            aal: 'aal2',
+            mfaFactorId,
+          })
+        ),
+      });
+      return;
+    }
+
+    if (url.pathname === '/rest/v1/rpc/claim_active_session' && request.method() === 'POST' && persona) {
+      counters.claimSessionRequests += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          profileId: persona.id,
+          activeSessionId: sessionId ?? 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          deviceLabel: 'web-admin',
+          claimedAt: new Date().toISOString(),
+        }),
+      });
+      return;
+    }
+
+    if (url.pathname === '/rest/v1/rpc/validate_active_session' && request.method() === 'POST') {
+      counters.validateSessionRequests += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          active: validateSessionReason === 'ok',
+          reason: validateSessionReason,
+          activeSessionId:
+            validateSessionReason === 'ok'
+              ? (sessionId ?? 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')
+              : null,
+        }),
+      });
+      return;
+    }
+
+    if (url.pathname === '/rest/v1/rpc/release_active_session' && request.method() === 'POST') {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ released: true }),
       });
       return;
     }
@@ -130,7 +263,9 @@ async function setupSupabaseRoutes(
         await route.fulfill({
           status: profileStatus,
           contentType: 'application/json',
-          body: JSON.stringify({ message: 'Database unavailable while reading profile' }),
+          body: JSON.stringify({
+            message: options.profileErrorMessage ?? 'Database unavailable while reading profile',
+          }),
         });
         return;
       }
@@ -174,6 +309,18 @@ async function setupSupabaseRoutes(
     }
 
     if (url.pathname === '/auth/v1/user' && request.method() === 'GET' && persona) {
+      const factors = mfaFactorId
+        ? [
+            {
+              id: mfaFactorId,
+              friendly_name: 'Admin Authenticator',
+              factor_type: 'totp',
+              status: 'verified',
+              created_at: '2026-01-01T00:00:00Z',
+              updated_at: '2026-01-01T00:00:00Z',
+            },
+          ]
+        : [];
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -182,6 +329,7 @@ async function setupSupabaseRoutes(
           aud: 'authenticated',
           role: 'authenticated',
           email: persona.email,
+          factors,
         }),
       });
       return;
@@ -206,7 +354,7 @@ test.describe('MyCCS Web Admin role guard', () => {
     await expect(page.getByRole('heading', { name: 'MyCCS Web Admin' })).toBeVisible();
     await expect(page.getByLabel('Institutional Email')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Sign in to Web Admin' })).toBeVisible();
-    await expect(page.getByText('GMetrix Certification Keys')).toHaveCount(0);
+    await expect(page.getByText('Certification Access Keys')).toHaveCount(0);
   });
 
   test('blocks non-institutional emails client-side without calling /auth/v1/token', async ({
@@ -437,5 +585,89 @@ test.describe('MyCCS Web Admin role guard', () => {
     await page.goBack();
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByRole('heading', { name: `Welcome, ${admin.fullName}` })).toBeVisible();
+  });
+
+  test('signs out displaced admin session when get_my_profile reports session revoked on another device', async ({
+    page,
+  }) => {
+    const admin: MockPersona = {
+      id: '33333333-3333-4333-8333-333333333333',
+      email: 'dean.ccs@lpunetwork.edu.ph',
+      fullName: 'Dr. Elena Reyes',
+      role: 'admin',
+      qrToken: 'v1.33333333-3333-4333-8333-333333333333.0123456789abcdef01234567',
+    };
+    const counters = await setupSupabaseRoutes(page, {
+      persona: admin,
+      profileStatus: 403,
+      profileErrorMessage: 'Session revoked: signed in on another device.',
+    });
+
+    await page.addInitScript(
+      ({ key, payload }) => {
+        window.sessionStorage.setItem(key, JSON.stringify(payload));
+      },
+      {
+        key: SUPABASE_STORAGE_KEY,
+        payload: createSyntheticSessionPayload(admin),
+      }
+    );
+
+    await page.goto('/');
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByRole('status')).toContainText(
+      'You were signed out because your account was logged in on another device.'
+    );
+    expect(counters.logoutRequests).toBeGreaterThanOrEqual(1);
+    expect(counters.logoutScopes).toContain('local');
+    expect(await readSessionStorageKeys(page)).toEqual([]);
+  });
+
+  test('enforces TOTP 2FA challenge on admin login, claims single session after verify, and evicts on focus when displaced', async ({
+    page,
+  }) => {
+    const admin: MockPersona = {
+      id: '33333333-3333-4333-8333-333333333333',
+      email: 'dean.mfa@lpunetwork.edu.ph',
+      fullName: 'Dr. Elena Reyes',
+      role: 'admin',
+      qrToken: 'v1.33333333-3333-4333-8333-333333333333.0123456789abcdef01234567',
+    };
+    const mfaFactorId = '77777777-7777-4777-8777-777777777777';
+    const sessionId = '88888888-8888-4888-8888-888888888888';
+    const counters = await setupSupabaseRoutes(page, {
+      persona: admin,
+      sessionId,
+      mfaFactorId,
+      mfaExpectedCode: '654321',
+      validateSessionReason: 'session_revoked',
+    });
+
+    await page.goto('/login');
+    await page.getByLabel('Institutional Email').fill(admin.email);
+    await page.getByLabel('Password').fill('AdminPass123!');
+    await page.getByRole('button', { name: 'Sign in to Web Admin' }).click();
+
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByLabel('Authenticator Code (6 digits)')).toBeVisible();
+    expect(counters.claimSessionRequests).toBe(0);
+
+    await page.getByLabel('Authenticator Code (6 digits)').fill('654321');
+    await page.getByRole('button', { name: 'Verify & Sign In' }).click();
+
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole('heading', { name: `Welcome, ${admin.fullName}` })).toBeVisible();
+    expect(counters.mfaVerifyRequests).toBe(1);
+    expect(counters.claimSessionRequests).toBe(1);
+    expect(counters.logoutScopes).toContain('others');
+
+    // Simulate returning to this browser tab after another device signed in -> focus triggers validate_active_session.
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByRole('status')).toContainText(
+      'You were signed out because your account was logged in on another device.'
+    );
+    expect(counters.validateSessionRequests).toBeGreaterThanOrEqual(1);
+    await expect(page.getByLabel('Password')).toHaveValue('');
   });
 });

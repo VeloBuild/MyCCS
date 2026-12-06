@@ -3,6 +3,7 @@ import {
   resolveExpectedJwtIssuer,
   resolveSupabaseRuntimeEnv,
   validateJwtClaims,
+  type EdgeSessionVerifier,
   type JwtClaimValidationResult,
   type SupabaseEdgeRuntimeEnv,
 } from '../_shared/edge-auth';
@@ -68,6 +69,7 @@ export interface MyCertificationKeysDeps {
   expectedJwtIssuer?: string;
   allowedOrigins: readonly string[];
   verifyUser: (accessToken: string) => Promise<{ id: string; email?: string } | null>;
+  verifyActiveSession?: EdgeSessionVerifier;
   loadCallerProfile: (userId: string) => Promise<CallerActiveProfile>;
   loadKeyRing: (options?: LoadKeyRingOptions) => Promise<Record<number, string> | null>;
   loadOwnEncryptedKeys: (userId: string) => Promise<EncryptedCertificationKeyRow[]>;
@@ -255,6 +257,7 @@ export async function handleMyCertificationKeysRequest(
     supabaseUrl: deps.supabaseUrl,
     expectedJwtIssuer: deps.expectedJwtIssuer,
     verifyUser: deps.verifyUser,
+    verifyActiveSession: deps.verifyActiveSession,
     nowSeconds: deps.nowSeconds,
     defaultResponseHeaders: { 'Cache-Control': 'no-store' },
   });

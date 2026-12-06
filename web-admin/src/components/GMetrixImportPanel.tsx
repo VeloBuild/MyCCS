@@ -243,7 +243,7 @@ export function GMetrixImportPanel({
     }
 
     if (!selectedFile || csvPreview.status !== 'valid') {
-      setUploadError('Select a valid GMetrix CSV file before uploading.');
+      setUploadError('Select a valid Access Keys CSV file before uploading.');
       return;
     }
 
@@ -266,7 +266,7 @@ export function GMetrixImportPanel({
         fileInputRef.current.value = '';
       }
     } catch (err: unknown) {
-      setUploadError(formatWebAdminError(err, 'Failed to upload GMetrix CSV batch.'));
+      setUploadError(formatWebAdminError(err, 'Failed to upload Access Keys CSV batch.'));
     } finally {
       setIsUploading(false);
     }
@@ -295,9 +295,9 @@ export function GMetrixImportPanel({
       <section className="card ledger-sheet" aria-labelledby="gmetrix-keys-heading">
         <div className="ledger-section ledger-header">
           <div>
-            <h2 id="gmetrix-keys-heading">GMetrix Certification Keys</h2>
+            <h2 id="gmetrix-keys-heading">Certification Access Keys</h2>
             <p className="subtitle">
-              Upload a GMetrix CSV roster to match registered institutional accounts via blind
+              Upload an Access Keys CSV roster to match registered institutional accounts via blind
               index, encrypt keys server-side, and send content-free push alerts.
             </p>
           </div>
@@ -427,7 +427,7 @@ export function GMetrixImportPanel({
               </div>
 
               <div className="field">
-                <label htmlFor="gmetrix-csv-file">GMetrix CSV File</label>
+                <label htmlFor="gmetrix-csv-file">Access Keys CSV File</label>
                 <input
                   ref={fileInputRef}
                   id="gmetrix-csv-file"
@@ -541,7 +541,7 @@ export function GMetrixImportPanel({
                     <p>
                       Distribute keys for unregistered or rejected students manually via direct{' '}
                       <code>@lpunetwork.edu.ph</code> email or MS Teams. Exported CSV cells are
-                      sanitized against spreadsheet formulas and exclude raw GMetrix keys.
+                      sanitized against spreadsheet formulas and exclude raw access keys.
                     </p>
                   </div>
                   <button
@@ -588,7 +588,7 @@ export function GMetrixImportPanel({
               </div>
             ) : (
               <div className="alert alert-success" role="status">
-                All {importResult.assignedCount} GMetrix keys were encrypted and assigned with zero
+                All {importResult.assignedCount} access keys were encrypted and assigned with zero
                 rejected rows.
               </div>
             )}
@@ -603,13 +603,13 @@ export function GMetrixImportPanel({
               Recent Import Batches
             </h3>
             <p className="subtitle">
-              Audit ledger of the latest GMetrix CSV distributions across active CCS certifications.
+              Audit ledger of the latest Access Keys CSV distributions across active CCS certifications.
             </p>
           </div>
         </div>
 
         <div className="ledger-table-wrap">
-          <table className="ledger-table" aria-label="Recent GMetrix import batches">
+          <table className="ledger-table" aria-label="Recent access key import batches">
             <thead>
               <tr>
                 <th scope="col">Date</th>
@@ -631,7 +631,7 @@ export function GMetrixImportPanel({
                   <td colSpan={5} className="empty-cell">
                     {isLoadingInitial
                       ? 'Loading recent import batches…'
-                      : 'No GMetrix import batches recorded yet.'}
+                      : 'No access key import batches recorded yet.'}
                   </td>
                 </tr>
               ) : (

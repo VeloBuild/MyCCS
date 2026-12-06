@@ -412,7 +412,7 @@ test.describe('MyCCS Web Admin GMetrix CSV distribution & faculty promotion', ()
     await expect(certSelect).toContainText('Cisco — CCNA Routing & Switching');
     await expect(certSelect).toContainText('CompTIA — IT Fundamentals (ITF+)');
 
-    const batchesTable = page.getByRole('table', { name: 'Recent GMetrix import batches' });
+    const batchesTable = page.getByRole('table', { name: 'Recent access key import batches' });
     await expect(batchesTable).toContainText('CompTIA — IT Fundamentals (ITF+)');
     await expect(batchesTable).toContainText('12');
     await expect(batchesTable).toContainText('10');
@@ -451,7 +451,7 @@ test.describe('MyCCS Web Admin GMetrix CSV distribution & faculty promotion', ()
       `"=HYPERLINK(""https://evil.example"",""Click"")@lpunetwork.edu.ph",${RAW_KEYS[3]}`,
     ].join('\n');
 
-    const fileInput = page.getByLabel('GMetrix CSV File');
+    const fileInput = page.getByLabel('Access Keys CSV File');
     await fileInput.setInputFiles({
       name: 'gmetrix-batch-spring.csv',
       mimeType: 'text/csv',
@@ -501,7 +501,7 @@ test.describe('MyCCS Web Admin GMetrix CSV distribution & faculty promotion', ()
     await page.getByRole('button', { name: 'Download Rejected Rows CSV' }).click();
     const download = await downloadPromise;
 
-    expect(download.suggestedFilename()).toBe(`gmetrix-rejected-rows-${BATCH_IMPORTED_ID.slice(0, 8)}.csv`);
+    expect(download.suggestedFilename()).toBe(`access-keys-rejected-rows-${BATCH_IMPORTED_ID.slice(0, 8)}.csv`);
     const downloadedPath = await download.path();
     expect(downloadedPath).not.toBeNull();
     const downloadedCsv = await readFile(downloadedPath!, 'utf-8');
@@ -579,7 +579,7 @@ test.describe('MyCCS Web Admin GMetrix CSV distribution & faculty promotion', ()
     });
     await signInAsAdmin(page);
 
-    await page.getByLabel('GMetrix CSV File').setInputFiles({
+    await page.getByLabel('Access Keys CSV File').setInputFiles({
       name: 'inactive-cert.csv',
       mimeType: 'text/csv',
       buffer: NodeBuffer.from(
@@ -608,7 +608,7 @@ test.describe('MyCCS Web Admin GMetrix CSV distribution & faculty promotion', ()
     await setupGMetrixRoutes(page);
     await signInAsAdmin(page);
 
-    const gmetrixTab = page.getByRole('tab', { name: 'GMetrix Keys' });
+    const gmetrixTab = page.getByRole('tab', { name: 'Access Keys' });
     const facultyTab = page.getByRole('tab', { name: 'Faculty Admins' });
 
     const csvContent = [
@@ -617,7 +617,7 @@ test.describe('MyCCS Web Admin GMetrix CSV distribution & faculty promotion', ()
       `unregistered@lpunetwork.edu.ph,${RAW_KEYS[1]}`,
     ].join('\n');
 
-    await page.getByLabel('GMetrix CSV File').setInputFiles({
+    await page.getByLabel('Access Keys CSV File').setInputFiles({
       name: 'switch-tab-batch.csv',
       mimeType: 'text/csv',
       buffer: NodeBuffer.from(csvContent, 'utf-8') as never,
@@ -642,7 +642,7 @@ test.describe('MyCCS Web Admin GMetrix CSV distribution & faculty promotion', ()
     await page.getByRole('button', { name: 'Download Rejected Rows CSV' }).click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toBe(
-      `gmetrix-rejected-rows-${BATCH_IMPORTED_ID.slice(0, 8)}.csv`
+      `access-keys-rejected-rows-${BATCH_IMPORTED_ID.slice(0, 8)}.csv`
     );
   });
 });

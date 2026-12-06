@@ -7,6 +7,7 @@ import {
   ResourceLimits,
 } from '@imagemagick/magick-wasm';
 import { getAllowedOriginsFromEnv, withCorsJson } from '../_shared/cors.ts';
+import { createEdgeSessionVerifier } from '../_shared/edge-auth.ts';
 import {
   buildPublicStorageObjectUrl,
   classifyPersistenceFailure,
@@ -162,6 +163,7 @@ function getOrCreateRuntime(): RuntimeInitResult {
           email: data.user.email ?? undefined,
         };
       },
+      verifyActiveSession: createEdgeSessionVerifier(serviceClient),
       loadAuthorizationContext: async (userId: string, organizationId: string) => {
         const [profileRes, orgRes, membershipRes] = await Promise.all([
           serviceClient
