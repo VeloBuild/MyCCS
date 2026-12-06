@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { getAllowedOriginsFromEnv, withCorsJson } from '../_shared/cors.ts';
+import { createEdgeSessionVerifier } from '../_shared/edge-auth.ts';
 import {
   createMyKeysRingResolver,
   handleMyCertificationKeysRequest,
@@ -75,6 +76,7 @@ function getOrCreateRuntime(): RuntimeInitResult {
         }
         return { id: data.user.id, email: data.user.email ?? undefined };
       },
+      verifyActiveSession: createEdgeSessionVerifier(serviceClient),
       loadCallerProfile: async (userId: string) => {
         const { data, error } = await serviceClient
           .from('profiles')

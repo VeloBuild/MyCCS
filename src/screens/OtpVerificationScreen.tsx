@@ -12,6 +12,7 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import { BackIcon, IdCardIcon, MailIcon, UserIcon } from '../components/AppIcons';
 import { AnimatedPressable } from '../components/MotionPrimitives';
+import { useAppPreferences } from '../theme/appPreferences';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
@@ -73,6 +74,7 @@ export function OtpVerificationScreen({
   onBack,
   onResendCode,
 }: OtpVerificationScreenProps) {
+  const { colors, isDark } = useAppPreferences();
   const hiddenInputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
   const [cooldownSecs, setCooldownSecs] = useState(
     requireAccountFields ? 0 : RESEND_COOLDOWN_SECS
@@ -116,8 +118,14 @@ export function OtpVerificationScreen({
     Boolean(onResendCode) && !busy && !resending && cooldownSecs === 0;
 
   return (
-    <View style={styles.screen} testID="otp-verification-screen">
-      <StatusBar style="dark" />
+    <View
+      style={[
+        styles.screen,
+        { backgroundColor: isDark ? colors.crestCanvas : colors.paperWhite },
+      ]}
+      testID="otp-verification-screen"
+    >
+      <StatusBar style={isDark ? 'light' : 'dark'} />
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -139,33 +147,46 @@ export function OtpVerificationScreen({
                 accessibilityLabel="Back to sign up"
                 testID="otp-back-button"
               >
-                <BackIcon size={20} color={CCS_CREST_COLORS.inkPrimary} />
+                <BackIcon size={20} color={colors.inkPrimary} />
               </AnimatedPressable>
 
-              <View style={styles.mailIconTile} accessibilityElementsHidden>
+              <View
+                style={[
+                  styles.mailIconTile,
+                  { backgroundColor: colors.circuitTint },
+                ]}
+                accessibilityElementsHidden
+              >
                 <MailIcon
                   size={24}
-                  color={CCS_CREST_COLORS.circuitBlue}
+                  color={colors.circuitBlue}
                   strokeWidth={2}
                 />
               </View>
 
               <View style={styles.headingBlock}>
-                <Text style={styles.title}>Check your email</Text>
-                <Text style={styles.subtitle}>
+                <Text style={[styles.title, { color: colors.inkPrimary }]}>
+                  Check your email
+                </Text>
+                <Text style={[styles.subtitle, { color: colors.inkSecondary }]}>
                   {requireAccountFields && email.trim().length === 0
                     ? 'Enter your institutional email and the 6-digit code we sent.'
                     : 'Enter the 6-digit code we sent to'}
                 </Text>
                 {email.trim().length > 0 ? (
-                  <Text style={styles.emailHighlight} testID="otp-target-email">
+                  <Text
+                    style={[styles.emailHighlight, { color: colors.inkPrimary }]}
+                    testID="otp-target-email"
+                  >
                     {email.trim()}
                   </Text>
                 ) : null}
               </View>
 
               <View style={styles.codeSection}>
-                <Text style={styles.codeLabel}>Verification code</Text>
+                <Text style={[styles.codeLabel, { color: colors.inkPrimary }]}>
+                  Verification code
+                </Text>
                 <Pressable
                   style={styles.otpBoxesWrap}
                   onPress={() => hiddenInputRef.current?.focus()}
@@ -180,11 +201,26 @@ export function OtpVerificationScreen({
                           key={`otp-box-${index}`}
                           style={[
                             styles.otpBox,
-                            digit.length > 0 && styles.otpBoxFilled,
-                            isActive && styles.otpBoxActive,
+                            {
+                              backgroundColor: colors.paperWhite,
+                              borderColor: colors.crestRuleStrong,
+                            },
+                            digit.length > 0 && {
+                              backgroundColor: colors.inputBg,
+                              borderColor: colors.circuitBorder,
+                            },
+                            isActive && {
+                              backgroundColor: colors.paperWhite,
+                              borderColor: colors.circuitBlue,
+                              borderWidth: 2,
+                            },
                           ]}
                         >
-                          <Text style={styles.otpDigit}>{digit}</Text>
+                          <Text
+                            style={[styles.otpDigit, { color: colors.inkPrimary }]}
+                          >
+                            {digit}
+                          </Text>
                         </View>
                       );
                     })}
@@ -205,7 +241,7 @@ export function OtpVerificationScreen({
                 </Pressable>
 
                 <View style={styles.resendRow}>
-                  <Text style={styles.resendCopy}>
+                  <Text style={[styles.resendCopy, { color: colors.inkSecondary }]}>
                     {"Didn't get it? Check Junk or Other. "}
                   </Text>
                   <Pressable
@@ -218,38 +254,71 @@ export function OtpVerificationScreen({
                     <Text
                       style={[
                         styles.resendLink,
-                        !canResendNow && styles.resendLinkDisabled,
+                        { color: colors.circuitBlue },
+                        !canResendNow && [
+                          styles.resendLinkDisabled,
+                          { color: colors.inkMuted },
+                        ],
                       ]}
                     >
                       {resending ? 'Sending...' : 'Resend code'}
                     </Text>
                   </Pressable>
                   {cooldownSecs > 0 ? (
-                    <Text style={styles.resendCountdown}>
+                    <Text
+                      style={[styles.resendCountdown, { color: colors.inkMuted }]}
+                    >
                       {` in ${formatCountdown(cooldownSecs)}`}
                     </Text>
                   ) : null}
                 </View>
 
                 {resendMessage ? (
-                  <Text style={styles.resendSuccess} testID="otp-resend-message">
+                  <Text
+                    style={[styles.resendSuccess, { color: colors.presentEmerald }]}
+                    testID="otp-resend-message"
+                  >
                     {resendMessage}
                   </Text>
                 ) : null}
               </View>
 
               {requireAccountFields ? (
-                <View style={styles.recoveryCard}>
-                  <Text style={styles.recoveryHeading}>Account details</Text>
+                <View
+                  style={[
+                    styles.recoveryCard,
+                    {
+                      backgroundColor: colors.paperWhite,
+                      borderColor: colors.crestRule,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[styles.recoveryHeading, { color: colors.inkPrimary }]}
+                  >
+                    Account details
+                  </Text>
 
                   <View style={styles.fieldGroup}>
-                    <Text style={styles.fieldLabel}>Institutional Email</Text>
-                    <View style={styles.inputRow}>
-                      <MailIcon size={16} color={CCS_CREST_COLORS.inkMuted} />
+                    <Text
+                      style={[styles.fieldLabel, { color: colors.inkSecondary }]}
+                    >
+                      Institutional Email
+                    </Text>
+                    <View
+                      style={[
+                        styles.inputRow,
+                        {
+                          backgroundColor: colors.inputBg,
+                          borderColor: colors.crestRule,
+                        },
+                      ]}
+                    >
+                      <MailIcon size={16} color={colors.inkMuted} />
                       <TextInput
-                        style={styles.input}
+                        style={[styles.input, { color: colors.inkPrimary }]}
                         placeholder="name@lpunetwork.edu.ph"
-                        placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                        placeholderTextColor={colors.inkMuted}
                         autoCapitalize="none"
                         autoCorrect={false}
                         autoComplete="email"
@@ -263,13 +332,25 @@ export function OtpVerificationScreen({
                   </View>
 
                   <View style={styles.fieldGroup}>
-                    <Text style={styles.fieldLabel}>Full Name</Text>
-                    <View style={styles.inputRow}>
-                      <UserIcon size={16} color={CCS_CREST_COLORS.inkMuted} />
+                    <Text
+                      style={[styles.fieldLabel, { color: colors.inkSecondary }]}
+                    >
+                      Full Name
+                    </Text>
+                    <View
+                      style={[
+                        styles.inputRow,
+                        {
+                          backgroundColor: colors.inputBg,
+                          borderColor: colors.crestRule,
+                        },
+                      ]}
+                    >
+                      <UserIcon size={16} color={colors.inkMuted} />
                       <TextInput
-                        style={styles.input}
+                        style={[styles.input, { color: colors.inkPrimary }]}
                         placeholder="Juan Dela Cruz"
-                        placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                        placeholderTextColor={colors.inkMuted}
                         autoComplete="name"
                         textContentType="name"
                         value={fullName}
@@ -280,13 +361,25 @@ export function OtpVerificationScreen({
                   </View>
 
                   <View style={styles.fieldGroup}>
-                    <Text style={styles.fieldLabel}>Private Student ID</Text>
-                    <View style={styles.inputRow}>
-                      <IdCardIcon size={16} color={CCS_CREST_COLORS.inkMuted} />
+                    <Text
+                      style={[styles.fieldLabel, { color: colors.inkSecondary }]}
+                    >
+                      Private Student ID
+                    </Text>
+                    <View
+                      style={[
+                        styles.inputRow,
+                        {
+                          backgroundColor: colors.inputBg,
+                          borderColor: colors.crestRule,
+                        },
+                      ]}
+                    >
+                      <IdCardIcon size={16} color={colors.inkMuted} />
                       <TextInput
-                        style={styles.input}
+                        style={[styles.input, { color: colors.inkPrimary }]}
                         placeholder="e.g. 2024-1-00123"
-                        placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                        placeholderTextColor={colors.inkMuted}
                         autoCapitalize="characters"
                         value={studentId}
                         onChangeText={onChangeStudentId}
@@ -299,11 +392,20 @@ export function OtpVerificationScreen({
 
               {errorMessage ? (
                 <View
-                  style={styles.errorBanner}
+                  style={[
+                    styles.errorBanner,
+                    {
+                      backgroundColor: colors.absentCrimsonSoft,
+                      borderColor: colors.absentCrimsonBorder,
+                    },
+                  ]}
                   accessibilityRole="alert"
                   accessibilityLiveRegion="polite"
                 >
-                  <Text style={styles.errorText} testID="error-text">
+                  <Text
+                    style={[styles.errorText, { color: colors.absentCrimson }]}
+                    testID="error-text"
+                  >
                     {errorMessage}
                   </Text>
                 </View>
@@ -312,6 +414,7 @@ export function OtpVerificationScreen({
               <AnimatedPressable
                 style={({ pressed }) => [
                   styles.primaryButton,
+                  isDark && { backgroundColor: colors.circuitBlue },
                   pressed && styles.primaryButtonPressed,
                   busy && styles.buttonDisabled,
                 ]}
@@ -321,21 +424,55 @@ export function OtpVerificationScreen({
                 accessibilityState={{ disabled: busy }}
                 testID="verify-otp-button"
               >
-                <Text style={styles.primaryButtonText}>
+                <Text
+                  style={[
+                    styles.primaryButtonText,
+                    isDark && { color: colors.crestCanvas },
+                  ]}
+                >
                   {busy ? 'Verifying...' : 'Verify and continue'}
                 </Text>
               </AnimatedPressable>
             </View>
 
-            <View style={styles.afterVerifyCard}>
-              <Text style={styles.afterVerifyTitle}>After you verify</Text>
+            <View
+              style={[
+                styles.afterVerifyCard,
+                {
+                  backgroundColor: colors.paperWhite,
+                  borderColor: colors.crestRule,
+                },
+              ]}
+            >
+              <Text
+                style={[styles.afterVerifyTitle, { color: colors.inkPrimary }]}
+              >
+                After you verify
+              </Text>
               <View style={styles.stepsList}>
                 {AFTER_VERIFY_STEPS.map((copy, idx) => (
                   <View key={`after-step-${idx}`} style={styles.stepRow}>
-                    <View style={styles.stepBadge} accessibilityElementsHidden>
-                      <Text style={styles.stepBadgeText}>{idx + 1}</Text>
+                    <View
+                      style={[
+                        styles.stepBadge,
+                        { backgroundColor: colors.circuitTint },
+                      ]}
+                      accessibilityElementsHidden
+                    >
+                      <Text
+                        style={[
+                          styles.stepBadgeText,
+                          { color: colors.circuitBlue },
+                        ]}
+                      >
+                        {idx + 1}
+                      </Text>
                     </View>
-                    <Text style={styles.stepCopy}>{copy}</Text>
+                    <Text
+                      style={[styles.stepCopy, { color: colors.inkSecondary }]}
+                    >
+                      {copy}
+                    </Text>
                   </View>
                 ))}
               </View>

@@ -86,7 +86,7 @@ export function AdminDashboardShell({
         <section className="card hero-card" aria-labelledby="welcome-heading">
           <h2 id="welcome-heading">Welcome, {profile.fullName}</h2>
           <p className="subtitle">
-            Authenticated as a verified CCS Department Admin. Manage encrypted GMetrix certification
+            Authenticated as a verified CCS Department Admin. Manage encrypted certification access
             key batches and authorized faculty access within this isolated portal.
           </p>
         </section>
@@ -106,7 +106,7 @@ export function AdminDashboardShell({
             onClick={() => selectTab('gmetrix')}
             onKeyDown={handleTabKeyDown}
           >
-            GMetrix Keys
+            Access Keys
           </button>
           <button
             ref={facultyTabRef}

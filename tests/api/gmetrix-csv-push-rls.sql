@@ -422,7 +422,7 @@ BEGIN
         'key_version', 1
       )
     ),
-    'GMetrix Key Ready',
+    'Access Key Ready',
     'Your GMetrix certification key is ready. Open MyCCS to view it.',
     'myccs://certifications/my-keys'
   );
@@ -457,7 +457,7 @@ BEGIN
         'key_version', 1
       )
     ),
-    'GMetrix Key Ready',
+    'Access Key Ready',
     'Your GMetrix certification key is ready. Open MyCCS to view it.',
     'myccs://certifications/my-keys'
   );
@@ -490,7 +490,7 @@ BEGIN
         'key_version', 1
       )
     ),
-    'GMetrix Key Ready',
+    'Access Key Ready',
     'Your GMetrix certification key is ready. Open MyCCS to view it.',
     'myccs://certifications/my-keys'
   );
@@ -511,7 +511,7 @@ BEGIN
       v_admin_id,
       0,
       '[]'::jsonb,
-      'GMetrix Key Ready',
+      'Access Key Ready',
       'Your GMetrix certification key is ready. Open MyCCS to view it.',
       'myccs://certifications/my-keys'
     );
@@ -530,7 +530,7 @@ BEGIN
       v_student_a,
       0,
       '[]'::jsonb,
-      'GMetrix Key Ready',
+      'Access Key Ready',
       'Your GMetrix certification key is ready. Open MyCCS to view it.',
       'myccs://certifications/my-keys'
     );
@@ -548,7 +548,7 @@ BEGIN
       v_deleted_admin,
       0,
       '[]'::jsonb,
-      'GMetrix Key Ready',
+      'Access Key Ready',
       'Your GMetrix certification key is ready. Open MyCCS to view it.',
       'myccs://certifications/my-keys'
     );

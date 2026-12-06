@@ -44,7 +44,7 @@ test.describe('MyCCS Web Admin staging smoke', () => {
     await expect(page).toHaveURL(/\/login$/);
     await expect(page.getByRole('heading', { name: 'MyCCS Web Admin' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Sign in to Web Admin' })).toBeVisible();
-    await expect(page.getByText('GMetrix Certification Keys')).toHaveCount(0);
+    await expect(page.getByText('Certification Access Keys')).toHaveCount(0);
 
     const html = await page.content();
     expect(html).not.toContain('sb_secret_');

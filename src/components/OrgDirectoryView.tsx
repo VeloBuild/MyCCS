@@ -6,9 +6,13 @@ import {
   getMembershipForOrg,
   getOrgInitials,
 } from '../../shared/dept-org';
-import { ChevronIcon, OrgsIcon } from './AppIcons';
+import { ChevronIcon, OrgsIcon, ShieldIcon } from './AppIcons';
 import { AnimatedPressable } from './MotionPrimitives';
-import { SearchField } from './UiPrimitives';
+import { buildRefreshControl, SearchField } from './UiPrimitives';
+import {
+  type CcsCrestPalette,
+  useAppPreferences,
+} from '../theme/appPreferences';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
@@ -23,6 +27,9 @@ export interface OrgDirectoryViewProps {
   organizations: readonly Organization[];
   memberships: readonly OrgMembership[];
   onSelectOrg: (orgId: string) => void;
+  onOpenDepartment?: () => void;
+  refreshing?: boolean;
+  onRefresh?: () => void;
 }
 
 interface MembershipBadgeConfig {
@@ -33,7 +40,9 @@ interface MembershipBadgeConfig {
 }
 
 export function resolveMembershipBadge(
-  membership: OrgMembership | null
+  membership: OrgMembership | null,
+  palette: CcsCrestPalette = CCS_CREST_COLORS,
+  isDark = false
 ): MembershipBadgeConfig | null {
   if (!membership) {
     return null;
@@ -42,35 +51,35 @@ export function resolveMembershipBadge(
   if (membership.status === 'pending') {
     return {
       label: 'Pending',
-      backgroundColor: CCS_CREST_COLORS.laurelGoldSoft,
-      textColor: CCS_CREST_COLORS.laurelGoldInk,
-      borderColor: CCS_CREST_COLORS.laurelGoldBorder,
+      backgroundColor: palette.laurelGoldSoft,
+      textColor: palette.laurelGoldInk,
+      borderColor: palette.laurelGoldBorder,
     };
   }
 
   if (membership.status === 'rejected') {
     return {
       label: 'Rejected',
-      backgroundColor: CCS_CREST_COLORS.absentCrimsonSoft,
-      textColor: CCS_CREST_COLORS.absentCrimson,
-      borderColor: CCS_CREST_COLORS.absentCrimsonBorder,
+      backgroundColor: palette.absentCrimsonSoft,
+      textColor: palette.absentCrimson,
+      borderColor: palette.absentCrimsonBorder,
     };
   }
 
   if (membership.role === 'officer') {
     return {
       label: 'Officer',
-      backgroundColor: CCS_CREST_COLORS.circuitTint,
-      textColor: CCS_CREST_COLORS.heroBlue,
-      borderColor: CCS_CREST_COLORS.circuitBorder,
+      backgroundColor: palette.circuitTint,
+      textColor: isDark ? palette.circuitBlue : palette.heroBlue,
+      borderColor: palette.circuitBorder,
     };
   }
 
   return {
     label: 'Member',
-    backgroundColor: CCS_CREST_COLORS.presentEmeraldSoft,
-    textColor: CCS_CREST_COLORS.presentEmerald,
-    borderColor: CCS_CREST_COLORS.presentEmeraldBorder,
+    backgroundColor: palette.presentEmeraldSoft,
+    textColor: palette.presentEmerald,
+    borderColor: palette.presentEmeraldBorder,
   };
 }
 
@@ -85,7 +94,9 @@ function OrgRow({
   isSubOrg: boolean;
   onSelectOrg: (orgId: string) => void;
 }) {
-  const badge = resolveMembershipBadge(membership);
+  const { colors, isDark } = useAppPreferences();
+  const badge = resolveMembershipBadge(membership, colors, isDark);
+  const accentColor = isDark ? colors.circuitBlue : colors.heroBlue;
 
   return (
     <AnimatedPressable
@@ -102,7 +113,7 @@ function OrgRow({
       {org.logo_url ? (
         <Image
           source={{ uri: org.logo_url }}
-          style={styles.logoImage}
+          style={[styles.logoImage, { borderColor: colors.crestRule }]}
           accessibilityLabel={`${org.name} logo`}
           testID={`org-logo-image-${org.id}`}
         />
@@ -110,14 +121,25 @@ function OrgRow({
         <View
           style={[
             styles.monogramBadge,
-            isSubOrg ? styles.subOrgMonogram : styles.mainOrgMonogram,
+            isSubOrg
+              ? [styles.subOrgMonogram, { backgroundColor: colors.circuitTint }]
+              : [
+                  styles.mainOrgMonogram,
+                  {
+                    backgroundColor: isDark
+                      ? colors.crestNavy
+                      : colors.heroBlue,
+                  },
+                ],
           ]}
           testID={`org-monogram-${org.id}`}
         >
           <Text
             style={[
               styles.monogramText,
-              isSubOrg ? styles.subOrgMonogramText : styles.mainOrgMonogramText,
+              isSubOrg
+                ? [styles.subOrgMonogramText, { color: accentColor }]
+                : styles.mainOrgMonogramText,
             ]}
           >
             {getOrgInitials(org.name)}
@@ -127,7 +149,9 @@ function OrgRow({
 
       <View style={styles.orgMeta}>
         <View style={styles.titleRow}>
-          <Text style={styles.orgName}>{org.name}</Text>
+          <Text style={[styles.orgName, { color: colors.inkPrimary }]}>
+            {org.name}
+          </Text>
           {badge ? (
             <View
               style={[
@@ -147,17 +171,20 @@ function OrgRow({
             </View>
           ) : null}
         </View>
-        <Text style={styles.tierLabel}>
+        <Text style={[styles.tierLabel, { color: colors.inkMuted }]}>
           {isSubOrg ? 'Sub-organization' : 'Main organization'}
         </Text>
         {org.details.trim().length > 0 ? (
-          <Text style={styles.detailsPreview} numberOfLines={2}>
+          <Text
+            style={[styles.detailsPreview, { color: colors.inkSecondary }]}
+            numberOfLines={2}
+          >
             {org.details}
           </Text>
         ) : null}
       </View>
       <View style={styles.chevronWrap} accessibilityElementsHidden>
-        <ChevronIcon size={16} color={CCS_CREST_COLORS.inkMuted} />
+        <ChevronIcon size={16} color={colors.inkMuted} />
       </View>
     </AnimatedPressable>
   );
@@ -167,8 +194,17 @@ export function OrgDirectoryView({
   organizations,
   memberships,
   onSelectOrg,
+  onOpenDepartment,
+  refreshing = false,
+  onRefresh,
 }: OrgDirectoryViewProps) {
+  const { colors, isDark } = useAppPreferences();
   const [query, setQuery] = useState('');
+  const accentColor = isDark ? colors.circuitBlue : colors.heroBlue;
+  const cardSurfaceStyle = {
+    backgroundColor: colors.paperWhite,
+    borderColor: colors.crestRule,
+  };
 
   const tree = useMemo(() => {
     const fullTree = buildOrganizationTree(organizations);
@@ -198,9 +234,49 @@ export function OrgDirectoryView({
   }, [organizations, query]);
 
   return (
-    <ScrollView contentContainerStyle={styles.content} testID="org-directory-view">
+    <ScrollView
+      style={{ backgroundColor: colors.crestCanvas }}
+      contentContainerStyle={styles.content}
+      refreshControl={buildRefreshControl(refreshing, onRefresh)}
+      testID="org-directory-view"
+    >
       <View style={styles.innerColumn}>
-        <View style={styles.searchCard}>
+        {onOpenDepartment ? (
+          <AnimatedPressable
+            style={[styles.deptBannerCard, cardSurfaceStyle]}
+            onPress={onOpenDepartment}
+            accessibilityRole="button"
+            accessibilityLabel="Open CCS Department info"
+            testID="open-department-button"
+          >
+            <View
+              style={[
+                styles.deptBannerIcon,
+                { backgroundColor: colors.circuitTint },
+              ]}
+              accessibilityElementsHidden
+            >
+              <ShieldIcon size={20} color={accentColor} />
+            </View>
+            <View style={styles.deptBannerTextCol}>
+              <Text
+                style={[styles.deptBannerTitle, { color: colors.inkPrimary }]}
+              >
+                CCS Department
+              </Text>
+              <Text
+                style={[styles.deptBannerSubtitle, { color: colors.inkMuted }]}
+              >
+                Mission, vision, leadership & contacts
+              </Text>
+            </View>
+            <View style={styles.chevronWrap} accessibilityElementsHidden>
+              <ChevronIcon size={16} color={colors.inkMuted} />
+            </View>
+          </AnimatedPressable>
+        ) : null}
+
+        <View style={[styles.searchCard, cardSurfaceStyle]}>
           <SearchField
             value={query}
             onChangeText={setQuery}
@@ -210,27 +286,42 @@ export function OrgDirectoryView({
         </View>
 
         {tree.length === 0 ? (
-          <View style={styles.emptyCard} testID="org-directory-empty">
-            <View style={styles.emptyIconCircle} accessibilityElementsHidden>
-              <OrgsIcon size={22} color={CCS_CREST_COLORS.heroBlue} />
+          <View
+            style={[styles.emptyCard, cardSurfaceStyle]}
+            testID="org-directory-empty"
+          >
+            <View
+              style={[
+                styles.emptyIconCircle,
+                { backgroundColor: colors.circuitTint },
+              ]}
+              accessibilityElementsHidden
+            >
+              <OrgsIcon size={22} color={accentColor} />
             </View>
-            <Text style={styles.emptyText}>No active organizations found.</Text>
+            <Text style={[styles.emptyText, { color: colors.inkMuted }]}>
+              No active organizations found.
+            </Text>
           </View>
         ) : (
           tree.map((node) => (
-            <View
-              key={node.org.id}
-              style={styles.card}
-              testID={`org-tree-group-${node.org.id}`}
-            >
-              <OrgRow
-                org={node.org}
-                membership={getMembershipForOrg(memberships, node.org.id)}
-                isSubOrg={false}
-                onSelectOrg={onSelectOrg}
-              />
+            <View key={node.org.id} style={styles.orgGroup}>
+              <View
+                style={[styles.card, cardSurfaceStyle]}
+                testID={`org-tree-group-${node.org.id}`}
+              >
+                <OrgRow
+                  org={node.org}
+                  membership={getMembershipForOrg(memberships, node.org.id)}
+                  isSubOrg={false}
+                  onSelectOrg={onSelectOrg}
+                />
+              </View>
               {node.subOrgs.map((subOrg) => (
-                <View key={subOrg.id} style={styles.subOrgWrapper}>
+                <View
+                  key={subOrg.id}
+                  style={[styles.card, styles.subOrgCard, cardSurfaceStyle]}
+                >
                   <OrgRow
                     org={subOrg}
                     membership={getMembershipForOrg(memberships, subOrg.id)}
@@ -266,6 +357,38 @@ const styles = StyleSheet.create({
     borderColor: CCS_CREST_COLORS.crestRule,
     padding: CCS_CREST_SPACING.md,
     ...CCS_CREST_SHADOWS.card,
+  },
+  deptBannerCard: {
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    borderRadius: CCS_CREST_RADII.xl,
+    borderWidth: 1,
+    borderColor: CCS_CREST_COLORS.crestRule,
+    padding: CCS_CREST_SPACING.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: CCS_CREST_SPACING.md,
+    ...CCS_CREST_SHADOWS.card,
+  },
+  deptBannerIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: CCS_CREST_COLORS.circuitTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deptBannerTextCol: {
+    flex: 1,
+    gap: 2,
+  },
+  deptBannerTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: CCS_CREST_COLORS.inkPrimary,
+  },
+  deptBannerSubtitle: {
+    fontSize: 12.5,
+    color: CCS_CREST_COLORS.inkMuted,
   },
   card: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
@@ -304,15 +427,14 @@ const styles = StyleSheet.create({
   orgRowPressed: {
     opacity: CCS_CREST_INTERACTION.pressedOpacity,
   },
-  subOrgWrapper: {
-    borderTopWidth: 1,
-    borderTopColor: CCS_CREST_COLORS.crestRule,
-    paddingLeft: CCS_CREST_SPACING.md,
+  orgGroup: {
+    gap: CCS_CREST_SPACING.sm,
+  },
+  subOrgCard: {
+    marginLeft: CCS_CREST_SPACING.xl,
   },
   subOrgRow: {
-    borderLeftWidth: 2,
-    borderLeftColor: CCS_CREST_COLORS.circuitBorder,
-    paddingLeft: CCS_CREST_SPACING.md,
+    paddingVertical: CCS_CREST_SPACING.md,
   },
   logoImage: {
     width: 48,

@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { BackIcon, RefreshIcon, ScanIcon } from './AppIcons';
 import { AnimatedPressable } from './MotionPrimitives';
+import { buildRefreshControl } from './UiPrimitives';
 import type { VisibleEvent } from '../../shared/events';
 import type {
   CachedEventAttendanceConfig,
@@ -41,6 +42,8 @@ export interface OfficerQrScannerViewProps {
   lastScanResult: ScanStudentQrOfflineResult | null;
   lastSyncSummary: FlushPendingScansResult | null;
   busy: boolean;
+  refreshing?: boolean;
+  onRefresh?: () => void;
   errorMessage: string | null;
   syncOnly?: boolean;
   onBack: () => void;
@@ -137,6 +140,8 @@ export function OfficerQrScannerView({
   lastScanResult,
   lastSyncSummary,
   busy,
+  refreshing = false,
+  onRefresh,
   errorMessage,
   syncOnly = false,
   onBack,
@@ -208,6 +213,7 @@ export function OfficerQrScannerView({
       style={styles.screen}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
+      refreshControl={buildRefreshControl(refreshing, onRefresh, true)}
       testID="officer-qr-scanner-view"
     >
       <View style={styles.innerColumn}>

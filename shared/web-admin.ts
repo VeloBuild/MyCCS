@@ -78,6 +78,13 @@ export type AdminSessionState =
   | { status: 'loading' }
   | { status: 'unauthenticated'; message?: string; noticeTone?: 'error' | 'info' }
   | {
+      status: 'mfa_required';
+      email: string;
+      factorId: string;
+      message?: string;
+      noticeTone?: 'error' | 'info';
+    }
+  | {
       status: 'forbidden';
       email: string;
       role: BlockedAdminRole;
@@ -179,6 +186,7 @@ export function resolveWebAdminRoute(
         redirectTo: null,
       };
     case 'unauthenticated':
+    case 'mfa_required':
       if (knownRoute === '/login') {
         return { route: '/login', redirectTo: null };
       }

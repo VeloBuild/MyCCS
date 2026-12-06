@@ -190,6 +190,31 @@ export async function markNotificationRead(
   return NotificationSchema.parse(data[0]);
 }
 
+export async function markAllNotificationsRead(
+  client: CertificationsSupabaseClient,
+  profileId: string,
+  readAtIso?: string
+): Promise<Notification[]> {
+  const parsedProfileId = UuidSchema.parse(profileId);
+  const effectiveReadAt =
+    readAtIso !== undefined
+      ? IsoTimestampSchema.parse(readAtIso)
+      : new Date().toISOString();
+
+  const { data, error } = await client
+    .from('notifications')
+    .update({ read_at: effectiveReadAt })
+    .eq('profile_id', parsedProfileId)
+    .is('read_at', null)
+    .select(NOTIFICATION_COLUMNS);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return (data ?? []).map((row) => NotificationSchema.parse(row));
+}
+
 export async function markCertificationKeyViewed(
   client: CertificationsSupabaseClient,
   keyId: string,

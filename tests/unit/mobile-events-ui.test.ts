@@ -1249,9 +1249,11 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       'Pending: 3'
     );
 
-    // Trigger hub refresh while on scanner tab, then sync pending scans.
+    // Trigger pull-to-refresh while on scanner tab, then sync pending scans.
     await act(async () => {
-      fireEvent.press(screen.getByTestId('hub-refresh-button'));
+      screen
+        .getByTestId('officer-qr-scanner-view')
+        .props.refreshControl.props.onRefresh();
     });
     await act(async () => {
       fireEvent.press(screen.getByTestId('scanner-sync-button'));

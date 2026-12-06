@@ -2142,7 +2142,8 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       expect(screen.getByTestId(`announcement-item-${ANN_ORG_A_ACTIVE_ID}`)).toBeTruthy();
       expect(screen.queryByTestId(`announcement-item-${ANN_DEPT_ACTIVE_ID}`)).toBeNull();
 
-      await fireEvent.press(screen.getByTestId('tab-department'));
+      await fireEvent.press(screen.getByTestId('tab-orgs'));
+      await fireEvent.press(screen.getByTestId('open-department-button'));
       expect(screen.getByTestId('department-about-view')).toBeTruthy();
       expect(screen.getByTestId('department-title').props.children).toBe(
         SAMPLE_DEPT.title
@@ -2261,7 +2262,8 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       });
       expect(screen.queryByTestId('dept-new-notice-button')).toBeNull();
 
-      await fireEvent.press(screen.getByTestId('tab-department'));
+      await fireEvent.press(screen.getByTestId('tab-orgs'));
+      await fireEvent.press(screen.getByTestId('open-department-button'));
       expect(screen.queryByTestId('dept-edit-button')).toBeNull();
 
       await fireEvent.press(screen.getByTestId('tab-orgs'));
@@ -2432,7 +2434,8 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
         })
       );
 
-      await fireEvent.press(screen.getByTestId('tab-department'));
+      await fireEvent.press(screen.getByTestId('tab-orgs'));
+      await fireEvent.press(screen.getByTestId('open-department-button'));
       await fireEvent.press(screen.getByTestId('dept-edit-button'));
       expect(screen.getByTestId('department-edit-form')).toBeTruthy();
 
@@ -2509,13 +2512,18 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       expect(screen.getByText('Temporary network outage')).toBeTruthy();
 
       failing.state.failTable = undefined;
-      await fireEvent.press(screen.getByTestId('hub-refresh-button'));
+      await act(async () => {
+        screen
+          .getByTestId('announcements-feed-view')
+          .props.refreshControl.props.onRefresh();
+      });
       await waitFor(() => {
         expect(screen.queryByTestId('hub-error-banner')).toBeNull();
       });
       expect(screen.getByTestId('announcements-empty')).toBeTruthy();
 
-      await fireEvent.press(screen.getByTestId('tab-department'));
+      await fireEvent.press(screen.getByTestId('tab-orgs'));
+      await fireEvent.press(screen.getByTestId('open-department-button'));
       expect(screen.getByTestId('department-empty-state')).toBeTruthy();
 
       await fireEvent.press(screen.getByTestId('tab-orgs'));
@@ -2704,7 +2712,8 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
         expect(screen.getByTestId('announcements-empty')).toBeTruthy();
       });
 
-      await fireEvent.press(screen.getByTestId('tab-department'));
+      await fireEvent.press(screen.getByTestId('tab-orgs'));
+      await fireEvent.press(screen.getByTestId('open-department-button'));
       expect(screen.getByTestId('department-empty-state')).toBeTruthy();
       expect(screen.getByTestId('dept-create-button')).toBeTruthy();
 
@@ -2761,20 +2770,26 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       };
       state.onFetchAnnouncements = () => refreshDeferred.promise;
 
-      await fireEvent.press(screen.getByTestId('hub-refresh-button'));
+      await act(async () => {
+        screen
+          .getByTestId('department-edit-scroll')
+          .props.refreshControl.props.onRefresh();
+      });
       expect(screen.queryByTestId('hub-loading')).toBeNull();
       expect(screen.getByTestId('department-edit-form')).toBeTruthy();
-      expect(screen.getByText('Refreshing...')).toBeTruthy();
       expect(
-        screen.getByTestId('hub-refresh-button').props.accessibilityState
-          ?.disabled
+        screen.getByTestId('department-edit-scroll').props.refreshControl.props
+          .refreshing
       ).toBe(true);
 
       await act(async () => {
         refreshDeferred.resolve({ data: [], error: null });
       });
       await waitFor(() => {
-        expect(screen.getByText('Refresh')).toBeTruthy();
+        expect(
+          screen.getByTestId('department-edit-scroll').props.refreshControl
+            .props.refreshing
+        ).toBe(false);
       });
       expect(
         screen.getByTestId('dept-edit-title-input').props.value
@@ -2895,7 +2910,8 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
 
       expect(secondMock.spies.insertAnnouncement).toHaveBeenCalledTimes(1);
 
-      await fireEvent.press(screen.getByTestId('tab-department'));
+      await fireEvent.press(screen.getByTestId('tab-orgs'));
+      await fireEvent.press(screen.getByTestId('open-department-button'));
       expect(
         screen.getByTestId('dept-edit-button').props.accessibilityState?.disabled
       ).toBe(true);
@@ -2929,7 +2945,8 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       }>();
       secondMock.state.onUpdateDepartment = () => deptSaveDeferred.promise;
 
-      await fireEvent.press(screen.getByTestId('tab-department'));
+      await fireEvent.press(screen.getByTestId('tab-orgs'));
+      await fireEvent.press(screen.getByTestId('open-department-button'));
       await fireEvent.press(screen.getByTestId('dept-edit-button'));
       await fireEvent.changeText(
         screen.getByTestId('dept-edit-title-input'),
@@ -3123,7 +3140,8 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
 
       state.failTable = 'department_info';
       state.failErrorMessage = 'Department update failed';
-      await fireEvent.press(screen.getByTestId('tab-department'));
+      await fireEvent.press(screen.getByTestId('tab-orgs'));
+      await fireEvent.press(screen.getByTestId('open-department-button'));
       await fireEvent.press(screen.getByTestId('dept-edit-button'));
       await fireEvent.changeText(
         screen.getByTestId('dept-edit-title-input'),
@@ -3258,7 +3276,11 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       expect(spies.fetchOrgAnnouncements).toHaveBeenCalledWith(ORG_A_ID);
 
       state.announcements = [...state.announcements, refreshedOrgPost];
-      await fireEvent.press(screen.getByTestId('hub-refresh-button'));
+      await act(async () => {
+        screen
+          .getByTestId('org-detail-view')
+          .props.refreshControl.props.onRefresh();
+      });
       await waitFor(() => {
         expect(
           screen.getByTestId(`org-post-item-${refreshedOrgPost.id}`)
@@ -3330,7 +3352,11 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
 
       loadingMock.state.onFetchOrgAnnouncements = undefined;
       loadingMock.state.announcements = [...bulkGlobal, deepOrgPost];
-      await fireEvent.press(loadingScreen.getByTestId('hub-refresh-button'));
+      await act(async () => {
+        loadingScreen
+          .getByTestId('org-detail-view')
+          .props.refreshControl.props.onRefresh();
+      });
       await waitFor(() => {
         expect(
           loadingScreen.getByTestId(`org-post-item-${deepOrgPost.id}`)
@@ -3515,7 +3541,8 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
         expect(screen.getByTestId('announcements-empty')).toBeTruthy();
       });
 
-      await fireEvent.press(screen.getByTestId('tab-department'));
+      await fireEvent.press(screen.getByTestId('tab-orgs'));
+      await fireEvent.press(screen.getByTestId('open-department-button'));
       await fireEvent.press(screen.getByTestId('dept-edit-button'));
       expect(screen.getByTestId('department-edit-form')).toBeTruthy();
 
@@ -3541,9 +3568,16 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
         updated_at: '2026-11-27T13:15:00.000Z',
       };
 
-      await fireEvent.press(screen.getByTestId('hub-refresh-button'));
+      await act(async () => {
+        screen
+          .getByTestId('department-edit-scroll')
+          .props.refreshControl.props.onRefresh();
+      });
       await waitFor(() => {
-        expect(screen.getByText('Refresh')).toBeTruthy();
+        expect(
+          screen.getByTestId('department-edit-scroll').props.refreshControl
+            .props.refreshing
+        ).toBe(false);
       });
       expect(screen.getByTestId('department-edit-form')).toBeTruthy();
       expect(screen.getByTestId('dept-edit-office-input').props.value).toBe(
@@ -3696,8 +3730,15 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
         createDeferred<DeptOrgQueryResult<Announcement[]>>();
       state.onFetchAnnouncements = () => uploadRefreshDeferred.promise;
 
-      await fireEvent.press(screen.getByTestId('hub-refresh-button'));
-      expect(screen.getByText('Refreshing...')).toBeTruthy();
+      await act(async () => {
+        screen
+          .getByTestId('org-detail-view')
+          .props.refreshControl.props.onRefresh();
+      });
+      expect(
+        screen.getByTestId('org-detail-view').props.refreshControl.props
+          .refreshing
+      ).toBe(true);
       expect(screen.getByTestId('org-edit-panel')).toBeTruthy();
 
       await fireEvent.changeText(
@@ -3718,7 +3759,10 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
         uploadRefreshDeferred.resolve({ data: [], error: null });
       });
       await waitFor(() => {
-        expect(screen.getByText('Refresh')).toBeTruthy();
+        expect(
+          screen.getByTestId('org-detail-view').props.refreshControl.props
+            .refreshing
+        ).toBe(false);
       });
       expect(screen.getByTestId('org-detail-cover-image').props.source).toEqual({
         uri: uploadedCoverUrl,
@@ -3728,8 +3772,15 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
         createDeferred<DeptOrgQueryResult<Announcement[]>>();
       state.onFetchAnnouncements = () => detailsRefreshDeferred.promise;
 
-      await fireEvent.press(screen.getByTestId('hub-refresh-button'));
-      expect(screen.getByText('Refreshing...')).toBeTruthy();
+      await act(async () => {
+        screen
+          .getByTestId('org-detail-view')
+          .props.refreshControl.props.onRefresh();
+      });
+      expect(
+        screen.getByTestId('org-detail-view').props.refreshControl.props
+          .refreshing
+      ).toBe(true);
       expect(screen.getByTestId('org-edit-panel')).toBeTruthy();
 
       await fireEvent.changeText(
@@ -3747,7 +3798,10 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
         detailsRefreshDeferred.resolve({ data: [], error: null });
       });
       await waitFor(() => {
-        expect(screen.getByText('Refresh')).toBeTruthy();
+        expect(
+          screen.getByTestId('org-detail-view').props.refreshControl.props
+            .refreshing
+        ).toBe(false);
       });
 
       expect(screen.getByTestId('org-detail-cover-image').props.source).toEqual({
@@ -3763,7 +3817,11 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
           ? { ...org, details: 'Subsequent Server Org Bio' }
           : org
       );
-      await fireEvent.press(screen.getByTestId('hub-refresh-button'));
+      await act(async () => {
+        screen
+          .getByTestId('org-detail-view')
+          .props.refreshControl.props.onRefresh();
+      });
       await waitFor(() => {
         expect(screen.getByTestId('org-detail-about').props.children).toBe(
           'Subsequent Server Org Bio'
@@ -3912,7 +3970,11 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
           : org
       );
 
-      await fireEvent.press(screen.getByTestId('hub-refresh-button'));
+      await act(async () => {
+        screen
+          .getByTestId('org-detail-view')
+          .props.refreshControl.props.onRefresh();
+      });
 
       await fireEvent.changeText(
         screen.getByTestId('org-cover-uri-input'),
@@ -3940,7 +4002,10 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
         concurrentRefresh.resolve({ data: [], error: null });
       });
       await waitFor(() => {
-        expect(screen.getByText('Refresh')).toBeTruthy();
+        expect(
+          screen.getByTestId('org-detail-view').props.refreshControl.props
+            .refreshing
+        ).toBe(false);
       });
 
       expect(screen.getByTestId('org-detail-about').props.children).toBe(
@@ -3965,7 +4030,11 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
           : org
       );
 
-      await fireEvent.press(screen.getByTestId('hub-refresh-button'));
+      await act(async () => {
+        screen
+          .getByTestId('org-detail-view')
+          .props.refreshControl.props.onRefresh();
+      });
 
       await fireEvent.changeText(
         screen.getByTestId('org-edit-details-input'),
@@ -3982,7 +4051,10 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
         detailsOnlyRefresh.resolve({ data: [], error: null });
       });
       await waitFor(() => {
-        expect(screen.getByText('Refresh')).toBeTruthy();
+        expect(
+          screen.getByTestId('org-detail-view').props.refreshControl.props
+            .refreshing
+        ).toBe(false);
       });
 
       expect(screen.getByTestId('org-detail-about').props.children).toBe(

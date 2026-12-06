@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,12 +9,13 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import DateTimePicker from '@expo/ui/community/datetime-picker';
 import {
   canManageOrganization,
   type Organization,
   type RbacActor,
 } from '../../shared/core-schema';
-import { formatManilaDateTime } from '../../shared/dept-org';
+import { formatManilaDate, formatManilaDateTime } from '../../shared/dept-org';
 import {
   canManageEvent,
   canScanEventAttendance,
@@ -48,10 +50,15 @@ import { ConditionalFormRenderer } from './ConditionalFormRenderer';
 import { EventEvaluationMetricsPanel } from './EventEvaluationMetricsPanel';
 import { AnimatedPressable } from './MotionPrimitives';
 import {
+  buildRefreshControl,
   PeakSuccessBanner,
   SearchField,
   SegmentedControl,
 } from './UiPrimitives';
+import {
+  type CcsCrestPalette,
+  useAppPreferences,
+} from '../theme/appPreferences';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
@@ -75,6 +82,8 @@ export interface EventEvaluationFormsBinding {
   metrics: EventEvaluationMetrics | null;
   loading: boolean;
   mutating: boolean;
+  refreshing?: boolean;
+  onRefresh?: () => void;
   errorMessage: string | null;
   actionMessage: string | null;
   fieldErrors: Record<string, string>;
@@ -102,6 +111,8 @@ export interface EventsAndAttendanceViewProps {
   actor: RbacActor;
   loading: boolean;
   mutating: boolean;
+  refreshing?: boolean;
+  onRefresh?: () => void;
   errorMessage: string | null;
   actionMessage: string | null;
   attendanceRecords: readonly AttendanceRecord[];
@@ -178,6 +189,52 @@ function getEventDateParts(iso: string): {
   return { month, day, time: `${hh}:${mm} PHT` };
 }
 
+interface ManilaWallClock {
+  year: number;
+  month: number;
+  day: number;
+  hours: number;
+  minutes: number;
+}
+
+function parseManilaWallClock(iso: string): ManilaWallClock | null {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) {
+    return null;
+  }
+  const shifted = new Date(ms + MANILA_OFFSET_MS);
+  return {
+    year: shifted.getUTCFullYear(),
+    month: shifted.getUTCMonth(),
+    day: shifted.getUTCDate(),
+    hours: shifted.getUTCHours(),
+    minutes: shifted.getUTCMinutes(),
+  };
+}
+
+function toManilaIso(wall: ManilaWallClock): string {
+  return new Date(
+    Date.UTC(wall.year, wall.month, wall.day, wall.hours, wall.minutes) -
+      MANILA_OFFSET_MS
+  ).toISOString();
+}
+
+function formatManilaTime(iso: string): string {
+  const wall = parseManilaWallClock(iso);
+  if (!wall) {
+    return '';
+  }
+  return `${String(wall.hours).padStart(2, '0')}:${String(
+    wall.minutes
+  ).padStart(2, '0')}`;
+}
+
+type EventDateField = 'starts' | 'ends';
+type EventDatePart = 'date' | 'time';
+
+const DEFAULT_EVENT_START_ISO = '2026-12-10T09:00:00+08:00';
+const DEFAULT_EVENT_END_ISO = '2026-12-10T12:00:00+08:00';
+
 function parseStrictIntField(raw: string, label: string): number {
   const trimmed = raw.trim();
   if (!STRICT_INT_REGEX.test(trimmed)) {
@@ -223,24 +280,27 @@ function getCapacityLabel(event: VisibleEvent): string {
     : `${event.registration_count} registered`;
 }
 
-function getStatusBadgeStyle(status: EventStatus) {
+function getStatusBadgeStyle(
+  status: EventStatus,
+  colors: CcsCrestPalette = CCS_CREST_COLORS
+) {
   switch (status) {
     case 'published':
     case 'ongoing':
       return {
-        badge: styles.emeraldBadge,
-        text: styles.emeraldBadgeText,
+        badge: [styles.emeraldBadge, { backgroundColor: colors.presentEmeraldSoft }],
+        text: [styles.emeraldBadgeText, { color: colors.presentEmerald }],
       };
     case 'draft':
       return {
-        badge: styles.goldBadge,
-        text: styles.goldBadgeText,
+        badge: [styles.goldBadge, { backgroundColor: colors.laurelGoldSoft }],
+        text: [styles.goldBadgeText, { color: colors.laurelGoldInk }],
       };
     case 'completed':
     case 'archived':
       return {
-        badge: styles.mutedBadge,
-        text: styles.mutedBadgeText,
+        badge: [styles.mutedBadge, { backgroundColor: colors.slateWell }],
+        text: [styles.mutedBadgeText, { color: colors.inkMuted }],
       };
   }
 }
@@ -278,6 +338,22 @@ function EventFormView({
   onUpdateEvent,
   onUploadFlyer,
 }: EventFormViewProps) {
+  const { colors, isDark } = useAppPreferences();
+  const primaryActionBg = isDark ? colors.circuitBlue : colors.heroBlue;
+  const primaryActionInk = isDark ? '#081426' : CCS_CREST_COLORS.paperWhite;
+  const inputThemeStyle = {
+    backgroundColor: colors.inputBg,
+    borderColor: colors.crestRuleStrong,
+    color: colors.inkPrimary,
+  };
+  const cardSurfaceStyle = {
+    backgroundColor: colors.paperWhite,
+    borderColor: colors.crestRule,
+  };
+  const secondaryBtnThemeStyle = {
+    backgroundColor: colors.paperWhite,
+    borderColor: colors.crestRuleStrong,
+  };
   const fallbackOrgId =
     initialEvent?.organization_id ??
     manageableOrgs[0]?.id ??
@@ -298,11 +374,15 @@ function EventFormView({
     initialEvent?.status ?? 'published'
   );
   const [startsAt, setStartsAt] = useState(
-    initialEvent?.starts_at ?? '2026-12-10T09:00:00+08:00'
+    initialEvent?.starts_at ?? DEFAULT_EVENT_START_ISO
   );
   const [endsAt, setEndsAt] = useState(
-    initialEvent?.ends_at ?? '2026-12-10T12:00:00+08:00'
+    initialEvent?.ends_at ?? DEFAULT_EVENT_END_ISO
   );
+  const [openPicker, setOpenPicker] = useState<{
+    field: EventDateField;
+    part: EventDatePart;
+  } | null>(null);
   const [capacity, setCapacity] = useState(
     initialEvent?.capacity !== null && initialEvent?.capacity !== undefined
       ? String(initialEvent.capacity)
@@ -347,6 +427,58 @@ function EventFormView({
     setOrganizationId(nextOrgId);
     setFlyerUrl(null);
     setFlyerStatus(null);
+  };
+
+  const togglePicker = (field: EventDateField, part: EventDatePart) => {
+    setOpenPicker((prev) =>
+      prev && prev.field === field && prev.part === part
+        ? null
+        : { field, part }
+    );
+  };
+
+  const pickerValueFor = (field: EventDateField): Date => {
+    const iso = field === 'starts' ? startsAt : endsAt;
+    const ms = Date.parse(iso);
+    return new Date(Number.isFinite(ms) ? ms : Date.now());
+  };
+
+  const handlePickerChange = (
+    field: EventDateField,
+    part: EventDatePart,
+    picked: Date
+  ) => {
+    const base =
+      parseManilaWallClock(field === 'starts' ? startsAt : endsAt) ??
+      parseManilaWallClock(
+        field === 'starts' ? DEFAULT_EVENT_START_ISO : DEFAULT_EVENT_END_ISO
+      );
+    const pickedWall = parseManilaWallClock(picked.toISOString());
+    if (!base || !pickedWall) {
+      return;
+    }
+    const merged: ManilaWallClock =
+      part === 'date'
+        ? {
+            ...base,
+            year: pickedWall.year,
+            month: pickedWall.month,
+            day: pickedWall.day,
+          }
+        : {
+            ...base,
+            hours: pickedWall.hours,
+            minutes: pickedWall.minutes,
+          };
+    const nextIso = toManilaIso(merged);
+    if (field === 'starts') {
+      setStartsAt(nextIso);
+    } else {
+      setEndsAt(nextIso);
+    }
+    if (Platform.OS === 'android') {
+      setOpenPicker(null);
+    }
   };
 
   const handleUploadFlyerPress = async () => {
@@ -486,33 +618,54 @@ function EventFormView({
 
   return (
     <ScrollView
+      style={{ backgroundColor: colors.crestCanvas }}
       contentContainerStyle={styles.content}
       testID="event-form-view"
     >
+      <View style={styles.innerColumn}>
       <View style={styles.headerRow}>
         <Pressable
-          style={styles.secondaryButton}
+          style={[styles.secondaryButton, secondaryBtnThemeStyle]}
           onPress={onCancel}
           disabled={mutating || uploadingFlyer}
           testID="event-form-cancel-button"
         >
-          <Text style={styles.secondaryButtonText}>Cancel</Text>
+          <Text
+            style={[styles.secondaryButtonText, { color: colors.inkPrimary }]}
+          >
+            Cancel
+          </Text>
         </Pressable>
-        <Text style={styles.sectionTitle}>
+        <Text style={[styles.sectionTitle, { color: colors.inkPrimary }]}>
           {mode === 'create' ? 'New Event' : 'Edit Event'}
         </Text>
       </View>
 
       {displayError ? (
-        <View style={styles.errorBanner} testID="event-form-error">
-          <Text style={styles.errorBannerText}>{displayError}</Text>
+        <View
+          style={[
+            styles.errorBanner,
+            {
+              backgroundColor: colors.absentCrimsonSoft,
+              borderColor: colors.absentCrimsonBorder,
+            },
+          ]}
+          testID="event-form-error"
+        >
+          <Text
+            style={[styles.errorBannerText, { color: colors.absentCrimson }]}
+          >
+            {displayError}
+          </Text>
         </View>
       ) : null}
 
-      <View style={styles.card}>
+      <View style={[styles.card, cardSurfaceStyle]}>
         {mode === 'create' && manageableOrgs.length > 0 ? (
           <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>Host Organization</Text>
+            <Text style={[styles.fieldLabel, { color: colors.inkMuted }]}>
+              Host Organization
+            </Text>
             <View style={styles.pillRow}>
               {manageableOrgs.map((org) => {
                 const selected = organizationId === org.id;
@@ -521,7 +674,17 @@ function EventFormView({
                     key={org.id}
                     style={[
                       styles.pill,
-                      selected && styles.pillActive,
+                      {
+                        backgroundColor: colors.paperWhite,
+                        borderColor: colors.crestRuleStrong,
+                      },
+                      selected && [
+                        styles.pillActive,
+                        {
+                          backgroundColor: primaryActionBg,
+                          borderColor: primaryActionBg,
+                        },
+                      ],
                       (mutating || uploadingFlyer) && styles.buttonDisabled,
                     ]}
                     disabled={mutating || uploadingFlyer}
@@ -531,7 +694,11 @@ function EventFormView({
                     <Text
                       style={[
                         styles.pillText,
-                        selected && styles.pillTextActive,
+                        { color: colors.inkSecondary },
+                        selected && [
+                          styles.pillTextActive,
+                          { color: primaryActionInk },
+                        ],
                       ]}
                     >
                       {org.name}
@@ -544,46 +711,69 @@ function EventFormView({
         ) : null}
 
         <View style={styles.fieldGroup}>
-          <Text style={styles.fieldLabel}>Title</Text>
+          <Text style={[styles.fieldLabel, { color: colors.inkMuted }]}>
+            Title
+          </Text>
           <TextInput
-            style={styles.input}
+            style={[styles.input, inputThemeStyle]}
             value={title}
             onChangeText={setTitle}
             placeholder="CCS General Assembly"
-            placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+            placeholderTextColor={colors.inkMuted}
             testID="event-form-title-input"
           />
         </View>
 
         <View style={styles.fieldGroup}>
-          <Text style={styles.fieldLabel}>Description</Text>
+          <Text style={[styles.fieldLabel, { color: colors.inkMuted }]}>
+            Description
+          </Text>
           <TextInput
-            style={[styles.input, styles.multilineInput]}
+            style={[styles.input, styles.multilineInput, inputThemeStyle]}
             value={description}
             onChangeText={setDescription}
             placeholder="Agenda, venue, or joining notes"
-            placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+            placeholderTextColor={colors.inkMuted}
             multiline
             testID="event-form-description-input"
           />
         </View>
 
         <View style={styles.fieldGroup}>
-          <Text style={styles.fieldLabel}>Modality</Text>
+          <Text style={[styles.fieldLabel, { color: colors.inkMuted }]}>
+            Modality
+          </Text>
           <View style={styles.pillRow}>
             {(['onsite', 'online'] as const).map((option) => {
               const selected = modality === option;
               return (
                 <Pressable
                   key={option}
-                  style={[styles.pill, selected && styles.pillActive]}
+                  style={[
+                    styles.pill,
+                    {
+                      backgroundColor: colors.paperWhite,
+                      borderColor: colors.crestRuleStrong,
+                    },
+                    selected && [
+                      styles.pillActive,
+                      {
+                        backgroundColor: primaryActionBg,
+                        borderColor: primaryActionBg,
+                      },
+                    ],
+                  ]}
                   onPress={() => setModality(option)}
                   testID={`event-form-modality-${option}`}
                 >
                   <Text
                     style={[
                       styles.pillText,
-                      selected && styles.pillTextActive,
+                      { color: colors.inkSecondary },
+                      selected && [
+                        styles.pillTextActive,
+                        { color: primaryActionInk },
+                      ],
                     ]}
                   >
                     {option === 'onsite' ? 'Onsite' : 'Online'}
@@ -595,21 +785,40 @@ function EventFormView({
         </View>
 
         <View style={styles.fieldGroup}>
-          <Text style={styles.fieldLabel}>Status</Text>
+          <Text style={[styles.fieldLabel, { color: colors.inkMuted }]}>
+            Status
+          </Text>
           <View style={styles.pillRow}>
             {EVENT_STATUSES.map((option) => {
               const selected = status === option;
               return (
                 <Pressable
                   key={option}
-                  style={[styles.pill, selected && styles.pillActive]}
+                  style={[
+                    styles.pill,
+                    {
+                      backgroundColor: colors.paperWhite,
+                      borderColor: colors.crestRuleStrong,
+                    },
+                    selected && [
+                      styles.pillActive,
+                      {
+                        backgroundColor: primaryActionBg,
+                        borderColor: primaryActionBg,
+                      },
+                    ],
+                  ]}
                   onPress={() => setStatus(option)}
                   testID={`event-form-status-${option}`}
                 >
                   <Text
                     style={[
                       styles.pillText,
-                      selected && styles.pillTextActive,
+                      { color: colors.inkSecondary },
+                      selected && [
+                        styles.pillTextActive,
+                        { color: primaryActionInk },
+                      ],
                     ]}
                   >
                     {option}
@@ -621,63 +830,177 @@ function EventFormView({
         </View>
 
         <View style={styles.fieldGroup}>
-          <Text style={styles.fieldLabel}>Starts At (ISO +08:00)</Text>
-          <TextInput
-            style={styles.input}
-            value={startsAt}
-            onChangeText={setStartsAt}
-            autoCapitalize="none"
-            testID="event-form-starts-input"
-          />
+          <Text style={[styles.fieldLabel, { color: colors.inkMuted }]}>
+            Schedule (Philippine Time)
+          </Text>
+          <View style={styles.gridRow}>
+            <View style={styles.gridCol}>
+              <Text style={[styles.subLabel, { color: colors.inkSecondary }]}>
+                Starts
+              </Text>
+              <Pressable
+                style={[
+                  styles.pickerField,
+                  {
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.crestRuleStrong,
+                  },
+                ]}
+                onPress={() => togglePicker('starts', 'date')}
+                accessibilityRole="button"
+                accessibilityLabel={`Set start date, currently ${formatManilaDate(
+                  startsAt
+                )}`}
+                testID="event-form-starts-date"
+              >
+                <Text
+                  style={[styles.pickerFieldValue, { color: colors.inkPrimary }]}
+                  numberOfLines={1}
+                >
+                  {formatManilaDate(startsAt)}
+                </Text>
+                <EventsIcon size={16} color={colors.inkMuted} />
+              </Pressable>
+              <Pressable
+                style={[
+                  styles.pickerField,
+                  {
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.crestRuleStrong,
+                  },
+                ]}
+                onPress={() => togglePicker('starts', 'time')}
+                accessibilityRole="button"
+                accessibilityLabel={`Set start time, currently ${formatManilaTime(
+                  startsAt
+                )}`}
+                testID="event-form-starts-time"
+              >
+                <ClockIcon size={16} color={colors.inkMuted} />
+                <Text
+                  style={[styles.pickerFieldValue, { color: colors.inkPrimary }]}
+                  numberOfLines={1}
+                >
+                  {formatManilaTime(startsAt)}
+                </Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.gridCol}>
+              <Text style={[styles.subLabel, { color: colors.inkSecondary }]}>
+                Ends
+              </Text>
+              <Pressable
+                style={[
+                  styles.pickerField,
+                  {
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.crestRuleStrong,
+                  },
+                ]}
+                onPress={() => togglePicker('ends', 'date')}
+                accessibilityRole="button"
+                accessibilityLabel={`Set end date, currently ${formatManilaDate(
+                  endsAt
+                )}`}
+                testID="event-form-ends-date"
+              >
+                <Text
+                  style={[styles.pickerFieldValue, { color: colors.inkPrimary }]}
+                  numberOfLines={1}
+                >
+                  {formatManilaDate(endsAt)}
+                </Text>
+                <EventsIcon size={16} color={colors.inkMuted} />
+              </Pressable>
+              <Pressable
+                style={[
+                  styles.pickerField,
+                  {
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.crestRuleStrong,
+                  },
+                ]}
+                onPress={() => togglePicker('ends', 'time')}
+                accessibilityRole="button"
+                accessibilityLabel={`Set end time, currently ${formatManilaTime(
+                  endsAt
+                )}`}
+                testID="event-form-ends-time"
+              >
+                <ClockIcon size={16} color={colors.inkMuted} />
+                <Text
+                  style={[styles.pickerFieldValue, { color: colors.inkPrimary }]}
+                  numberOfLines={1}
+                >
+                  {formatManilaTime(endsAt)}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+
+          {openPicker ? (
+            <View style={styles.pickerPanel}>
+              <DateTimePicker
+                value={pickerValueFor(openPicker.field)}
+                mode={openPicker.part}
+                display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                is24Hour
+                accentColor={primaryActionBg}
+                themeVariant={isDark ? 'dark' : 'light'}
+                positiveButton={{ label: 'Set' }}
+                negativeButton={{ label: 'Cancel' }}
+                onValueChange={(_event, date) =>
+                  handlePickerChange(openPicker.field, openPicker.part, date)
+                }
+                onDismiss={() => setOpenPicker(null)}
+              />
+            </View>
+          ) : null}
         </View>
 
         <View style={styles.fieldGroup}>
-          <Text style={styles.fieldLabel}>Ends At (ISO +08:00)</Text>
+          <Text style={[styles.fieldLabel, { color: colors.inkMuted }]}>
+            Capacity (optional)
+          </Text>
           <TextInput
-            style={styles.input}
-            value={endsAt}
-            onChangeText={setEndsAt}
-            autoCapitalize="none"
-            testID="event-form-ends-input"
-          />
-        </View>
-
-        <View style={styles.fieldGroup}>
-          <Text style={styles.fieldLabel}>Capacity (optional)</Text>
-          <TextInput
-            style={styles.input}
+            style={[styles.input, inputThemeStyle]}
             value={capacity}
             onChangeText={setCapacity}
             keyboardType="number-pad"
             placeholder="Leave blank for unlimited"
-            placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+            placeholderTextColor={colors.inkMuted}
             testID="event-form-capacity-input"
           />
         </View>
 
         {modality === 'online' ? (
           <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>
+            <Text style={[styles.fieldLabel, { color: colors.inkMuted }]}>
               Meeting URL (Zoom, Google Meet, or MS Teams)
             </Text>
             <TextInput
-              style={styles.input}
+              style={[styles.input, inputThemeStyle]}
               value={meetingUrl}
               onChangeText={setMeetingUrl}
               autoCapitalize="none"
               placeholder="https://meet.google.com/abc-defg-hij"
-              placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+              placeholderTextColor={colors.inkMuted}
               testID="event-form-meeting-url-input"
             />
           </View>
         ) : (
           <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>Onsite Attendance Rules</Text>
+            <Text style={[styles.fieldLabel, { color: colors.inkMuted }]}>
+              Onsite Attendance Rules
+            </Text>
             <View style={styles.gridRow}>
               <View style={styles.gridCol}>
-                <Text style={styles.subLabel}>Grace (min)</Text>
+                <Text style={[styles.subLabel, { color: colors.inkSecondary }]}>
+                  Grace (min)
+                </Text>
                 <TextInput
-                  style={styles.input}
+                  style={[styles.input, inputThemeStyle]}
                   value={onTimeGraceMins}
                   onChangeText={setOnTimeGraceMins}
                   keyboardType="number-pad"
@@ -685,9 +1008,11 @@ function EventFormView({
                 />
               </View>
               <View style={styles.gridCol}>
-                <Text style={styles.subLabel}>Late (min)</Text>
+                <Text style={[styles.subLabel, { color: colors.inkSecondary }]}>
+                  Late (min)
+                </Text>
                 <TextInput
-                  style={styles.input}
+                  style={[styles.input, inputThemeStyle]}
                   value={lateWindowMins}
                   onChangeText={setLateWindowMins}
                   keyboardType="number-pad"
@@ -697,9 +1022,11 @@ function EventFormView({
             </View>
             <View style={styles.gridRow}>
               <View style={styles.gridCol}>
-                <Text style={styles.subLabel}>Cooldown (sec)</Text>
+                <Text style={[styles.subLabel, { color: colors.inkSecondary }]}>
+                  Cooldown (sec)
+                </Text>
                 <TextInput
-                  style={styles.input}
+                  style={[styles.input, inputThemeStyle]}
                   value={cooldownSecs}
                   onChangeText={setCooldownSecs}
                   keyboardType="number-pad"
@@ -707,9 +1034,11 @@ function EventFormView({
                 />
               </View>
               <View style={styles.gridCol}>
-                <Text style={styles.subLabel}>Auto-checkout (min)</Text>
+                <Text style={[styles.subLabel, { color: colors.inkSecondary }]}>
+                  Auto-checkout (min)
+                </Text>
                 <TextInput
-                  style={styles.input}
+                  style={[styles.input, inputThemeStyle]}
                   value={autoCheckoutMins}
                   onChangeText={setAutoCheckoutMins}
                   keyboardType="number-pad"
@@ -722,29 +1051,43 @@ function EventFormView({
 
         {onUploadFlyer ? (
           <View style={styles.fieldGroup}>
-            <Text style={styles.fieldLabel}>Event Flyer (optional)</Text>
+            <Text style={[styles.fieldLabel, { color: colors.inkMuted }]}>
+              Event Flyer (optional)
+            </Text>
             <TextInput
-              style={styles.input}
+              style={[styles.input, inputThemeStyle]}
               value={flyerLocalUri}
               onChangeText={setFlyerLocalUri}
               autoCapitalize="none"
               placeholder="file:///path/to/flyer.jpg"
-              placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+              placeholderTextColor={colors.inkMuted}
               testID="event-form-flyer-uri-input"
             />
             <View style={styles.inlineRow}>
               <Pressable
-                style={styles.secondaryButton}
+                style={[styles.secondaryButton, secondaryBtnThemeStyle]}
                 onPress={() => void handleUploadFlyerPress()}
                 disabled={mutating || uploadingFlyer}
                 testID="event-form-upload-flyer-button"
               >
-                <Text style={styles.secondaryButtonText}>
+                <Text
+                  style={[
+                    styles.secondaryButtonText,
+                    { color: colors.inkPrimary },
+                  ]}
+                >
                   {uploadingFlyer ? 'Uploading...' : 'Upload Flyer'}
                 </Text>
               </Pressable>
               {flyerStatus ? (
-                <Text style={styles.successInlineText}>{flyerStatus}</Text>
+                <Text
+                  style={[
+                    styles.successInlineText,
+                    { color: colors.presentEmerald },
+                  ]}
+                >
+                  {flyerStatus}
+                </Text>
               ) : null}
             </View>
           </View>
@@ -753,13 +1096,14 @@ function EventFormView({
         <Pressable
           style={[
             styles.primaryButton,
+            { backgroundColor: primaryActionBg },
             (mutating || uploadingFlyer) && styles.buttonDisabled,
           ]}
           onPress={() => void handleSubmit()}
           disabled={mutating || uploadingFlyer}
           testID="event-form-submit-button"
         >
-          <Text style={styles.primaryButtonText}>
+          <Text style={[styles.primaryButtonText, { color: primaryActionInk }]}>
             {mutating
               ? 'Saving...'
               : mode === 'create'
@@ -767,6 +1111,7 @@ function EventFormView({
                 : 'Save Changes'}
           </Text>
         </Pressable>
+      </View>
       </View>
     </ScrollView>
   );
@@ -779,6 +1124,8 @@ export function EventsAndAttendanceView({
   actor,
   loading,
   mutating,
+  refreshing = false,
+  onRefresh,
   errorMessage,
   actionMessage,
   attendanceRecords,
@@ -795,6 +1142,25 @@ export function EventsAndAttendanceView({
   onFinalizeAutoCheckout,
   evaluationForms,
 }: EventsAndAttendanceViewProps) {
+  const { colors, isDark } = useAppPreferences();
+  const accentColor = isDark ? colors.circuitBlue : colors.heroBlue;
+  const primaryActionBg = isDark ? colors.circuitBlue : colors.heroBlue;
+  const primaryActionPressedBg = isDark
+    ? colors.circuitBlueDeep
+    : colors.heroBlueDeep;
+  const primaryActionInk = isDark ? '#081426' : CCS_CREST_COLORS.paperWhite;
+  const cardSurfaceStyle = {
+    backgroundColor: colors.paperWhite,
+    borderColor: colors.crestRule,
+  };
+  const secondaryBtnThemeStyle = {
+    backgroundColor: colors.paperWhite,
+    borderColor: colors.crestRuleStrong,
+  };
+  const errorBannerThemeStyle = {
+    backgroundColor: colors.absentCrimsonSoft,
+    borderColor: colors.absentCrimsonBorder,
+  };
   const [modalityFilter, setModalityFilter] = useState<ModalityFilter>('all');
   const [registeredOnly, setRegisteredOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -865,15 +1231,24 @@ export function EventsAndAttendanceView({
       events.find((event) => event.id === view.eventId) ?? null;
     if (!targetEvent) {
       return (
-        <View style={styles.content} testID="event-not-found">
+        <View
+          style={[styles.content, { backgroundColor: colors.crestCanvas }]}
+          testID="event-not-found"
+        >
           <Pressable
-            style={styles.secondaryButton}
+            style={[styles.secondaryButton, secondaryBtnThemeStyle]}
             onPress={() => onNavigate({ kind: 'list' })}
             testID="event-form-cancel-button"
           >
-            <Text style={styles.secondaryButtonText}>Back to Events</Text>
+            <Text
+              style={[styles.secondaryButtonText, { color: colors.inkPrimary }]}
+            >
+              Back to Events
+            </Text>
           </Pressable>
-          <Text style={styles.emptyTitle}>Event not found.</Text>
+          <Text style={[styles.emptyTitle, { color: colors.inkPrimary }]}>
+            Event not found.
+          </Text>
         </View>
       );
     }
@@ -901,17 +1276,26 @@ export function EventsAndAttendanceView({
     const event = events.find((item) => item.id === view.eventId) ?? null;
     if (!event) {
       return (
-        <View style={styles.content} testID="event-detail-missing">
+        <View
+          style={[styles.content, { backgroundColor: colors.crestCanvas }]}
+          testID="event-detail-missing"
+        >
           <Pressable
-            style={styles.secondaryButton}
+            style={[styles.secondaryButton, secondaryBtnThemeStyle]}
             onPress={() => onNavigate({ kind: 'list' })}
             testID="event-detail-back-button"
           >
-            <Text style={styles.secondaryButtonText}>Back to Events</Text>
+            <Text
+              style={[styles.secondaryButtonText, { color: colors.inkPrimary }]}
+            >
+              Back to Events
+            </Text>
           </Pressable>
-          <View style={styles.card}>
-            <Text style={styles.emptyTitle}>Event not found</Text>
-            <Text style={styles.mutedText}>
+          <View style={[styles.card, cardSurfaceStyle]}>
+            <Text style={[styles.emptyTitle, { color: colors.inkPrimary }]}>
+              Event not found
+            </Text>
+            <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
               This event may have been removed or is not visible to your account.
             </Text>
           </View>
@@ -930,7 +1314,7 @@ export function EventsAndAttendanceView({
     const isFull =
       event.capacity !== null && event.registration_count >= event.capacity;
     const isOpen = event.status === 'published' || event.status === 'ongoing';
-    const statusBadge = getStatusBadgeStyle(event.status);
+    const statusBadge = getStatusBadgeStyle(event.status, colors);
 
     const handleJoinMeeting = async () => {
       if (!event.meeting_url) {
@@ -974,8 +1358,10 @@ export function EventsAndAttendanceView({
 
     return (
       <ScrollView
+        style={{ backgroundColor: colors.crestCanvas }}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
+        refreshControl={buildRefreshControl(refreshing, onRefresh)}
         testID="event-detail-view"
       >
         <View style={styles.innerColumn}>
@@ -983,6 +1369,7 @@ export function EventsAndAttendanceView({
             <AnimatedPressable
               style={({ pressed }) => [
                 styles.circleBackButton,
+                cardSurfaceStyle,
                 pressed && styles.pressed,
               ]}
               onPress={() => onNavigate({ kind: 'list' })}
@@ -990,20 +1377,24 @@ export function EventsAndAttendanceView({
               accessibilityLabel="Back to events"
               testID="event-detail-back-button"
             >
-              <BackIcon size={18} color={CCS_CREST_COLORS.inkPrimary} />
+              <BackIcon size={18} color={colors.inkPrimary} />
             </AnimatedPressable>
-            <Text style={styles.detailNavTitle}>Event Details</Text>
+            <Text style={[styles.detailNavTitle, { color: colors.inkPrimary }]}>
+              Event Details
+            </Text>
             <View style={styles.circleSpacer} />
           </View>
 
           {errorMessage || linkError ? (
             <View
-              style={styles.errorBanner}
+              style={[styles.errorBanner, errorBannerThemeStyle]}
               accessibilityRole="alert"
               accessibilityLiveRegion="polite"
               testID="events-error-banner"
             >
-              <Text style={styles.errorBannerText}>
+              <Text
+                style={[styles.errorBannerText, { color: colors.absentCrimson }]}
+              >
                 {errorMessage ?? linkError}
               </Text>
             </View>
@@ -1017,11 +1408,27 @@ export function EventsAndAttendanceView({
             />
           ) : null}
 
-          <View style={styles.card}>
-            <View style={styles.detailHeroBanner}>
+          <View style={[styles.card, cardSurfaceStyle]}>
+            <View
+              style={[
+                styles.detailHeroBanner,
+                { backgroundColor: colors.circuitTint },
+              ]}
+            >
               <View style={styles.badgeRow}>
-                <View style={styles.circuitBadge}>
-                  <Text style={styles.circuitBadgeText}>
+                <View
+                  style={[
+                    styles.circuitBadge,
+                    {
+                      backgroundColor: isDark
+                        ? colors.slateWell
+                        : colors.circuitTint,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[styles.circuitBadgeText, { color: accentColor }]}
+                  >
                     {event.modality === 'online' ? 'Online' : 'Onsite'}
                   </Text>
                 </View>
@@ -1032,49 +1439,119 @@ export function EventsAndAttendanceView({
                 </View>
                 {event.is_registered ? (
                   <View
-                    style={styles.emeraldBadge}
+                    style={[
+                      styles.emeraldBadge,
+                      { backgroundColor: colors.presentEmeraldSoft },
+                    ]}
                     testID={`event-registered-badge-${event.id}`}
                   >
-                    <Text style={styles.emeraldBadgeText}>Registered</Text>
+                    <Text
+                      style={[
+                        styles.emeraldBadgeText,
+                        { color: colors.presentEmerald },
+                      ]}
+                    >
+                      Registered
+                    </Text>
                   </View>
                 ) : null}
               </View>
-              <Text style={styles.detailTitle}>{event.title}</Text>
-              <Text style={styles.metaText}>
+              <Text style={[styles.detailTitle, { color: colors.inkPrimary }]}>
+                {event.title}
+              </Text>
+              <Text style={[styles.metaText, { color: colors.inkSecondary }]}>
                 {getOrgName(organizations, event.organization_id)}
               </Text>
             </View>
 
             {event.description.trim().length > 0 ? (
-              <Text style={styles.bodyText}>{event.description}</Text>
+              <Text style={[styles.bodyText, { color: colors.inkSecondary }]}>
+                {event.description}
+              </Text>
             ) : null}
 
             <View style={styles.infoTileGrid}>
-              <View style={styles.infoTile}>
-                <View style={styles.infoIconTile} accessibilityElementsHidden>
-                  <ClockIcon size={17} color={CCS_CREST_COLORS.heroBlue} />
+              <View
+                style={[
+                  styles.infoTile,
+                  {
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.crestRule,
+                  },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.infoIconTile,
+                    { backgroundColor: colors.circuitTint },
+                  ]}
+                  accessibilityElementsHidden
+                >
+                  <ClockIcon size={17} color={accentColor} />
                 </View>
                 <View style={styles.infoTileText}>
-                  <Text style={styles.tileMicroLabel}>SCHEDULE</Text>
-                  <Text style={styles.tilePrimaryText}>
+                  <Text
+                    style={[styles.tileMicroLabel, { color: colors.inkMuted }]}
+                  >
+                    SCHEDULE
+                  </Text>
+                  <Text
+                    style={[
+                      styles.tilePrimaryText,
+                      { color: colors.inkPrimary },
+                    ]}
+                  >
                     {`Starts: ${formatManilaDateTime(event.starts_at)}`}
                   </Text>
-                  <Text style={styles.tileSubText}>
+                  <Text
+                    style={[
+                      styles.tileSubText,
+                      { color: colors.inkSecondary },
+                    ]}
+                  >
                     {`Ends: ${formatManilaDateTime(event.ends_at)}`}
                   </Text>
                 </View>
               </View>
 
-              <View style={styles.infoTile}>
-                <View style={styles.infoIconTile} accessibilityElementsHidden>
-                  <OrgsIcon size={17} color={CCS_CREST_COLORS.heroBlue} />
+              <View
+                style={[
+                  styles.infoTile,
+                  {
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.crestRule,
+                  },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.infoIconTile,
+                    { backgroundColor: colors.circuitTint },
+                  ]}
+                  accessibilityElementsHidden
+                >
+                  <OrgsIcon size={17} color={accentColor} />
                 </View>
                 <View style={styles.infoTileText}>
-                  <Text style={styles.tileMicroLabel}>CAPACITY</Text>
-                  <Text style={styles.tilePrimaryText}>
+                  <Text
+                    style={[styles.tileMicroLabel, { color: colors.inkMuted }]}
+                  >
+                    CAPACITY
+                  </Text>
+                  <Text
+                    style={[
+                      styles.tilePrimaryText,
+                      { color: colors.inkPrimary },
+                    ]}
+                  >
                     {getCapacityLabel(event)}
                   </Text>
-                  <Text style={styles.tileSubText}>
+                  <Text
+                    style={[
+                      styles.tileSubText,
+                      { color: colors.inkSecondary },
+                    ]}
+                  >
                     {remainingSpots !== null
                       ? `${remainingSpots} ${remainingSpots === 1 ? 'spot' : 'spots'} left`
                       : 'Open capacity'}
@@ -1084,22 +1561,47 @@ export function EventsAndAttendanceView({
             </View>
 
             {event.modality === 'online' ? (
-              <View style={styles.infoBox} testID="event-online-section">
-                <Text style={styles.sectionHeading}>Online Meeting</Text>
+              <View
+                style={[
+                  styles.infoBox,
+                  {
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.crestRule,
+                  },
+                ]}
+                testID="event-online-section"
+              >
+                <Text
+                  style={[styles.sectionHeading, { color: colors.inkPrimary }]}
+                >
+                  Online Meeting
+                </Text>
                 {event.meeting_url ? (
                   <>
-                    <Text style={styles.meetingUrlText} testID="event-meeting-url">
+                    <Text
+                      style={[styles.meetingUrlText, { color: accentColor }]}
+                      testID="event-meeting-url"
+                    >
                       {event.meeting_url}
                     </Text>
                     <AnimatedPressable
                       style={({ pressed }) => [
                         styles.primaryButton,
-                        pressed && styles.primaryButtonPressed,
+                        { backgroundColor: primaryActionBg },
+                        pressed && [
+                          styles.primaryButtonPressed,
+                          { backgroundColor: primaryActionPressedBg },
+                        ],
                       ]}
                       onPress={() => void handleJoinMeeting()}
                       testID="event-join-meeting-button"
                     >
-                      <Text style={styles.primaryButtonText}>
+                      <Text
+                        style={[
+                          styles.primaryButtonText,
+                          { color: primaryActionInk },
+                        ]}
+                      >
                         Join Online Meeting
                       </Text>
                     </AnimatedPressable>
@@ -1107,7 +1609,7 @@ export function EventsAndAttendanceView({
                 ) : event.is_registered ? (
                   <>
                     <Text
-                      style={styles.mutedText}
+                      style={[styles.mutedText, { color: colors.inkMuted }]}
                       testID="event-meeting-locked-message"
                     >
                       Meeting link is unavailable right now.
@@ -1116,13 +1618,19 @@ export function EventsAndAttendanceView({
                       <Pressable
                         style={[
                           styles.secondaryButton,
+                          secondaryBtnThemeStyle,
                           mutating && styles.buttonDisabled,
                         ]}
                         onPress={() => void onRetryMeetingUrl(event.id)}
                         disabled={mutating}
                         testID="retry-meeting-url-button"
                       >
-                        <Text style={styles.secondaryButtonText}>
+                        <Text
+                          style={[
+                            styles.secondaryButtonText,
+                            { color: colors.inkPrimary },
+                          ]}
+                        >
                           {mutating ? 'Loading...' : 'Retry Meeting Link'}
                         </Text>
                       </Pressable>
@@ -1130,7 +1638,7 @@ export function EventsAndAttendanceView({
                   </>
                 ) : (
                   <Text
-                    style={styles.mutedText}
+                    style={[styles.mutedText, { color: colors.inkMuted }]}
                     testID="event-meeting-locked-message"
                   >
                     Register for this event to unlock the validated meeting link.
@@ -1138,31 +1646,50 @@ export function EventsAndAttendanceView({
                 )}
               </View>
             ) : (
-              <View style={styles.infoBox} testID="event-onsite-section">
-                <Text style={styles.sectionHeading}>Onsite Attendance Rules</Text>
-                <Text style={styles.metaLine}>
+              <View
+                style={[
+                  styles.infoBox,
+                  {
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.crestRule,
+                  },
+                ]}
+                testID="event-onsite-section"
+              >
+                <Text
+                  style={[styles.sectionHeading, { color: colors.inkPrimary }]}
+                >
+                  Onsite Attendance Rules
+                </Text>
+                <Text style={[styles.metaLine, { color: colors.inkSecondary }]}>
                   {`On-time grace: ${event.on_time_grace_mins} min | Late window: ${event.late_window_mins} min`}
                 </Text>
-                <Text style={styles.metaLine}>
+                <Text style={[styles.metaLine, { color: colors.inkSecondary }]}>
                   {`Cooldown: ${event.cooldown_secs} s | Auto-checkout: ${event.auto_checkout_mins} min`}
                 </Text>
               </View>
             )}
           </View>
 
-          <View style={styles.actionDockCard}>
+          <View style={[styles.actionDockCard, cardSurfaceStyle]}>
             <View style={styles.actionsColumn}>
               {event.is_registered ? (
                 <Pressable
                   style={[
                     styles.secondaryButton,
+                    secondaryBtnThemeStyle,
                     mutating && styles.buttonDisabled,
                   ]}
                   onPress={() => void onCancelRegistration(event.id)}
                   disabled={mutating}
                   testID="event-cancel-registration-button"
                 >
-                  <Text style={styles.secondaryButtonText}>
+                  <Text
+                    style={[
+                      styles.secondaryButtonText,
+                      { color: colors.inkPrimary },
+                    ]}
+                  >
                     {mutating ? 'Updating...' : 'Cancel Registration'}
                   </Text>
                 </Pressable>
@@ -1171,23 +1698,38 @@ export function EventsAndAttendanceView({
                   <AnimatedPressable
                     style={({ pressed }) => [
                       styles.primaryButton,
-                      pressed && styles.primaryButtonPressed,
+                      { backgroundColor: primaryActionBg },
+                      pressed && [
+                        styles.primaryButtonPressed,
+                        { backgroundColor: primaryActionPressedBg },
+                      ],
                       (mutating || isFull || !isOpen) && styles.buttonDisabled,
                     ]}
                     onPress={() => void onRegisterEvent(event.id)}
                     disabled={mutating || isFull || !isOpen}
                     testID="event-register-button"
                   >
-                    <Text style={styles.primaryButtonText}>
+                    <Text
+                      style={[
+                        styles.primaryButtonText,
+                        { color: primaryActionInk },
+                      ]}
+                    >
                       {mutating ? 'Registering...' : 'Register'}
                     </Text>
                   </AnimatedPressable>
                   {isFull ? (
-                    <Text style={styles.warningText} testID="event-full-notice">
+                    <Text
+                      style={[
+                        styles.warningText,
+                        { color: colors.absentCrimson },
+                      ]}
+                      testID="event-full-notice"
+                    >
                       Event is at full capacity.
                     </Text>
                   ) : !isOpen ? (
-                    <Text style={styles.mutedText}>
+                    <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
                       Registration is closed for this event.
                     </Text>
                   ) : null}
@@ -1199,7 +1741,11 @@ export function EventsAndAttendanceView({
                   <AnimatedPressable
                     style={({ pressed }) => [
                       styles.primaryButton,
-                      pressed && styles.primaryButtonPressed,
+                      { backgroundColor: primaryActionBg },
+                      pressed && [
+                        styles.primaryButtonPressed,
+                        { backgroundColor: primaryActionPressedBg },
+                      ],
                     ]}
                     onPress={() =>
                       onNavigate({ kind: 'scanner', eventId: event.id })
@@ -1212,8 +1758,13 @@ export function EventsAndAttendanceView({
                     }
                   >
                     <View style={styles.buttonInlineRow}>
-                      <ScanIcon size={16} color={CCS_CREST_COLORS.paperWhite} />
-                      <Text style={styles.primaryButtonText}>
+                      <ScanIcon size={16} color={primaryActionInk} />
+                      <Text
+                        style={[
+                          styles.primaryButtonText,
+                          { color: primaryActionInk },
+                        ]}
+                      >
                         {canScan
                           ? 'Open Offline QR Scanner'
                           : `Sync Pending Scans (${detailPendingCount})`}
@@ -1222,7 +1773,7 @@ export function EventsAndAttendanceView({
                   </AnimatedPressable>
                 ) : (
                   <Text
-                    style={styles.mutedText}
+                    style={[styles.mutedText, { color: colors.inkMuted }]}
                     testID="scanner-storage-unavailable-note"
                   >
                     Offline QR scanner is unavailable until local SQLite storage is configured.
@@ -1233,19 +1784,31 @@ export function EventsAndAttendanceView({
               {canManage ? (
                 <View style={styles.manageActionRow}>
                   <Pressable
-                    style={[styles.secondaryButton, styles.actionFlex]}
+                    style={[
+                      styles.secondaryButton,
+                      secondaryBtnThemeStyle,
+                      styles.actionFlex,
+                    ]}
                     onPress={() =>
                       onNavigate({ kind: 'edit', eventId: event.id })
                     }
                     disabled={mutating}
                     testID="event-edit-button"
                   >
-                    <Text style={styles.secondaryButtonText}>Edit Event</Text>
+                    <Text
+                      style={[
+                        styles.secondaryButtonText,
+                        { color: colors.inkPrimary },
+                      ]}
+                    >
+                      Edit Event
+                    </Text>
                   </Pressable>
                   {event.modality === 'onsite' ? (
                     <Pressable
                       style={[
                         styles.secondaryButton,
+                        secondaryBtnThemeStyle,
                         styles.actionFlex,
                         mutating && styles.buttonDisabled,
                       ]}
@@ -1253,7 +1816,12 @@ export function EventsAndAttendanceView({
                       disabled={mutating}
                       testID="event-auto-checkout-button"
                     >
-                      <Text style={styles.secondaryButtonText}>
+                      <Text
+                        style={[
+                          styles.secondaryButtonText,
+                          { color: colors.inkPrimary },
+                        ]}
+                      >
                         Run Auto-Checkout
                       </Text>
                     </Pressable>
@@ -1266,6 +1834,7 @@ export function EventsAndAttendanceView({
                   <Pressable
                     style={[
                       styles.secondaryButton,
+                      secondaryBtnThemeStyle,
                       styles.actionFlex,
                       evaluationForms.mutating && styles.buttonDisabled,
                     ]}
@@ -1276,18 +1845,32 @@ export function EventsAndAttendanceView({
                     accessibilityState={{ disabled: evaluationForms.mutating }}
                     testID="event-eval-form-button"
                   >
-                    <Text style={styles.secondaryButtonText}>
+                    <Text
+                      style={[
+                        styles.secondaryButtonText,
+                        { color: colors.inkPrimary },
+                      ]}
+                    >
                       Evaluation Form
                     </Text>
                   </Pressable>
                   <Pressable
-                    style={[styles.secondaryButton, styles.actionFlex]}
+                    style={[
+                      styles.secondaryButton,
+                      secondaryBtnThemeStyle,
+                      styles.actionFlex,
+                    ]}
                     onPress={() => handleToggleEvalPanel('metrics')}
                     accessibilityRole="button"
                     accessibilityLabel="View host evaluation metrics"
                     testID="event-eval-metrics-button"
                   >
-                    <Text style={styles.secondaryButtonText}>
+                    <Text
+                      style={[
+                        styles.secondaryButtonText,
+                        { color: colors.inkPrimary },
+                      ]}
+                    >
                       {eventEvalMetrics && eventEvalMetrics.totalResponses > 0
                         ? `Metrics (${eventEvalMetrics.totalResponses})`
                         : 'Evaluation Metrics'}
@@ -1299,9 +1882,14 @@ export function EventsAndAttendanceView({
           </View>
 
           {canManage && evaluationForms && evalPanel === 'builder' ? (
-            <View style={styles.card} testID="event-eval-builder-section">
+            <View
+              style={[styles.card, cardSurfaceStyle]}
+              testID="event-eval-builder-section"
+            >
               {evaluationForms.loading && eventEvalForm === null ? (
-                <Text style={styles.mutedText}>Loading evaluation form...</Text>
+                <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
+                  Loading evaluation form...
+                </Text>
               ) : (
                 <ConditionalFormBuilder
                   key={eventEvalForm?.id ?? `new-event-form-${event.id}`}
@@ -1323,7 +1911,10 @@ export function EventsAndAttendanceView({
           ) : null}
 
           {canManage && evaluationForms && evalPanel === 'metrics' ? (
-            <View style={styles.card} testID="event-eval-metrics-section">
+            <View
+              style={[styles.card, cardSurfaceStyle]}
+              testID="event-eval-metrics-section"
+            >
               <EventEvaluationMetricsPanel
                 metrics={eventEvalMetrics}
                 loading={evaluationForms.loading}
@@ -1351,13 +1942,21 @@ export function EventsAndAttendanceView({
                     event.status === 'completed' ||
                     (event.status === 'published' &&
                       Date.now() >= Date.parse(event.starts_at)))))) ? (
-            <View style={styles.card} testID="event-evaluation-student-section">
+            <View
+              style={[styles.card, cardSurfaceStyle]}
+              testID="event-evaluation-student-section"
+            >
               {eventEvalSubmission ? (
                 <>
-                  <Text style={styles.sectionHeading}>
+                  <Text
+                    style={[
+                      styles.sectionHeading,
+                      { color: colors.inkPrimary },
+                    ]}
+                  >
                     Evaluation Submitted
                   </Text>
-                  <Text style={styles.mutedText}>
+                  <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
                     Thank you for submitting your feedback for this event.
                   </Text>
                   <ConditionalFormRenderer
@@ -1388,17 +1987,34 @@ export function EventsAndAttendanceView({
           ) : null}
 
           {event.modality === 'onsite' || attendanceRecords.length > 0 ? (
-            <View style={styles.card} testID="event-attendance-list">
-              <Text style={styles.sectionHeading}>Attendance Summary</Text>
+            <View
+              style={[styles.card, cardSurfaceStyle]}
+              testID="event-attendance-list"
+            >
+              <Text
+                style={[styles.sectionHeading, { color: colors.inkPrimary }]}
+              >
+                Attendance Summary
+              </Text>
               {attendanceLoading ? (
-                <Text style={styles.mutedText}>Loading attendance...</Text>
+                <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
+                  Loading attendance...
+                </Text>
               ) : attendanceRecords.length === 0 ? (
-                <Text style={styles.mutedText}>No attendance records yet.</Text>
+                <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
+                  No attendance records yet.
+                </Text>
               ) : (
                 attendanceRecords.map((record, idx) => (
                   <View
                     key={record.id}
-                    style={[styles.recordRow, idx > 0 && styles.rowRule]}
+                    style={[
+                      styles.recordRow,
+                      idx > 0 && [
+                        styles.rowRule,
+                        { borderTopColor: colors.crestRule },
+                      ],
+                    ]}
                     testID={`attendance-record-${record.id}`}
                   >
                     <View style={styles.recordHeader}>
@@ -1406,36 +2022,63 @@ export function EventsAndAttendanceView({
                         style={[
                           styles.statusBadge,
                           record.status === 'present'
-                            ? styles.emeraldBadge
+                            ? [
+                                styles.emeraldBadge,
+                                { backgroundColor: colors.presentEmeraldSoft },
+                              ]
                             : record.status === 'late'
-                              ? styles.goldBadge
-                              : styles.mutedBadge,
+                              ? [
+                                  styles.goldBadge,
+                                  { backgroundColor: colors.laurelGoldSoft },
+                                ]
+                              : [
+                                  styles.mutedBadge,
+                                  { backgroundColor: colors.slateWell },
+                                ],
                         ]}
                       >
                         <Text
                           style={[
                             styles.statusBadgeText,
                             record.status === 'present'
-                              ? styles.emeraldBadgeText
+                              ? [
+                                  styles.emeraldBadgeText,
+                                  { color: colors.presentEmerald },
+                                ]
                               : record.status === 'late'
-                                ? styles.goldBadgeText
-                                : styles.mutedBadgeText,
+                                ? [
+                                    styles.goldBadgeText,
+                                    { color: colors.laurelGoldInk },
+                                  ]
+                                : [
+                                    styles.mutedBadgeText,
+                                    { color: colors.inkMuted },
+                                  ],
                           ]}
                         >
                           {record.status.toUpperCase()}
                         </Text>
                       </View>
-                      <Text style={styles.metaText}>
+                      <Text
+                        style={[styles.metaText, { color: colors.inkSecondary }]}
+                      >
                         {record.checkout_source
                           ? `Checkout: ${record.checkout_source}`
                           : 'Open check-in'}
                       </Text>
                     </View>
-                    <Text style={styles.metaLine}>
+                    <Text
+                      style={[styles.metaLine, { color: colors.inkSecondary }]}
+                    >
                       {`In: ${formatManilaDateTime(record.checked_in_at)}`}
                     </Text>
                     {record.checked_out_at ? (
-                      <Text style={styles.metaLine}>
+                      <Text
+                        style={[
+                          styles.metaLine,
+                          { color: colors.inkSecondary },
+                        ]}
+                      >
                         {`Out: ${formatManilaDateTime(record.checked_out_at)}`}
                       </Text>
                     ) : null}
@@ -1451,12 +2094,14 @@ export function EventsAndAttendanceView({
 
   return (
     <ScrollView
+      style={{ backgroundColor: colors.crestCanvas }}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
+      refreshControl={buildRefreshControl(refreshing, onRefresh)}
       testID="events-list-view"
     >
       <View style={styles.innerColumn}>
-        <View style={styles.filterCard}>
+        <View style={[styles.filterCard, cardSurfaceStyle]}>
           <SegmentedControl
             value={modalityFilter}
             onChange={setModalityFilter}
@@ -1476,7 +2121,17 @@ export function EventsAndAttendanceView({
             <Pressable
               style={({ pressed }) => [
                 styles.quickChip,
-                !registeredOnly && styles.quickChipActive,
+                {
+                  backgroundColor: colors.paperWhite,
+                  borderColor: colors.crestRuleStrong,
+                },
+                !registeredOnly && [
+                  styles.quickChipActive,
+                  {
+                    backgroundColor: colors.circuitTint,
+                    borderColor: colors.circuitBorder,
+                  },
+                ],
                 pressed && styles.pressed,
               ]}
               onPress={() => setRegisteredOnly(false)}
@@ -1486,7 +2141,11 @@ export function EventsAndAttendanceView({
               <Text
                 style={[
                   styles.quickChipText,
-                  !registeredOnly && styles.quickChipTextActive,
+                  { color: colors.inkSecondary },
+                  !registeredOnly && [
+                    styles.quickChipTextActive,
+                    { color: accentColor },
+                  ],
                 ]}
               >
                 All Events
@@ -1495,7 +2154,17 @@ export function EventsAndAttendanceView({
             <Pressable
               style={({ pressed }) => [
                 styles.quickChip,
-                registeredOnly && styles.quickChipActive,
+                {
+                  backgroundColor: colors.paperWhite,
+                  borderColor: colors.crestRuleStrong,
+                },
+                registeredOnly && [
+                  styles.quickChipActive,
+                  {
+                    backgroundColor: colors.circuitTint,
+                    borderColor: colors.circuitBorder,
+                  },
+                ],
                 pressed && styles.pressed,
               ]}
               onPress={() => setRegisteredOnly(true)}
@@ -1505,7 +2174,11 @@ export function EventsAndAttendanceView({
               <Text
                 style={[
                   styles.quickChipText,
-                  registeredOnly && styles.quickChipTextActive,
+                  { color: colors.inkSecondary },
+                  registeredOnly && [
+                    styles.quickChipTextActive,
+                    { color: accentColor },
+                  ],
                 ]}
               >
                 Registered
@@ -1516,15 +2189,26 @@ export function EventsAndAttendanceView({
             <AnimatedPressable
               style={({ pressed }) => [
                 styles.primaryButton,
-                pressed && styles.primaryButtonPressed,
+                { backgroundColor: primaryActionBg },
+                pressed && [
+                  styles.primaryButtonPressed,
+                  { backgroundColor: primaryActionPressedBg },
+                ],
               ]}
               onPress={() => onNavigate({ kind: 'create' })}
               accessibilityRole="button"
               testID="events-new-button"
             >
               <View style={styles.buttonInlineRow}>
-                <PlusIcon size={15} color={CCS_CREST_COLORS.paperWhite} />
-                <Text style={styles.primaryButtonText}>+ New Event</Text>
+                <PlusIcon size={15} color={primaryActionInk} />
+                <Text
+                  style={[
+                    styles.primaryButtonText,
+                    { color: primaryActionInk },
+                  ]}
+                >
+                  New Event
+                </Text>
               </View>
             </AnimatedPressable>
           ) : null}
@@ -1532,12 +2216,16 @@ export function EventsAndAttendanceView({
 
         {errorMessage ? (
           <View
-            style={styles.errorBanner}
+            style={[styles.errorBanner, errorBannerThemeStyle]}
             accessibilityRole="alert"
             accessibilityLiveRegion="polite"
             testID="events-error-banner"
           >
-            <Text style={styles.errorBannerText}>{errorMessage}</Text>
+            <Text
+              style={[styles.errorBannerText, { color: colors.absentCrimson }]}
+            >
+              {errorMessage}
+            </Text>
           </View>
         ) : null}
 
@@ -1550,16 +2238,26 @@ export function EventsAndAttendanceView({
         ) : null}
 
         {loading && events.length === 0 ? (
-          <View style={styles.emptyCard} testID="events-loading">
-            <Text style={styles.mutedText}>Loading events...</Text>
+          <View style={[styles.emptyCard, cardSurfaceStyle]} testID="events-loading">
+            <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
+              Loading events...
+            </Text>
           </View>
         ) : filteredEvents.length === 0 ? (
-          <View style={styles.emptyCard} testID="events-empty">
-            <View style={styles.emptyIconCircle} accessibilityElementsHidden>
-              <EventsIcon size={22} color={CCS_CREST_COLORS.heroBlue} />
+          <View style={[styles.emptyCard, cardSurfaceStyle]} testID="events-empty">
+            <View
+              style={[
+                styles.emptyIconCircle,
+                { backgroundColor: colors.circuitTint },
+              ]}
+              accessibilityElementsHidden
+            >
+              <EventsIcon size={22} color={accentColor} />
             </View>
-            <Text style={styles.emptyTitle}>No events match this filter</Text>
-            <Text style={styles.mutedText}>
+            <Text style={[styles.emptyTitle, { color: colors.inkPrimary }]}>
+              No events match this filter
+            </Text>
+            <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
               Department and student organization events will appear here when
               published.
             </Text>
@@ -1567,7 +2265,7 @@ export function EventsAndAttendanceView({
         ) : (
           <View style={styles.eventCardsStack}>
             {filteredEvents.map((event) => {
-              const statusBadge = getStatusBadgeStyle(event.status);
+              const statusBadge = getStatusBadgeStyle(event.status, colors);
               const dateParts = getEventDateParts(event.starts_at);
               const spotsLeft =
                 event.capacity !== null
@@ -1579,6 +2277,7 @@ export function EventsAndAttendanceView({
                   scaleTo={0.985}
                   style={({ pressed }) => [
                     styles.eventListCard,
+                    cardSurfaceStyle,
                     pressed && styles.pressed,
                   ]}
                   onPress={() =>
@@ -1587,36 +2286,84 @@ export function EventsAndAttendanceView({
                   accessibilityRole="button"
                   testID={`event-card-${event.id}`}
                 >
-                  <View style={styles.dateTile} accessibilityElementsHidden>
-                    <Text style={styles.dateTileMonth}>{dateParts.month}</Text>
-                    <Text style={styles.dateTileDay}>{dateParts.day}</Text>
+                  <View
+                    style={[
+                      styles.dateTile,
+                      { backgroundColor: colors.circuitTint },
+                    ]}
+                    accessibilityElementsHidden
+                  >
+                    <Text
+                      style={[styles.dateTileMonth, { color: accentColor }]}
+                    >
+                      {dateParts.month}
+                    </Text>
+                    <Text style={[styles.dateTileDay, { color: accentColor }]}>
+                      {dateParts.day}
+                    </Text>
                   </View>
 
                   <View style={styles.eventCardContent}>
-                    <Text style={styles.cardTitle} numberOfLines={1}>
+                    <Text
+                      style={[styles.cardTitle, { color: colors.inkPrimary }]}
+                      numberOfLines={1}
+                    >
                       {event.title}
                     </Text>
-                    <Text style={styles.eventSubLine} numberOfLines={1}>
+                    <Text
+                      style={[styles.eventSubLine, { color: colors.inkMuted }]}
+                      numberOfLines={1}
+                    >
                       {`${dateParts.time} · ${getOrgName(organizations, event.organization_id)}`}
                     </Text>
 
                     <View style={styles.badgeRow}>
                       {event.is_registered ? (
                         <View
-                          style={styles.emeraldBadge}
+                          style={[
+                            styles.emeraldBadge,
+                            { backgroundColor: colors.presentEmeraldSoft },
+                          ]}
                           testID={`event-registered-badge-${event.id}`}
                         >
-                          <Text style={styles.emeraldBadgeText}>Registered</Text>
+                          <Text
+                            style={[
+                              styles.emeraldBadgeText,
+                              { color: colors.presentEmerald },
+                            ]}
+                          >
+                            Registered
+                          </Text>
                         </View>
                       ) : spotsLeft !== null && spotsLeft > 0 ? (
-                        <View style={styles.goldBadge}>
-                          <Text style={styles.goldBadgeText}>
+                        <View
+                          style={[
+                            styles.goldBadge,
+                            { backgroundColor: colors.laurelGoldSoft },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.goldBadgeText,
+                              { color: colors.laurelGoldInk },
+                            ]}
+                          >
                             {`${spotsLeft} spots left`}
                           </Text>
                         </View>
                       ) : null}
-                      <View style={styles.circuitBadge}>
-                        <Text style={styles.circuitBadgeText}>
+                      <View
+                        style={[
+                          styles.circuitBadge,
+                          { backgroundColor: colors.circuitTint },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.circuitBadgeText,
+                            { color: accentColor },
+                          ]}
+                        >
                           {event.modality === 'online' ? 'Online' : 'Onsite'}
                         </Text>
                       </View>
@@ -1629,7 +2376,7 @@ export function EventsAndAttendanceView({
                   </View>
 
                   <View style={styles.chevronWrap} accessibilityElementsHidden>
-                    <ChevronIcon size={16} color={CCS_CREST_COLORS.inkMuted} />
+                    <ChevronIcon size={16} color={colors.inkMuted} />
                   </View>
                 </AnimatedPressable>
               );
@@ -2103,6 +2850,24 @@ const styles = StyleSheet.create({
   multilineInput: {
     minHeight: 88,
     textAlignVertical: 'top',
+  },
+  pickerField: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: CCS_CREST_SPACING.sm,
+    borderWidth: 1,
+    borderRadius: CCS_CREST_RADII.md,
+    paddingHorizontal: CCS_CREST_SPACING.md,
+    minHeight: CCS_CREST_SIZES.inputHeight,
+    marginBottom: CCS_CREST_SPACING.xs,
+  },
+  pickerFieldValue: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  pickerPanel: {
+    marginTop: CCS_CREST_SPACING.xs,
   },
   gridRow: {
     flexDirection: 'row',

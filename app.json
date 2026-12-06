@@ -27,6 +27,9 @@
     "plugins": [
       "expo-status-bar"
     ],
+    "experiments": {
+      "reactCompiler": true
+    },
     "extra": {
       "eas": {
         "projectId": "96cff982-8035-4879-8513-a0679d4eeda7"

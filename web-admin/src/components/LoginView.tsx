@@ -5,6 +5,9 @@ interface LoginViewProps {
   noticeTone?: 'error' | 'info';
   isSubmitting: boolean;
   onSubmit: (credentials: { email: string; password: string }) => Promise<void>;
+  mfaChallenge?: { email: string; factorId: string };
+  onSubmitMfa?: (code: string) => Promise<void>;
+  onCancelMfa?: () => Promise<void>;
 }
 
 export function LoginView({
@@ -12,13 +15,25 @@ export function LoginView({
   noticeTone = 'error',
   isSubmitting,
   onSubmit,
+  mfaChallenge,
+  onSubmitMfa,
+  onCancelMfa,
 }: LoginViewProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [totpCode, setTotpCode] = useState('');
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    await onSubmit({ email, password });
+    if (mfaChallenge && onSubmitMfa) {
+      const submittedCode = totpCode;
+      setTotpCode('');
+      await onSubmitMfa(submittedCode);
+      return;
+    }
+    const submittedPassword = password;
+    setPassword('');
+    await onSubmit({ email, password: submittedPassword });
   }
 
   return (
@@ -28,8 +43,14 @@ export function LoginView({
           <span className="brand-badge">LPU · CCS</span>
           <h1 id="login-heading">MyCCS Web Admin</h1>
           <p className="subtitle">
-            Department Admin &amp; Faculty portal. Sign in with your verified{' '}
-            <code>@lpunetwork.edu.ph</code> institutional account.
+            {mfaChallenge
+              ? `Enter the 6-digit authenticator code for ${mfaChallenge.email || 'your admin account'}.`
+              : (
+                  <>
+                    Department Admin &amp; Faculty portal. Sign in with your verified{' '}
+                    <code>@lpunetwork.edu.ph</code> institutional account.
+                  </>
+                )}
           </p>
         </div>
 
@@ -42,50 +63,97 @@ export function LoginView({
           </div>
         ) : null}
 
-        <form className="auth-form" onSubmit={handleSubmit} noValidate>
-          <div className="field">
-            <label htmlFor="admin-email">Institutional Email</label>
-            <input
-              id="admin-email"
-              name="email"
-              type="email"
-              autoComplete="username"
-              placeholder="faculty@lpunetwork.edu.ph"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              disabled={isSubmitting}
-              required
-            />
-          </div>
+        {mfaChallenge ? (
+          <form className="auth-form" onSubmit={handleSubmit} noValidate>
+            <div className="field">
+              <label htmlFor="admin-totp">Authenticator Code (6 digits)</label>
+              <input
+                id="admin-totp"
+                name="totpCode"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                placeholder="123456"
+                value={totpCode}
+                onChange={(event) =>
+                  setTotpCode(event.target.value.replace(/\D+/g, '').slice(0, 6))
+                }
+                disabled={isSubmitting}
+                required
+              />
+            </div>
 
-          <div className="field">
-            <label htmlFor="admin-password">Password</label>
-            <input
-              id="admin-password"
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              placeholder="Enter your password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              disabled={isSubmitting}
-              required
-            />
-          </div>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={isSubmitting || totpCode.length !== 6}
+              aria-busy={isSubmitting}
+            >
+              {isSubmitting ? 'Verifying 2FA code…' : 'Verify & Sign In'}
+            </button>
 
-          <button
-            type="submit"
-            className="btn btn-primary"
-            disabled={isSubmitting}
-            aria-busy={isSubmitting}
-          >
-            {isSubmitting ? 'Verifying admin access…' : 'Sign in to Web Admin'}
-          </button>
-        </form>
+            {onCancelMfa ? (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={isSubmitting}
+                onClick={() => {
+                  setPassword('');
+                  setTotpCode('');
+                  void onCancelMfa();
+                }}
+              >
+                Cancel &amp; Sign Out
+              </button>
+            ) : null}
+          </form>
+        ) : (
+          <form className="auth-form" onSubmit={handleSubmit} noValidate>
+            <div className="field">
+              <label htmlFor="admin-email">Institutional Email</label>
+              <input
+                id="admin-email"
+                name="email"
+                type="email"
+                autoComplete="username"
+                placeholder="faculty@lpunetwork.edu.ph"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                disabled={isSubmitting}
+                required
+              />
+            </div>
+
+            <div className="field">
+              <label htmlFor="admin-password">Password</label>
+              <input
+                id="admin-password"
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                placeholder="Enter your password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                disabled={isSubmitting}
+                required
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={isSubmitting}
+              aria-busy={isSubmitting}
+            >
+              {isSubmitting ? 'Verifying admin access…' : 'Sign in to Web Admin'}
+            </button>
+          </form>
+        )}
 
         <p className="footnote">
-          Restricted to authorized CCS Department Admins and Faculty. Student and
-          organization officer accounts should use the MyCCS mobile application.
+          Restricted to authorized CCS Department Admins and Faculty. Only one active
+          session per account is permitted at a time.
         </p>
       </section>
     </main>

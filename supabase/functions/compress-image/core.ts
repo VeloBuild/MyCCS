@@ -5,6 +5,7 @@ import {
   resolvePublicStorageBaseUrl,
   resolveSupabaseRuntimeEnv,
   validateJwtClaims,
+  type EdgeSessionVerifier,
   type JwtClaimValidationResult,
   type SupabaseEdgeRuntimeEnv,
 } from '../_shared/edge-auth';
@@ -55,6 +56,7 @@ export interface CompressImageDeps {
   expectedJwtIssuer?: string;
   allowedOrigins: readonly string[];
   verifyUser: (accessToken: string) => Promise<{ id: string; email?: string } | null>;
+  verifyActiveSession?: EdgeSessionVerifier;
   loadAuthorizationContext: (
     userId: string,
     organizationId: string
@@ -274,6 +276,7 @@ export async function handleCompressImageRequest(
     supabaseUrl: deps.supabaseUrl,
     expectedJwtIssuer: deps.expectedJwtIssuer,
     verifyUser: deps.verifyUser,
+    verifyActiveSession: deps.verifyActiveSession,
     nowSeconds: deps.nowSeconds,
   });
   if (!auth.ok) {

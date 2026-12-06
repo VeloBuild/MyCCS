@@ -37,3 +37,18 @@ The repository MUST provide a deterministic `scripts/verify/security-release-aud
 #### Scenario: Security and release audit verifies all RA 10173 and deployment invariants
 - **WHEN** `node scripts/verify/security-release-audit.mjs` and `npm test` execute
 - **THEN** every `public` table migration passes RLS + `FORCE RLS` + explicit `GRANT` checks, AEAD key-rotation dry runs (`v1 -> v2`) pass across `shared/identity-crypto.ts` and `gmetrix-crypto.ts`, end-to-end offline QR sync and GMetrix CSV -> deep link -> My Keys integration flows pass, and `tests/e2e/web-admin-staging-smoke.spec.ts` skips cleanly when `STAGING_WEB_ADMIN_URL` is unset or validates live security headers and login routing when set
+
+### Requirement: Single Active Session Per User (`FR-AUTH`, `SAB §8`)
+The system MUST enforce at most one active authenticated session per user across devices on Supabase Free Tier via `public.user_active_sessions` binding each session to the JWT `session_id` claim, checked inside `is_active_profile()`, `current_user_role()`, `get_my_profile()`, and Edge Function auth, paired with `auth.signOut({ scope: 'others' })` on every new claim.
+
+#### Scenario: Signing in on a second device immediately revokes the prior device session
+- **WHEN** a user signed in on Device A signs in on Device B (completing TOTP 2FA first if enrolled) and claims `public.user_active_sessions`
+- **THEN** Device B becomes the sole active session, Device A's refresh tokens are revoked via `signOut({ scope: 'others' })`, and Device A's existing access JWT is immediately rejected (`42501` / `session_revoked`) by `get_my_profile()`, `validate_active_session()`, and RLS policies before JWT expiration
+
+### Requirement: Free-Tier TOTP 2FA (`FR-AUTH`, `SAB §8`)
+The system MUST provide optional TOTP App Authenticator 2FA (`auth.mfa.totp`, free on all Supabase plans) that blocks `aal1` session claiming and data access whenever a verified TOTP factor is enrolled.
+
+#### Scenario: Verified TOTP 2FA prevents password-only session takeover and enforces aal2
+- **WHEN** an account has a verified TOTP factor enrolled and an attacker signs in with password only (`aal1`)
+- **THEN** the client requires a 6-digit TOTP verification challenge before claiming the active session, PostgreSQL rejects `aal1` calls to `claim_active_session()`, `get_my_profile()`, and RLS-protected tables with `42501`, and only a verified `aal2` session succeeds
+

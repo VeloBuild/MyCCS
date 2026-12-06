@@ -22,6 +22,7 @@ import {
   fetchActiveCertifications,
   fetchMyDecryptedCertificationKeys,
   fetchMyNotifications,
+  markAllNotificationsRead,
   markCertificationKeyViewed,
   markNotificationRead,
   type CertificationsSupabaseClient,
@@ -35,6 +36,7 @@ import {
   type PushTokenDriver,
   type PushTokensRpcClient,
 } from '../services/pushNotifications';
+import { formatUserFacingError } from '../utils/userFacingError';
 
 export interface UseKeysAndAlertsParams {
   profileId: string;
@@ -62,6 +64,7 @@ export interface UseKeysAndAlertsResult {
   refreshNotificationsBadge: () => Promise<void>;
   handleMarkKeyViewed: (keyId: string) => Promise<void>;
   handleOpenNotification: (notification: Notification) => Promise<void>;
+  handleMarkAllNotificationsRead: () => Promise<void>;
   handleSignOutWithPushCleanup: () => Promise<void>;
 }
 
@@ -241,9 +244,10 @@ export function useKeysAndAlerts({
       }
     } else {
       setCertificationsError(
-        certsResult.reason instanceof Error
-          ? certsResult.reason.message
-          : 'Failed to load certification directory.'
+        formatUserFacingError(
+          certsResult.reason,
+          'We could not load the certification directory. Pull to refresh and try again.'
+        )
       );
     }
 
@@ -258,9 +262,10 @@ export function useKeysAndAlerts({
       }
     } else {
       setNotificationsError(
-        notificationsResult.reason instanceof Error
-          ? notificationsResult.reason.message
-          : 'Failed to load alerts.'
+        formatUserFacingError(
+          notificationsResult.reason,
+          'We could not load your notifications right now. Pull to refresh to try again.'
+        )
       );
     }
 
@@ -275,9 +280,10 @@ export function useKeysAndAlerts({
       }
     } else {
       setKeysError(
-        keysResult.reason instanceof Error
-          ? keysResult.reason.message
-          : 'Failed to load certification keys.'
+        formatUserFacingError(
+          keysResult.reason,
+          'Your certification keys are temporarily unavailable. Pull to refresh or try again later.'
+        )
       );
     }
 
@@ -464,13 +470,54 @@ export function useKeysAndAlerts({
       } catch (err) {
         if (mountedRef.current) {
           setNotificationsError(
-            err instanceof Error ? err.message : 'Failed to mark alert as read.'
+            formatUserFacingError(
+              err,
+              'We could not mark that notification as read. Please try again.'
+            )
           );
         }
       }
     },
     [certificationsClient, resolveCertificationsClient, setRoute]
   );
+
+  const handleMarkAllNotificationsRead = useCallback(async () => {
+    const unreadIds = notifications
+      .filter((item) => item.read_at === null)
+      .map((item) => item.id);
+    if (unreadIds.length === 0) {
+      return;
+    }
+    const readAt = new Date().toISOString();
+    try {
+      if (certificationsClient || isSupabaseConfigured()) {
+        await markAllNotificationsRead(
+          resolveCertificationsClient(),
+          profileId,
+          readAt
+        );
+      }
+      for (const id of unreadIds) {
+        readNotifOverridesRef.current.set(id, readAt);
+      }
+      if (mountedRef.current) {
+        setNotifications((current) =>
+          current.map((item) =>
+            item.read_at === null ? { ...item, read_at: readAt } : item
+          )
+        );
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setNotificationsError(
+          formatUserFacingError(
+            err,
+            'We could not mark all notifications as read. Please try again.'
+          )
+        );
+      }
+    }
+  }, [certificationsClient, notifications, profileId, resolveCertificationsClient]);
 
   const handleSignOutWithPushCleanup = useCallback(async () => {
     if (signingOutPushRef.current) {
@@ -507,6 +554,7 @@ export function useKeysAndAlerts({
     refreshNotificationsBadge,
     handleMarkKeyViewed,
     handleOpenNotification,
+    handleMarkAllNotificationsRead,
     handleSignOutWithPushCleanup,
   };
 }
