@@ -34,23 +34,27 @@
     "jest-expo": "~58.0.16",
     "jest-junit": "^17.0.0",
     "supabase": "^3.3.0",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "wrangler": "4.171.1"
   },
   "overrides": {
     "cross-spawn": "^7.1.1",
     "ws@7": "^7.5.14",
     "domutils": "^4.1.0",
+    "terser": "^5.51.4",
+    "minimatch@11": "^11.0.10",
+    "glob@13": "^14.0.6",
     "glob@10": {
-      "minimatch": "^11.0.9"
+      "minimatch": "^11.0.10"
     },
-    "glob@13": {
-      "minimatch": "^11.0.9"
+    "glob@14": {
+      "minimatch": "^11.0.10"
     },
     "test-exclude@7": {
-      "minimatch": "^11.0.9"
+      "minimatch": "^11.0.10"
     },
     "@expo/fingerprint": {
-      "minimatch": "^11.0.9"
+      "minimatch": "^11.0.10"
     }
   },
   "scripts": {

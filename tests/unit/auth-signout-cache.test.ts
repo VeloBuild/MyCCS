@@ -4,12 +4,18 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 import {
   QUERY_CACHE_BUSTER,
+  QUERY_CACHE_OWNER_KEY,
   QUERY_CACHE_STORAGE_KEY,
   asyncStoragePersister,
+  clearPersistedQueryCache,
   queryClient,
 } from '../../src/lib/queryClient';
 import {
+  restoreAuthenticatedSession,
+  signInWithInstitutionalEmail,
   signOutCurrentSession,
+  verifyMfaSignInChallenge,
+  verifySignupOtpAndProvisionProfile,
   type AuthSupabaseClient,
 } from '../../src/services/auth';
 
@@ -33,6 +39,28 @@ jest.mock('@react-native-async-storage/async-storage', () => {
 });
 
 const QUERY_KEY = ['cert-keys', 'profile-a'] as const;
+const DEPT_QUERY_KEY = ['dept-info'] as const;
+const USER_A_ID = '11111111-1111-4111-8111-111111111111';
+const USER_B_ID = '22222222-2222-4222-8222-222222222222';
+const MFA_FACTOR_ID = '33333333-3333-4333-8333-333333333333';
+
+const PROFILE_A = {
+  id: USER_A_ID,
+  email: 'user.a@lpunetwork.edu.ph',
+  fullName: 'User Alpha',
+  role: 'student' as const,
+  qrToken: `v1.${USER_A_ID}.0123456789abcdef01234567`,
+  keyVersion: 1,
+};
+
+const PROFILE_B = {
+  id: USER_B_ID,
+  email: 'user.b@lpunetwork.edu.ph',
+  fullName: 'User Beta',
+  role: 'student' as const,
+  qrToken: `v1.${USER_B_ID}.fedcba9876543210fedcba98`,
+  keyVersion: 1,
+};
 
 function clientWithSignOut(
   impl: () => Promise<unknown>
@@ -55,9 +83,10 @@ async function seedCache(): Promise<void> {
 }
 
 describe('sign-out cache invalidation', () => {
-  afterEach(() => {
+  afterEach(async () => {
     jest.restoreAllMocks();
-    queryClient.clear();
+    await clearPersistedQueryCache();
+    await AsyncStorage.clear();
   });
 
   it('clears queries and the persisted store on successful sign-out', async () => {
@@ -156,6 +185,271 @@ describe('sign-out cache invalidation', () => {
     await expect(signOutPromise).resolves.toBeUndefined();
     expect(signOutResolved).toBe(true);
     expect(removeSpy).toHaveBeenCalledWith(QUERY_CACHE_STORAGE_KEY);
+    await expect(
+      AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)
+    ).resolves.toBeNull();
+  });
+
+  it('clears persisted cache when restoreAuthenticatedSession finds no active session', async () => {
+    await seedCache();
+    const client: AuthSupabaseClient = {
+      auth: {
+        getSession: jest.fn().mockResolvedValue({
+          data: { session: null },
+          error: null,
+        }),
+      } as unknown as SupabaseClient['auth'],
+      rpc: () => Promise.resolve({ data: null, error: null }),
+    };
+
+    await expect(restoreAuthenticatedSession(client)).resolves.toEqual({
+      session: null,
+      profile: null,
+    });
+
+    expect(queryClient.getQueryData(QUERY_KEY)).toBeUndefined();
+    await expect(
+      AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)
+    ).resolves.toBeNull();
+  });
+
+  it('clears persisted cache when restoreAuthenticatedSession receives a getSession refresh error', async () => {
+    await seedCache();
+    const client: AuthSupabaseClient = {
+      auth: {
+        getSession: jest.fn().mockResolvedValue({
+          data: { session: null },
+          error: { message: 'Invalid Refresh Token: Refresh Token Not Found' },
+        }),
+      } as unknown as SupabaseClient['auth'],
+      rpc: () => Promise.resolve({ data: null, error: null }),
+    };
+
+    await expect(restoreAuthenticatedSession(client)).rejects.toThrow(
+      /Invalid Refresh Token/i
+    );
+
+    expect(queryClient.getQueryData(QUERY_KEY)).toBeUndefined();
+    await expect(
+      AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)
+    ).resolves.toBeNull();
+  });
+
+  it('clears persisted cache on JWT auth failure during restore, but preserves cache on transient offline errors and same-account restore', async () => {
+    // Same-account restore preserves cached data.
+    await AsyncStorage.setItem(QUERY_CACHE_OWNER_KEY, USER_A_ID);
+    queryClient.setQueryData(DEPT_QUERY_KEY, { title: 'CCS Department' });
+    await persistQueryClientSave({
+      queryClient,
+      persister: asyncStoragePersister,
+      buster: QUERY_CACHE_BUSTER,
+    });
+
+    const sameAccountClient: AuthSupabaseClient = {
+      auth: {
+        getSession: jest.fn().mockResolvedValue({
+          data: {
+            session: {
+              access_token: 'jwt-a',
+              user: { id: USER_A_ID, email: PROFILE_A.email },
+            },
+          },
+          error: null,
+        }),
+      } as unknown as SupabaseClient['auth'],
+      rpc: jest.fn().mockResolvedValue({ data: PROFILE_A, error: null }),
+    };
+
+    const restored = await restoreAuthenticatedSession(sameAccountClient);
+    expect(restored.profile?.id).toBe(USER_A_ID);
+    expect(queryClient.getQueryData(DEPT_QUERY_KEY)).toEqual({
+      title: 'CCS Department',
+    });
+    await expect(
+      AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)
+    ).resolves.not.toBeNull();
+
+    // Transient network error preserves cached data for an intact local session.
+    const offlineClient: AuthSupabaseClient = {
+      auth: {
+        getSession: jest.fn().mockResolvedValue({
+          data: {
+            session: {
+              access_token: 'jwt-a',
+              user: { id: USER_A_ID, email: PROFILE_A.email },
+            },
+          },
+          error: null,
+        }),
+      } as unknown as SupabaseClient['auth'],
+      rpc: jest
+        .fn()
+        .mockRejectedValue(new Error('Network request failed')),
+    };
+
+    await expect(restoreAuthenticatedSession(offlineClient)).rejects.toThrow(
+      'Network request failed'
+    );
+    expect(queryClient.getQueryData(DEPT_QUERY_KEY)).toEqual({
+      title: 'CCS Department',
+    });
+    await expect(
+      AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)
+    ).resolves.not.toBeNull();
+
+    // Invalid/expired JWT error clears persisted cache before rethrowing.
+    const expiredJwtClient: AuthSupabaseClient = {
+      auth: {
+        getSession: jest.fn().mockResolvedValue({
+          data: {
+            session: {
+              access_token: 'jwt-a',
+              user: { id: USER_A_ID, email: PROFILE_A.email },
+            },
+          },
+          error: null,
+        }),
+      } as unknown as SupabaseClient['auth'],
+      rpc: jest.fn().mockResolvedValue({
+        data: null,
+        error: { message: 'JWT expired', code: 'PGRST301', status: 401 },
+      }),
+    };
+
+    await expect(restoreAuthenticatedSession(expiredJwtClient)).rejects.toThrow(
+      /JWT expired/i
+    );
+    expect(queryClient.getQueryData(DEPT_QUERY_KEY)).toBeUndefined();
+    await expect(
+      AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)
+    ).resolves.toBeNull();
+  });
+
+  it('wipes User A cached queries when User B authenticates via sign-in, OTP, or MFA', async () => {
+    const seedUserACache = async () => {
+      const clientA: AuthSupabaseClient = {
+        auth: {
+          signInWithPassword: jest.fn().mockResolvedValue({
+            data: {
+              session: {
+                access_token: 'jwt-a',
+                user: { id: USER_A_ID, email: PROFILE_A.email },
+              },
+              user: { id: USER_A_ID, email: PROFILE_A.email },
+            },
+            error: null,
+          }),
+        } as unknown as SupabaseClient['auth'],
+        rpc: jest.fn().mockResolvedValue({ data: PROFILE_A, error: null }),
+      };
+
+      await signInWithInstitutionalEmail(clientA, {
+        email: PROFILE_A.email,
+        password: 'Password123!',
+      });
+      queryClient.setQueryData(QUERY_KEY, { keys: ['user-a-key'] });
+      queryClient.setQueryData(DEPT_QUERY_KEY, { title: 'User A Cached Dept' });
+      await persistQueryClientSave({
+        queryClient,
+        persister: asyncStoragePersister,
+        buster: QUERY_CACHE_BUSTER,
+      });
+      expect(await AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)).not.toBeNull();
+    };
+
+    // 1. User A -> User B password sign-in
+    await seedUserACache();
+    const clientBSignIn: AuthSupabaseClient = {
+      auth: {
+        signInWithPassword: jest.fn().mockResolvedValue({
+          data: {
+            session: {
+              access_token: 'jwt-b',
+              user: { id: USER_B_ID, email: PROFILE_B.email },
+            },
+            user: { id: USER_B_ID, email: PROFILE_B.email },
+          },
+          error: null,
+        }),
+      } as unknown as SupabaseClient['auth'],
+      rpc: jest.fn().mockResolvedValue({ data: PROFILE_B, error: null }),
+    };
+
+    const signInResult = await signInWithInstitutionalEmail(clientBSignIn, {
+      email: PROFILE_B.email,
+      password: 'Password123!',
+    });
+    expect(signInResult.profile?.id).toBe(USER_B_ID);
+    expect(queryClient.getQueryData(QUERY_KEY)).toBeUndefined();
+    expect(queryClient.getQueryData(DEPT_QUERY_KEY)).toBeUndefined();
+    await expect(
+      AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)
+    ).resolves.toBeNull();
+    await expect(
+      AsyncStorage.getItem(QUERY_CACHE_OWNER_KEY)
+    ).resolves.toBe(USER_B_ID);
+
+    // 2. User A -> User B OTP signup verification
+    await seedUserACache();
+    const clientBOtp: AuthSupabaseClient = {
+      auth: {
+        verifyOtp: jest.fn().mockResolvedValue({
+          data: {
+            session: {
+              access_token: 'jwt-b-otp',
+              user: { id: USER_B_ID, email: PROFILE_B.email },
+            },
+            user: { id: USER_B_ID, email: PROFILE_B.email },
+          },
+          error: null,
+        }),
+      } as unknown as SupabaseClient['auth'],
+      rpc: jest.fn().mockResolvedValue({ data: PROFILE_B, error: null }),
+    };
+
+    const otpProfile = await verifySignupOtpAndProvisionProfile(clientBOtp, {
+      email: PROFILE_B.email,
+      token: '123456',
+      fullName: PROFILE_B.fullName,
+      studentId: '2026-0002',
+    });
+    expect(otpProfile.id).toBe(USER_B_ID);
+    expect(queryClient.getQueryData(QUERY_KEY)).toBeUndefined();
+    expect(queryClient.getQueryData(DEPT_QUERY_KEY)).toBeUndefined();
+    await expect(
+      AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)
+    ).resolves.toBeNull();
+
+    // 3. User A -> User B MFA verification
+    await seedUserACache();
+    const clientBMfa: AuthSupabaseClient = {
+      auth: {
+        getSession: jest.fn().mockResolvedValue({
+          data: {
+            session: {
+              access_token: 'jwt-b-aal2',
+              user: { id: USER_B_ID, email: PROFILE_B.email },
+            },
+          },
+          error: null,
+        }),
+        mfa: {
+          challengeAndVerify: jest
+            .fn()
+            .mockResolvedValue({ data: {}, error: null }),
+        },
+      } as unknown as AuthSupabaseClient['auth'],
+      rpc: jest.fn().mockResolvedValue({ data: PROFILE_B, error: null }),
+    };
+
+    const mfaResult = await verifyMfaSignInChallenge(
+      clientBMfa,
+      MFA_FACTOR_ID,
+      '654321'
+    );
+    expect(mfaResult.profile?.id).toBe(USER_B_ID);
+    expect(queryClient.getQueryData(QUERY_KEY)).toBeUndefined();
+    expect(queryClient.getQueryData(DEPT_QUERY_KEY)).toBeUndefined();
     await expect(
       AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)
     ).resolves.toBeNull();

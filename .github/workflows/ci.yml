@@ -20,6 +20,9 @@ on:
       - main
       - develop
 
+permissions:
+  contents: read
+
 # Cancel in-flight PR runs; never cancel post-merge push builds or deploys
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
@@ -27,7 +30,6 @@ concurrency:
 
 env:
   NODE_VERSION: "22"
-  EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
 
 # =============================================================================
 # PHASE 1 — JIRA TICKET VALIDATION (PR CI)
@@ -115,7 +117,7 @@ jobs:
 
       - name: Run Snyk on root mobile workspace
         if: env.HAS_SNYK_TOKEN == 'true'
-        uses: snyk/actions/node@master
+        uses: snyk/actions/node@11b673cfb4b0dc0d860a1323caa199d54950dcce # master
         env:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
         with:
@@ -123,7 +125,7 @@ jobs:
 
       - name: Run Snyk on standalone web-admin workspace
         if: env.HAS_SNYK_TOKEN == 'true'
-        uses: snyk/actions/node@master
+        uses: snyk/actions/node@11b673cfb4b0dc0d860a1323caa199d54950dcce # master
         env:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
         with:
@@ -206,14 +208,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Install Newman
-        run: npm install -g newman newman-reporter-htmlextra
+      - name: Install pinned Newman CLI
+        run: npm install -g --no-audit --no-fund newman@6.2.3 newman-reporter-htmlextra@1.23.1
 
       - name: Run Newman API tests
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
-          NEWMAN_ENV_FILE: ${{ secrets.NEWMAN_ENV_FILE }}
+          SUPABASE_URL: ${{ github.event_name == 'push' && secrets.SUPABASE_URL || '' }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ github.event_name == 'push' && secrets.SUPABASE_PUBLISHABLE_KEY || '' }}
+          NEWMAN_ENV_FILE: ${{ github.event_name == 'push' && secrets.NEWMAN_ENV_FILE || '' }}
         run: node scripts/run-newman-suite.mjs
 
       - name: Upload Newman results
@@ -295,12 +297,14 @@ jobs:
 
       - name: Setup Expo & EAS CLI
         if: env.HAS_EXPO_TOKEN == 'true'
-        uses: expo/expo-github-action@v9
+        uses: expo/expo-github-action@5273c2136bd09c2a341fe3340d3e767ce5a13015 # v9
         with:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
 
       - name: Run EAS Build (${{ matrix.platform }})
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
           if [ "${{ github.ref }}" = "refs/heads/main" ]; then
             PROFILE="production"
@@ -394,5 +398,5 @@ jobs:
             echo "::error::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets are required to deploy web-admin."
             exit 1
           fi
-          npx --yes wrangler@4 pages deploy web-admin/dist --project-name=myccs-web-admin --branch=main
+          npx --no-install wrangler pages deploy web-admin/dist --project-name=myccs-web-admin --branch=main
           echo "url=https://myccs-web-admin.pages.dev" >> "$GITHUB_OUTPUT"

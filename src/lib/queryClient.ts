@@ -5,6 +5,7 @@ import { defaultShouldDehydrateQuery, QueryClient } from '@tanstack/react-query'
 
 export const QUERY_CACHE_STORAGE_KEY = 'MYCCS_QUERY_CACHE';
 export const QUERY_CACHE_WIPED_AT_KEY = 'MYCCS_QUERY_CACHE_WIPED_AT';
+export const QUERY_CACHE_OWNER_KEY = 'MYCCS_QUERY_CACHE_OWNER';
 export const QUERY_CACHE_BUSTER = 'client-query-cache-v1';
 export const QUERY_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
@@ -58,9 +59,11 @@ export function isClearingQueryCache(): boolean {
 // previous account's cache after sign-out.
 let persistGeneration = 0;
 let sessionCacheGeneration = 0;
+let clearingPersistedCacheDepth = 0;
 let clearingPersistedCache = false;
 let clearingCache = false;
 let clearFailed = false;
+let activeCacheOwnerId: string | null = null;
 let activeRestoreGeneration: number | null = null;
 let activeRestorePromise: Promise<unknown> | null = null;
 const payloadGeneration = new WeakMap<PersistedClient, number>();
@@ -73,11 +76,11 @@ const guardedStorage = {
       return;
     }
     const gen = activeWriteGeneration;
-    if (gen !== persistGeneration) {
+    if (gen !== persistGeneration || clearingPersistedCache) {
       return;
     }
     await AsyncStorage.setItem(key, value);
-    if (gen !== persistGeneration) {
+    if (gen !== persistGeneration || clearingPersistedCache) {
       await AsyncStorage.removeItem(key).catch(() => {
         clearFailed = true;
       });
@@ -85,7 +88,7 @@ const guardedStorage = {
     }
     try {
       await AsyncStorage.removeItem(QUERY_CACHE_WIPED_AT_KEY);
-      if (gen === persistGeneration) {
+      if (gen === persistGeneration && !clearingPersistedCache) {
         clearFailed = false;
       } else {
         await AsyncStorage.removeItem(key).catch(() => {
@@ -116,7 +119,7 @@ const basePersister = createAsyncStoragePersister({
 
 export const asyncStoragePersister = {
   persistClient: (client: PersistedClient) => {
-    if (clearingCache) {
+    if (clearingCache || clearingPersistedCache) {
       return;
     }
     payloadGeneration.set(client, persistGeneration);
@@ -213,8 +216,12 @@ export function onQueryCacheHydrated(): void {
 export async function clearPersistedQueryCache(): Promise<void> {
   persistGeneration += 1;
   sessionCacheGeneration += 1;
+  activeCacheOwnerId = null;
+  clearingPersistedCacheDepth += 1;
   clearingPersistedCache = true;
   try {
+    await queryClient.cancelQueries().catch(() => undefined);
+
     clearingCache = true;
     try {
       queryClient.clear();
@@ -239,6 +246,9 @@ export async function clearPersistedQueryCache(): Promise<void> {
       await AsyncStorage.removeItem(QUERY_CACHE_WIPED_AT_KEY).catch(
         () => undefined
       );
+      await AsyncStorage.removeItem(QUERY_CACHE_OWNER_KEY).catch(
+        () => undefined
+      );
       clearFailed = false;
     } catch {
       clearFailed = true;
@@ -250,10 +260,67 @@ export async function clearPersistedQueryCache(): Promise<void> {
       await AsyncStorage.setItem(QUERY_CACHE_STORAGE_KEY, '').catch(
         () => undefined
       );
+      await AsyncStorage.removeItem(QUERY_CACHE_OWNER_KEY).catch(
+        () => undefined
+      );
+    }
+
+    // Scrub any in-flight setQueryData that raced while removeClient() was pending.
+    clearingCache = true;
+    try {
+      queryClient.clear();
+    } finally {
+      clearingCache = false;
     }
   } finally {
-    clearingPersistedCache = false;
+    clearingPersistedCacheDepth = Math.max(0, clearingPersistedCacheDepth - 1);
+    clearingPersistedCache = clearingPersistedCacheDepth > 0;
   }
+}
+
+export async function ensureQueryCacheForAccount(
+  accountId: string | null | undefined,
+  options?: { clearIfUnowned?: boolean }
+): Promise<void> {
+  if (!accountId) {
+    return;
+  }
+
+  let currentOwner = activeCacheOwnerId;
+  if (currentOwner === null) {
+    try {
+      currentOwner = await AsyncStorage.getItem(QUERY_CACHE_OWNER_KEY);
+    } catch {
+      await clearPersistedQueryCache();
+      activeCacheOwnerId = accountId;
+      await AsyncStorage.setItem(QUERY_CACHE_OWNER_KEY, accountId).catch(
+        () => undefined
+      );
+      return;
+    }
+  }
+
+  if (currentOwner !== null && currentOwner !== accountId) {
+    await clearPersistedQueryCache();
+  } else if (options?.clearIfUnowned && currentOwner === null) {
+    const hasMemoryQueries = queryClient.getQueryCache().getAll().length > 0;
+    const hasPersistedCache =
+      (await AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY).catch(
+        () => 'unknown'
+      )) !== null;
+    if (
+      hasMemoryQueries ||
+      hasPersistedCache ||
+      activeRestorePromise !== null
+    ) {
+      await clearPersistedQueryCache();
+    }
+  }
+
+  activeCacheOwnerId = accountId;
+  await AsyncStorage.setItem(QUERY_CACHE_OWNER_KEY, accountId).catch(
+    () => undefined
+  );
 }
 
 export const persistOptions = {
