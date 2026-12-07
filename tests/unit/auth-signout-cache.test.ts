@@ -454,4 +454,141 @@ describe('sign-out cache invalidation', () => {
       AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)
     ).resolves.toBeNull();
   });
+
+  it('preserves cached data when getSession fails with a retryable offline refresh error', async () => {
+    await AsyncStorage.setItem(QUERY_CACHE_OWNER_KEY, USER_A_ID);
+    queryClient.setQueryData(DEPT_QUERY_KEY, { title: 'Offline Dept' });
+    await persistQueryClientSave({
+      queryClient,
+      persister: asyncStoragePersister,
+      buster: QUERY_CACHE_BUSTER,
+    });
+
+    const retryableErr = Object.assign(new Error('Network request failed'), {
+      name: 'AuthRetryableFetchError',
+      status: 0,
+    });
+    const offlineRefreshClient: AuthSupabaseClient = {
+      auth: {
+        getSession: jest.fn().mockResolvedValue({
+          data: { session: null },
+          error: retryableErr,
+        }),
+      } as unknown as SupabaseClient['auth'],
+      rpc: () => Promise.resolve({ data: null, error: null }),
+    };
+
+    await expect(
+      restoreAuthenticatedSession(offlineRefreshClient)
+    ).rejects.toThrow(/Network request failed/i);
+
+    expect(queryClient.getQueryData(DEPT_QUERY_KEY)).toEqual({
+      title: 'Offline Dept',
+    });
+    await expect(
+      AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)
+    ).resolves.not.toBeNull();
+  });
+
+  it('clears an ownerless persisted snapshot during restoreAuthenticatedSession', async () => {
+    queryClient.setQueryData(DEPT_QUERY_KEY, { title: 'Unowned Snapshot' });
+    await persistQueryClientSave({
+      queryClient,
+      persister: asyncStoragePersister,
+      buster: QUERY_CACHE_BUSTER,
+    });
+    await AsyncStorage.removeItem(QUERY_CACHE_OWNER_KEY);
+
+    const clientA: AuthSupabaseClient = {
+      auth: {
+        getSession: jest.fn().mockResolvedValue({
+          data: {
+            session: {
+              access_token: 'jwt-a',
+              user: { id: USER_A_ID, email: PROFILE_A.email },
+            },
+          },
+          error: null,
+        }),
+      } as unknown as SupabaseClient['auth'],
+      rpc: jest.fn().mockResolvedValue({ data: PROFILE_A, error: null }),
+    };
+
+    await restoreAuthenticatedSession(clientA);
+
+    expect(queryClient.getQueryData(DEPT_QUERY_KEY)).toBeUndefined();
+    await expect(
+      AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)
+    ).resolves.toBeNull();
+    await expect(AsyncStorage.getItem(QUERY_CACHE_OWNER_KEY)).resolves.toBe(
+      USER_A_ID
+    );
+  });
+
+  it('does not let a stale startup restore overwrite cache ownership after a newer account signs in', async () => {
+    let releaseProfileFetch!: () => void;
+    let profileFetchStartedResolve!: () => void;
+    const profileFetchStarted = new Promise<void>((resolve) => {
+      profileFetchStartedResolve = resolve;
+    });
+
+    let currentSessionUser = { id: USER_A_ID, email: PROFILE_A.email };
+    const sharedClient: AuthSupabaseClient = {
+      auth: {
+        getSession: jest.fn().mockImplementation(async () => ({
+          data: {
+            session: {
+              access_token:
+                currentSessionUser.id === USER_A_ID ? 'jwt-a' : 'jwt-b',
+              user: currentSessionUser,
+            },
+          },
+          error: null,
+        })),
+        signInWithPassword: jest.fn().mockImplementation(async () => {
+          currentSessionUser = { id: USER_B_ID, email: PROFILE_B.email };
+          return {
+            data: {
+              session: {
+                access_token: 'jwt-b',
+                user: currentSessionUser,
+              },
+              user: currentSessionUser,
+            },
+            error: null,
+          };
+        }),
+      } as unknown as SupabaseClient['auth'],
+      rpc: jest.fn().mockImplementation(async (fnName: string) => {
+        if (fnName === 'get_my_profile' && currentSessionUser.id === USER_A_ID) {
+          profileFetchStartedResolve();
+          await new Promise<void>((resolve) => {
+            releaseProfileFetch = resolve;
+          });
+          return { data: PROFILE_A, error: null };
+        }
+        return { data: PROFILE_B, error: null };
+      }),
+    };
+
+    const staleRestorePromise = restoreAuthenticatedSession(sharedClient);
+    await profileFetchStarted;
+
+    // Newer sign-in as User B completes while User A's startup restore is still awaiting profile.
+    await signInWithInstitutionalEmail(sharedClient, {
+      email: PROFILE_B.email,
+      password: 'Password123!',
+    });
+    queryClient.setQueryData(DEPT_QUERY_KEY, { title: 'User B Fresh Cache' });
+
+    releaseProfileFetch();
+    await staleRestorePromise;
+
+    expect(queryClient.getQueryData(DEPT_QUERY_KEY)).toEqual({
+      title: 'User B Fresh Cache',
+    });
+    await expect(AsyncStorage.getItem(QUERY_CACHE_OWNER_KEY)).resolves.toBe(
+      USER_B_ID
+    );
+  });
 });

@@ -271,7 +271,7 @@ function isUnprovisionedProfileClaimError(error: unknown): boolean {
   return /active profile (?:is )?required|profile not found/i.test(message);
 }
 
-function isAuthTokenInvalidError(error: unknown): boolean {
+export function isAuthTokenInvalidError(error: unknown): boolean {
   const status =
     typeof error === 'object' && error !== null && 'status' in error
       ? Number((error as { status?: unknown }).status)
@@ -294,6 +294,58 @@ function isAuthTokenInvalidError(error: unknown): boolean {
   return /invalid refresh token|refresh token not found|refresh_token_not_found|refresh_token_already_used|jwt expired|invalid jwt|bad_jwt|invalid claim|token (?:is )?expired|invalid_grant|not authenticated|authentication required|unauthorized|user from sub claim in jwt does not exist|session_expired|pgrst301|pgrst302|pgrst303|42501/i.test(
     `${code} ${message}`
   );
+}
+
+export function isRetryableAuthError(error: unknown): boolean {
+  if (!error || isSessionRevokedError(error) || isAuthTokenInvalidError(error)) {
+    return false;
+  }
+
+  const name =
+    typeof error === 'object' && error !== null && 'name' in error
+      ? String((error as { name?: unknown }).name ?? '')
+      : '';
+  if (name === 'AuthRetryableFetchError') {
+    return true;
+  }
+
+  const status =
+    typeof error === 'object' && error !== null && 'status' in error
+      ? Number((error as { status?: unknown }).status)
+      : NaN;
+  if (status === 0 || status === 408 || status === 429 || (Number.isFinite(status) && status >= 500)) {
+    return true;
+  }
+
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'object' && error !== null && 'message' in error
+        ? String((error as { message?: unknown }).message ?? '')
+        : String(error ?? '');
+
+  return /network request failed|failed to fetch|fetch failed|network error|timeout|timed out|offline|econnrefused|enotfound|etimedout|aborted/i.test(
+    message
+  );
+}
+
+async function isCurrentSessionAccount(
+  client: AuthSupabaseClient,
+  expectedAccountId: string | null | undefined
+): Promise<boolean> {
+  if (!expectedAccountId) {
+    return false;
+  }
+  try {
+    const latest = await client.auth.getSession();
+    if (latest.error || !latest.data?.session) {
+      return false;
+    }
+    const latestUserId = latest.data.session.user?.id;
+    return !latestUserId || latestUserId === expectedAccountId;
+  } catch {
+    return false;
+  }
 }
 
 export async function enrollTotpFactor(
@@ -621,7 +673,9 @@ export async function restoreAuthenticatedSession(
 }> {
   const { data, error } = await client.auth.getSession();
   if (error) {
-    await clearPersistedQueryCache();
+    if (!isRetryableAuthError(error)) {
+      await clearPersistedQueryCache();
+    }
     throw new Error(error.message);
   }
   if (!data.session) {
@@ -629,12 +683,17 @@ export async function restoreAuthenticatedSession(
     return { session: null, profile: null };
   }
 
+  const initialUserId = data.session.user?.id;
   let primaryTotpFactorId: string | null = null;
   try {
     const mfaStatus = await getMfaStatus(client);
     primaryTotpFactorId = mfaStatus.primaryTotpFactorId;
     if (mfaStatus.mfaRequired && primaryTotpFactorId) {
-      await ensureQueryCacheForAccount(data.session.user?.id);
+      if (await isCurrentSessionAccount(client, initialUserId)) {
+        await ensureQueryCacheForAccount(initialUserId, {
+          clearIfUnowned: true,
+        });
+      }
       return {
         session: data.session,
         profile: null,
@@ -644,7 +703,12 @@ export async function restoreAuthenticatedSession(
     }
 
     const profile = await fetchCurrentProfile(client);
-    await ensureQueryCacheForAccount(profile?.id ?? data.session.user?.id);
+    const resolvedAccountId = profile?.id ?? initialUserId;
+    if (await isCurrentSessionAccount(client, resolvedAccountId)) {
+      await ensureQueryCacheForAccount(resolvedAccountId, {
+        clearIfUnowned: true,
+      });
+    }
     return { session: data.session, profile };
   } catch (err) {
     if (isSessionRevokedError(err)) {

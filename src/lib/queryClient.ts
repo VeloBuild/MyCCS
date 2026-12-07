@@ -303,11 +303,11 @@ export async function ensureQueryCacheForAccount(
   if (currentOwner !== null && currentOwner !== accountId) {
     await clearPersistedQueryCache();
   } else if (options?.clearIfUnowned && currentOwner === null) {
-    const hasMemoryQueries = queryClient.getQueryCache().getAll().length > 0;
     const hasPersistedCache =
       (await AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY).catch(
         () => 'unknown'
       )) !== null;
+    const hasMemoryQueries = queryClient.getQueryCache().getAll().length > 0;
     if (
       hasMemoryQueries ||
       hasPersistedCache ||

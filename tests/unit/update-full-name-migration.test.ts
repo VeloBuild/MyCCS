@@ -14,6 +14,9 @@ const os = require('node:os') as {
 const path = require('node:path') as {
   join(...parts: string[]): string;
 };
+const { pathToFileURL } = require('node:url') as {
+  pathToFileURL(filepath: string): { href: string };
+};
 const { execFileSync } = require('node:child_process') as {
   execFileSync(
     file: string,
@@ -96,7 +99,9 @@ describe('update_my_full_name hardening migration contract', () => {
         process.execPath,
         [
           '-e',
-          `import(${JSON.stringify(`file:///${AUDIT_SCRIPT.replace(/\\/g, '/')}`)}).then(async (m) => { const r = await m.runSecurityReleaseAudit(${JSON.stringify(rootDir)}); console.log(JSON.stringify(r)); });`,
+          'import(process.argv[1]).then(async (m) => { const r = await m.runSecurityReleaseAudit(process.argv[2]); console.log(JSON.stringify(r)); });',
+          pathToFileURL(AUDIT_SCRIPT).href,
+          rootDir,
         ],
         { cwd: REPO_ROOT, encoding: 'utf8' }
       );

@@ -3,7 +3,7 @@
 ## 1. Database Profile RPC Hardening
 
 - [x] 1.1 Create forward SQL migration replacing `public.update_my_full_name(p_full_name text)` to enforce `is_current_session_mfa_satisfied()` and `is_current_session_active()` right after `v_uid IS NULL`, resolve the encryption key via `public.get_pii_encryption_key_for_version(v_key_version)`, and preserve `REVOKE ALL ... FROM PUBLIC, anon; GRANT EXECUTE ... TO authenticated;` — verify `supabase db reset` (or migration check) and `node scripts/verify/security-release-audit.mjs` pass.
-- [x] 1.2 Add regression verification (Supabase SQL / Newman API assertion) confirming `update_my_full_name` rejects `aal1` MFA-pending tokens and displaced single-session tokens with `42501`, and succeeds for rotated `key_version >= 2` profiles — verify test execution passes.
+- [ ] 1.2 Add execution-level behavioral verification (Supabase SQL / Newman API assertions under `tests/api/`) confirming `update_my_full_name` rejects `aal1` MFA-pending tokens and displaced single-session tokens with `42501` without modifying `full_name_enc`, and succeeds for rotated `key_version >= 2` profiles (static migration & audit-script contract checks live in `tests/unit/update-full-name-migration.test.ts`).
 
 ## 2. Client Query Cache Revocation & Wipe-Race Isolation
 

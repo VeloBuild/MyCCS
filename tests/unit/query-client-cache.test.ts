@@ -6,6 +6,7 @@ import {
 import { QueryClient } from '@tanstack/react-query';
 
 import {
+  QUERY_CACHE_OWNER_KEY,
   QUERY_CACHE_STORAGE_KEY,
   QUERY_CACHE_WIPED_AT_KEY,
   QUERY_CACHE_BUSTER,
@@ -13,6 +14,7 @@ import {
   asyncStoragePersister,
   clearPersistedQueryCache,
   createAppQueryClient,
+  ensureQueryCacheForAccount,
   persistOptions,
   queryClient,
 } from '../../src/lib/queryClient';
@@ -298,5 +300,41 @@ describe('client query cache persistence', () => {
     await expect(
       AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)
     ).resolves.toBeNull();
+  });
+
+  it('clears a query written during the unowned-cache storage read before assigning a new owner', async () => {
+    let releaseGet!: () => void;
+    let getStartedResolve!: () => void;
+    const getStarted = new Promise<void>((resolve) => {
+      getStartedResolve = resolve;
+    });
+    const originalGetItem = AsyncStorage.getItem;
+    jest.spyOn(AsyncStorage, 'getItem').mockImplementation(async (key: string) => {
+      if (key === QUERY_CACHE_STORAGE_KEY) {
+        getStartedResolve();
+        await new Promise<void>((resolve) => {
+          releaseGet = resolve;
+        });
+        return null;
+      }
+      return originalGetItem(key);
+    });
+
+    const ensurePromise = ensureQueryCacheForAccount('user-b-id', {
+      clearIfUnowned: true,
+    });
+    await getStarted;
+
+    // Simulate a late query write while AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY) is in flight.
+    queryClient.setQueryData(QUERY_KEY, { title: 'Unowned Late Query' });
+
+    releaseGet();
+    await ensurePromise;
+
+    expect(queryClient.getQueryData(QUERY_KEY)).toBeUndefined();
+    expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
+    await expect(AsyncStorage.getItem(QUERY_CACHE_OWNER_KEY)).resolves.toBe(
+      'user-b-id'
+    );
   });
 });

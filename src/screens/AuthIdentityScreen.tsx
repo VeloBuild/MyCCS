@@ -38,6 +38,7 @@ import {
   type AuthSupabaseClient,
   checkActiveSessionHealth,
   enforceSingleActiveSession,
+  isRetryableAuthError,
   provisionCurrentUserProfile,
   restoreAuthenticatedSession,
   signInWithInstitutionalEmail,
@@ -184,7 +185,10 @@ export function AuthIdentityScreen({
       void (async () => {
         try {
           const sessionRes = await activeClient.auth.getSession();
-          if (sessionRes && (sessionRes.error || sessionRes.data?.session === null)) {
+          if (sessionRes?.error) {
+            if (isRetryableAuthError(sessionRes.error)) {
+              return;
+            }
             await clearPersistedQueryCache();
             if (!active) {
               return;
@@ -194,13 +198,24 @@ export function AuthIdentityScreen({
             setPendingMfaFactorId(null);
             clearSensitiveFields();
             setErrorMessage(
-              sessionRes.error
-                ? formatUserFacingError(
-                    new Error(sessionRes.error.message),
-                    'Your session expired. Please sign in again.'
-                  )
-                : SESSION_REVOKED_MESSAGE
+              formatUserFacingError(
+                new Error(sessionRes.error.message),
+                'Your session expired. Please sign in again.'
+              )
             );
+            setStep('signin');
+            return;
+          }
+          if (sessionRes && sessionRes.data?.session === null) {
+            await clearPersistedQueryCache();
+            if (!active) {
+              return;
+            }
+            setProfile(null);
+            setSignedInEmail(null);
+            setPendingMfaFactorId(null);
+            clearSensitiveFields();
+            setErrorMessage(SESSION_REVOKED_MESSAGE);
             setStep('signin');
             return;
           }
