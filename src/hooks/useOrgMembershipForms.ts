@@ -663,7 +663,10 @@ export function useOrgMembershipForms({
                     queryKey: statusQueryKey,
                   });
                 } else {
-                  if (statusFilter !== selectedStatus) {
+                  if (
+                    statusFilter !== selectedStatus ||
+                    statusFilter === priorStatus
+                  ) {
                     void queryClientInstance.cancelQueries({
                       queryKey: statusQueryKey,
                     });

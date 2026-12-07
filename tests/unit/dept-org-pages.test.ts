@@ -4189,6 +4189,138 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
         'Mount 2 Saved Title'
       );
     });
+
+    it('ignores late client A org-posts completion after same-mount switch to client B', async () => {
+      const clientAOrgPostsDeferred =
+        createDeferred<DeptOrgQueryResult<Announcement[]>>();
+
+      const clientAFeedNotice: Announcement = {
+        ...SAMPLE_ANNOUNCEMENTS[0],
+        id: '88888888-8888-4888-8888-000000000001',
+        title: 'Client A Feed Notice',
+      };
+      const clientAStaleOrgPost: Announcement = {
+        id: '88888888-8888-4888-8888-000000000002',
+        organization_id: ORG_A_ID,
+        title: 'Client A Late Org Post',
+        content: 'Should not appear or disrupt client B.',
+        global_visibility: false,
+        published_at: '2026-11-27T09:00:00.000Z',
+        expires_at: null,
+        deleted_at: null,
+      };
+      const clientBFeedNotice: Announcement = {
+        ...SAMPLE_ANNOUNCEMENTS[0],
+        id: '88888888-8888-4888-8888-000000000003',
+        title: 'Client B Feed Notice',
+      };
+      const clientBOrgPost: Announcement = {
+        id: '88888888-8888-4888-8888-000000000004',
+        organization_id: ORG_A_ID,
+        title: 'Client B Org Post',
+        content: 'Current client B org announcement.',
+        global_visibility: false,
+        published_at: '2026-11-27T10:00:00.000Z',
+        expires_at: null,
+        deleted_at: null,
+      };
+
+      const mockA = createMockDeptOrgClient({
+        departmentInfo: { ...SAMPLE_DEPT, title: 'Client A Department' },
+        organizations: [SAMPLE_ORG_A],
+        memberships: [],
+        announcements: [clientAFeedNotice],
+        onFetchOrgAnnouncements: () => clientAOrgPostsDeferred.promise,
+      });
+
+      const mockB = createMockDeptOrgClient({
+        departmentInfo: { ...SAMPLE_DEPT, title: 'Client B Department' },
+        organizations: [
+          { ...SAMPLE_ORG_A, details: 'Client B Org A Details' },
+        ],
+        memberships: [],
+        announcements: [clientBFeedNotice, clientBOrgPost],
+      });
+
+      const screen = await render(
+        createElement(HubUnderTest, {
+          profile: ADMIN_PROFILE,
+          busy: false,
+          errorMessage: null,
+          onSignOut: jest.fn(),
+          deptOrgClient: mockA.client,
+          now: NOW,
+        })
+      );
+
+      await waitFor(() => {
+        expect(
+          screen.getByTestId(`announcement-item-${clientAFeedNotice.id}`)
+        ).toBeTruthy();
+      });
+
+      await fireEvent.press(screen.getByTestId('tab-orgs'));
+      await fireEvent.press(screen.getByTestId(`org-row-${ORG_A_ID}`));
+      expect(screen.getByTestId('org-posts-loading')).toBeTruthy();
+
+      await act(async () => {
+        screen
+          .getByTestId('org-detail-view')
+          .props.refreshControl.props.onRefresh();
+      });
+
+      await screen.rerender(
+        createElement(HubUnderTest, {
+          profile: ADMIN_PROFILE,
+          busy: false,
+          errorMessage: null,
+          onSignOut: jest.fn(),
+          deptOrgClient: mockB.client,
+          now: NOW,
+        })
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('org-detail-about').props.children).toBe(
+          'Client B Org A Details'
+        );
+        expect(
+          screen.getByTestId(`org-post-item-${clientBOrgPost.id}`)
+        ).toBeTruthy();
+        expect(
+          screen.getByTestId('org-detail-view').props.refreshControl.props
+            .refreshing
+        ).toBe(false);
+      });
+
+      await act(async () => {
+        clientAOrgPostsDeferred.resolve({
+          data: [clientAStaleOrgPost],
+          error: null,
+        });
+      });
+
+      expect(screen.getByTestId('org-detail-about').props.children).toBe(
+        'Client B Org A Details'
+      );
+      expect(
+        screen.getByTestId(`org-post-item-${clientBOrgPost.id}`)
+      ).toBeTruthy();
+      expect(
+        screen.queryByTestId(`org-post-item-${clientAStaleOrgPost.id}`)
+      ).toBeNull();
+      expect(screen.queryByTestId('hub-error-banner')).toBeNull();
+
+      await fireEvent.press(screen.getByTestId('tab-feed'));
+      await waitFor(() => {
+        expect(
+          screen.getByTestId(`announcement-item-${clientBFeedNotice.id}`)
+        ).toBeTruthy();
+      });
+      expect(
+        screen.queryByTestId(`announcement-item-${clientAFeedNotice.id}`)
+      ).toBeNull();
+    });
   });
 });
 

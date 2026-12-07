@@ -71,6 +71,19 @@ const guardedStorage = {
       await AsyncStorage.removeItem(key).catch(() => {
         clearFailed = true;
       });
+      return;
+    }
+    try {
+      await AsyncStorage.removeItem(QUERY_CACHE_WIPED_AT_KEY);
+      if (gen === persistGeneration) {
+        clearFailed = false;
+      } else {
+        await AsyncStorage.removeItem(key).catch(() => {
+          clearFailed = true;
+        });
+      }
+    } catch {
+      // Leave the wipe marker in place if removal fails so restore stays safe.
     }
   },
   removeItem: (key: string) => AsyncStorage.removeItem(key),
@@ -116,32 +129,34 @@ export const asyncStoragePersister = {
         return undefined;
       }
 
-      const [restored, wipedAtRaw] = await Promise.all([
-        basePersister.restoreClient(),
-        AsyncStorage.getItem(QUERY_CACHE_WIPED_AT_KEY).catch(() => null),
-      ]);
+      let wipedMarker: string | null;
+      try {
+        wipedMarker = await AsyncStorage.getItem(QUERY_CACHE_WIPED_AT_KEY);
+      } catch {
+        // Fail closed when the wipe marker cannot be verified.
+        return undefined;
+      }
 
       if (gen !== persistGeneration || clearFailed) {
         return undefined;
       }
 
-      if (wipedAtRaw !== null) {
-        const wipedAt = Number(wipedAtRaw);
-        const restoredTs =
-          typeof restored?.timestamp === 'number' ? restored.timestamp : 0;
-        if (!Number.isFinite(wipedAt) || restoredTs <= wipedAt) {
-          try {
-            await basePersister.removeClient();
-          } catch {
-            clearFailed = true;
-          }
-          if (!clearFailed) {
-            await AsyncStorage.removeItem(QUERY_CACHE_WIPED_AT_KEY).catch(
-              () => undefined
-            );
-          }
-          return undefined;
+      if (wipedMarker !== null) {
+        try {
+          await basePersister.removeClient();
+          await AsyncStorage.removeItem(QUERY_CACHE_WIPED_AT_KEY).catch(
+            () => undefined
+          );
+        } catch {
+          clearFailed = true;
         }
+        return undefined;
+      }
+
+      const restored = await basePersister.restoreClient();
+
+      if (gen !== persistGeneration || clearFailed) {
+        return undefined;
       }
 
       return restored;
@@ -187,7 +202,6 @@ export function onQueryCacheHydrated(): void {
 
 export async function clearPersistedQueryCache(): Promise<void> {
   persistGeneration += 1;
-  const wipedAt = String(Date.now());
   clearingCache = true;
   try {
     queryClient.clear();
@@ -217,7 +231,7 @@ export async function clearPersistedQueryCache(): Promise<void> {
     clearFailed = true;
     // Persist a wipe tombstone and overwrite fallback so a failed deletion
     // still rejects the stale snapshot across an app restart.
-    await AsyncStorage.setItem(QUERY_CACHE_WIPED_AT_KEY, wipedAt).catch(
+    await AsyncStorage.setItem(QUERY_CACHE_WIPED_AT_KEY, '1').catch(
       () => undefined
     );
     await AsyncStorage.setItem(QUERY_CACHE_STORAGE_KEY, '').catch(

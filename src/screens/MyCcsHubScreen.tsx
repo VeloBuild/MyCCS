@@ -397,6 +397,8 @@ export function MyCcsHubScreen({
   const mountedRef = useRef(true);
   const activeProfileIdRef = useRef(profile.id);
   activeProfileIdRef.current = profile.id;
+  const hubScopeKeyRef = useRef('');
+  hubScopeKeyRef.current = `${profile.id}::${getDeptOrgClientId(deptOrgClient)}`;
   const mountIdRef = useRef<string | null>(null);
   if (mountIdRef.current === null) {
     mountIdRef.current = createHubMountId();
@@ -414,6 +416,7 @@ export function MyCcsHubScreen({
   >([]);
   const suppressedPostIdsRef = useRef<Map<string, number>>(new Map());
   const [suppressedPostsVersion, setSuppressedPostsVersion] = useState(0);
+  const [orgPostAcksVersion, setOrgPostAcksVersion] = useState(0);
   const suppressedHubPostAcksRef = useRef<
     Record<string, { seq: number; post: Announcement }>
   >({});
@@ -683,11 +686,12 @@ export function MyCcsHubScreen({
   }, [hubSnapshotQuery.isError, hubSnapshotQuery.isFetching]);
 
   const refreshHub = useCallback(async () => {
+    const capturedScopeKey = hubScopeKeyRef.current;
     if (!deptOrgClient && !isSupabaseConfigured()) {
       const isInitialLoad = !hasLoadedRef.current;
       hasLoadedRef.current = true;
       if (!isInitialLoad) {
-        if (mountedRef.current) {
+        if (mountedRef.current && hubScopeKeyRef.current === capturedScopeKey) {
           setRefreshing(true);
         }
         try {
@@ -713,12 +717,12 @@ export function MyCcsHubScreen({
             await refreshNotificationsBadge();
           }
         } finally {
-          if (mountedRef.current) {
+          if (mountedRef.current && hubScopeKeyRef.current === capturedScopeKey) {
             setRefreshing(false);
           }
         }
       }
-      if (mountedRef.current) {
+      if (mountedRef.current && hubScopeKeyRef.current === capturedScopeKey) {
         setLoading(false);
         setRefreshing(false);
       }
@@ -781,6 +785,9 @@ export function MyCcsHubScreen({
               : refreshNotificationsBadge()
           : Promise.resolve(),
       ]);
+      if (!mountedRef.current || hubScopeKeyRef.current !== capturedScopeKey) {
+        return;
+      }
       const hubState = queryClientInstance.getQueryState(hubSnapshotQueryKey);
       if (hubState?.error) {
         throw hubState.error;
@@ -804,13 +811,13 @@ export function MyCcsHubScreen({
         }
       }
     } catch (err) {
-      if (mountedRef.current) {
+      if (mountedRef.current && hubScopeKeyRef.current === capturedScopeKey) {
         setHubError(
           err instanceof Error ? err.message : 'Failed to load MyCCS hub data.'
         );
       }
     } finally {
-      if (mountedRef.current) {
+      if (mountedRef.current && hubScopeKeyRef.current === capturedScopeKey) {
         const finalHubState =
           queryClientInstance.getQueryState(hubSnapshotQueryKey);
         if (
@@ -921,7 +928,13 @@ export function MyCcsHubScreen({
       const suppressedSeq = suppressedPostIdsRef.current.get(row.id);
       return suppressedSeq === undefined || suppressedSeq <= startSeq;
     });
-  }, [activeOrgId, currentMountId, orgPostsData, suppressedPostsVersion]);
+  }, [
+    activeOrgId,
+    currentMountId,
+    orgPostAcksVersion,
+    orgPostsData,
+    suppressedPostsVersion,
+  ]);
 
   useEffect(() => {
     if (!activeOrgId || !orgPostsData) {
@@ -1049,25 +1062,69 @@ export function MyCcsHubScreen({
 
   const handlePublishAnnouncement = async (input: AnnouncementCreateInput) => {
     const ownerProfileId = profile.id;
+    const targetHubKey = hubSnapshotQueryKey;
+    const resolveOrgPostsQueryKey = getOrgPostsQueryKey;
     await runMutation(async () => {
       const created = await createAnnouncement(resolveClient(), input);
       if (mountedRef.current && activeProfileIdRef.current === ownerProfileId) {
-        const seq = ++annMutationSeqRef.current;
-        acknowledgedHubPostsRef.current.push({ seq, post: created });
-        setAnnouncements((current) => [
-          created,
-          ...current.filter((item) => item.id !== created.id),
-        ]);
+        void queryClientInstance.cancelQueries({
+          queryKey: targetHubKey,
+          exact: true,
+        });
+        queryClientInstance.setQueryData<HubSnapshotCacheEntry | HubSnapshot>(
+          targetHubKey,
+          (existing) => {
+            if (!existing) {
+              return existing;
+            }
+            if ('snapshot' in existing) {
+              return {
+                ...existing,
+                snapshot: {
+                  ...existing.snapshot,
+                  announcements: [
+                    created,
+                    ...existing.snapshot.announcements.filter(
+                      (item) => item.id !== created.id
+                    ),
+                  ],
+                },
+              };
+            }
+            return {
+              ...existing,
+              announcements: [
+                created,
+                ...existing.announcements.filter(
+                  (item) => item.id !== created.id
+                ),
+              ],
+            };
+          }
+        );
+
         if (created.organization_id !== null) {
           const orgId = created.organization_id;
-          const existingAck = acknowledgedOrgPostsRef.current[orgId] ?? [];
-          acknowledgedOrgPostsRef.current[orgId] = [
-            ...existingAck,
-            { seq, post: created },
-          ];
-          queryClientInstance.setQueryData<OrgPostsCacheEntry | Announcement[]>(
-            getOrgPostsQueryKey(orgId),
-            (current) => {
+          const targetOrgKey = resolveOrgPostsQueryKey(orgId);
+          void queryClientInstance.cancelQueries({
+            queryKey: targetOrgKey,
+            exact: true,
+          });
+          const existingState =
+            queryClientInstance.getQueryState(targetOrgKey);
+          const existingData = queryClientInstance.getQueryData<
+            OrgPostsCacheEntry | Announcement[]
+          >(targetOrgKey);
+          if (
+            existingData !== undefined &&
+            existingState?.status === 'success'
+          ) {
+            queryClientInstance.setQueryData<
+              OrgPostsCacheEntry | Announcement[]
+            >(targetOrgKey, (current) => {
+              if (!current) {
+                return current;
+              }
               const { posts, startSeq } = unwrapOrgPostsEntry(
                 current,
                 currentMountId
@@ -1084,8 +1141,29 @@ export function MyCcsHubScreen({
                 startSeq,
                 mountId: currentMountId,
               };
-            }
-          );
+            });
+          } else {
+            void queryClientInstance.invalidateQueries({
+              queryKey: targetOrgKey,
+              exact: true,
+            });
+          }
+        }
+
+        const seq = ++annMutationSeqRef.current;
+        acknowledgedHubPostsRef.current.push({ seq, post: created });
+        setAnnouncements((current) => [
+          created,
+          ...current.filter((item) => item.id !== created.id),
+        ]);
+        if (created.organization_id !== null) {
+          const orgId = created.organization_id;
+          const existingAck = acknowledgedOrgPostsRef.current[orgId] ?? [];
+          acknowledgedOrgPostsRef.current[orgId] = [
+            ...existingAck,
+            { seq, post: created },
+          ];
+          setOrgPostAcksVersion((v) => v + 1);
         }
       }
     });
@@ -1207,31 +1285,6 @@ export function MyCcsHubScreen({
           (entry) => entry.post.id !== item.id
         );
       }
-      queryClientInstance.setQueryData<HubSnapshotCacheEntry | HubSnapshot>(
-        hubSnapshotQueryKey,
-        (existing) => {
-          if (!existing) {
-            return existing;
-          }
-          if ('snapshot' in existing) {
-            return {
-              ...existing,
-              snapshot: {
-                ...existing.snapshot,
-                announcements: existing.snapshot.announcements.filter(
-                  (row) => row.id !== item.id
-                ),
-              },
-            };
-          }
-          return {
-            ...existing,
-            announcements: existing.announcements.filter(
-              (row) => row.id !== item.id
-            ),
-          };
-        }
-      );
       if (item.organization_id !== null) {
         const orgId = item.organization_id;
         const orgAcks = acknowledgedOrgPostsRef.current[orgId];
@@ -1242,36 +1295,12 @@ export function MyCcsHubScreen({
             acknowledgedOrgPostsRef.current[orgId] = orgAcks.filter(
               (entry) => entry.post.id !== item.id
             );
+            setOrgPostAcksVersion((v) => v + 1);
           }
         }
-        const orgPostsKey = getOrgPostsQueryKey(orgId);
-        void queryClientInstance.cancelQueries({
-          queryKey: orgPostsKey,
-          exact: true,
-        });
-        queryClientInstance.setQueryData<OrgPostsCacheEntry | Announcement[]>(
-          orgPostsKey,
-          (existing) => {
-            if (!existing) {
-              return existing;
-            }
-            if (Array.isArray(existing)) {
-              return existing.filter((row) => row.id !== item.id);
-            }
-            return {
-              ...existing,
-              posts: existing.posts.filter((row) => row.id !== item.id),
-            };
-          }
-        );
       }
     },
-    [
-      getOrgPostsQueryKey,
-      hubSnapshotQueryKey,
-      profile.id,
-      queryClientInstance,
-    ]
+    [profile.id]
   );
 
   const restoreAnnouncementInState = useCallback(
@@ -1338,38 +1367,35 @@ export function MyCcsHubScreen({
               suppressed,
               ...existingAcks,
             ];
+            setOrgPostAcksVersion((v) => v + 1);
           }
         }
         queryClientInstance.setQueryData<OrgPostsCacheEntry | Announcement[]>(
           getOrgPostsQueryKey(orgId),
           (existing) => {
+            if (!existing) {
+              return existing;
+            }
             if (Array.isArray(existing)) {
               if (existing.some((row) => row.id === item.id)) {
                 return existing;
               }
               return [item, ...existing].sort(compareAnnouncementsNewestFirst);
             }
-            const list = existing?.posts ?? [];
-            if (list.some((row) => row.id === item.id)) {
-              return (
-                existing ?? {
-                  posts: list,
-                  startSeq: 0,
-                  mountId: currentMountId,
-                }
-              );
+            if (existing.posts.some((row) => row.id === item.id)) {
+              return existing;
             }
             return {
-              posts: [item, ...list].sort(compareAnnouncementsNewestFirst),
-              startSeq: existing?.startSeq ?? 0,
-              mountId: existing?.mountId ?? currentMountId,
+              ...existing,
+              posts: [item, ...existing.posts].sort(
+                compareAnnouncementsNewestFirst
+              ),
             };
           }
         );
       }
     },
     [
-      currentMountId,
       getOrgPostsQueryKey,
       hubSnapshotQueryKey,
       profile.id,
@@ -1378,24 +1404,93 @@ export function MyCcsHubScreen({
   );
 
   const reconcileCommittedPostRemoval = useCallback(
-    (itemId: string, ownerProfileId: string) => {
-      if (!mountedRef.current || activeProfileIdRef.current !== ownerProfileId) {
-        return;
-      }
-      const commitSeq = ++annMutationSeqRef.current;
-      if (suppressedPostIdsRef.current.has(itemId)) {
-        suppressedPostIdsRef.current.set(itemId, commitSeq);
+    (
+      item: Announcement,
+      ownerProfileId: string,
+      targetHubKey: readonly unknown[],
+      targetOrgKey: readonly unknown[] | null
+    ) => {
+      if (mountedRef.current && activeProfileIdRef.current === ownerProfileId) {
+        const commitSeq = ++annMutationSeqRef.current;
+        suppressedPostIdsRef.current.set(item.id, commitSeq);
         setSuppressedPostsVersion((v) => v + 1);
+        delete suppressedOrgPostAcksRef.current[item.id];
+        delete suppressedHubPostAcksRef.current[item.id];
       }
-      delete suppressedOrgPostAcksRef.current[itemId];
-      delete suppressedHubPostAcksRef.current[itemId];
+
+      void queryClientInstance.cancelQueries({
+        queryKey: targetHubKey,
+        exact: true,
+      });
+      queryClientInstance.setQueryData<HubSnapshotCacheEntry | HubSnapshot>(
+        targetHubKey,
+        (existing) => {
+          if (!existing) {
+            return existing;
+          }
+          if ('snapshot' in existing) {
+            return {
+              ...existing,
+              snapshot: {
+                ...existing.snapshot,
+                announcements: existing.snapshot.announcements.filter(
+                  (row) => row.id !== item.id
+                ),
+              },
+            };
+          }
+          return {
+            ...existing,
+            announcements: existing.announcements.filter(
+              (row) => row.id !== item.id
+            ),
+          };
+        }
+      );
+      void queryClientInstance.invalidateQueries({
+        queryKey: targetHubKey,
+        exact: true,
+        refetchType: 'active',
+      });
+
+      if (targetOrgKey) {
+        void queryClientInstance.cancelQueries({
+          queryKey: targetOrgKey,
+          exact: true,
+        });
+        queryClientInstance.setQueryData<OrgPostsCacheEntry | Announcement[]>(
+          targetOrgKey,
+          (existing) => {
+            if (!existing) {
+              return existing;
+            }
+            if (Array.isArray(existing)) {
+              return existing.filter((row) => row.id !== item.id);
+            }
+            return {
+              ...existing,
+              posts: existing.posts.filter((row) => row.id !== item.id),
+            };
+          }
+        );
+        void queryClientInstance.invalidateQueries({
+          queryKey: targetOrgKey,
+          exact: true,
+          refetchType: 'active',
+        });
+      }
     },
-    []
+    [queryClientInstance]
   );
 
   const handleArchiveAnnouncement = useCallback(
     (item: Announcement) => {
       const ownerProfileId = profile.id;
+      const targetHubKey = hubSnapshotQueryKey;
+      const targetOrgKey =
+        item.organization_id !== null
+          ? getOrgPostsQueryKey(item.organization_id)
+          : null;
       triggerUndoableAction({
         id: `archive-${item.id}`,
         message: `"${item.title}" archived`,
@@ -1406,7 +1501,12 @@ export function MyCcsHubScreen({
           if (deptOrgClient || isSupabaseConfigured()) {
             await archiveAnnouncement(resolveClient(), item.id);
           }
-          reconcileCommittedPostRemoval(item.id, ownerProfileId);
+          reconcileCommittedPostRemoval(
+            item,
+            ownerProfileId,
+            targetHubKey,
+            targetOrgKey
+          );
         },
         onCommitError: (err) => {
           if (mountedRef.current && activeProfileIdRef.current === ownerProfileId) {
@@ -1422,6 +1522,8 @@ export function MyCcsHubScreen({
     },
     [
       deptOrgClient,
+      getOrgPostsQueryKey,
+      hubSnapshotQueryKey,
       profile.id,
       reconcileCommittedPostRemoval,
       removeAnnouncementFromState,
@@ -1434,6 +1536,11 @@ export function MyCcsHubScreen({
   const handleDeleteAnnouncement = useCallback(
     (item: Announcement) => {
       const ownerProfileId = profile.id;
+      const targetHubKey = hubSnapshotQueryKey;
+      const targetOrgKey =
+        item.organization_id !== null
+          ? getOrgPostsQueryKey(item.organization_id)
+          : null;
       triggerUndoableAction({
         id: `delete-${item.id}`,
         message: `"${item.title}" deleted`,
@@ -1444,7 +1551,12 @@ export function MyCcsHubScreen({
           if (deptOrgClient || isSupabaseConfigured()) {
             await softDeleteAnnouncement(resolveClient(), item.id);
           }
-          reconcileCommittedPostRemoval(item.id, ownerProfileId);
+          reconcileCommittedPostRemoval(
+            item,
+            ownerProfileId,
+            targetHubKey,
+            targetOrgKey
+          );
         },
         onCommitError: (err) => {
           if (mountedRef.current && activeProfileIdRef.current === ownerProfileId) {
@@ -1460,6 +1572,8 @@ export function MyCcsHubScreen({
     },
     [
       deptOrgClient,
+      getOrgPostsQueryKey,
+      hubSnapshotQueryKey,
       profile.id,
       reconcileCommittedPostRemoval,
       removeAnnouncementFromState,
@@ -1498,7 +1612,7 @@ export function MyCcsHubScreen({
       return (
         <NotificationsScreen
           notifications={notifications}
-          loading={keysLoading}
+          loading={notificationsLoading}
           refreshing={refreshing}
           errorMessage={notificationsError}
           isDark={isDark}

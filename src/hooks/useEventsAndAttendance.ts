@@ -299,15 +299,22 @@ export function useEventsAndAttendance({
 
   const commitEventsUpdate = useCallback(
     (updater: (current: VisibleEvent[]) => VisibleEvent[]) => {
+      const base =
+        queryClientInstance.getQueryData<VisibleEvent[]>([
+          'events',
+          actor.profileId,
+        ]) ?? eventsRef.current;
+      const next = updater(base);
       lastMutationSeqRef.current += 1;
       void queryClientInstance.cancelQueries({
         queryKey: ['events', actor.profileId],
       });
-      setEvents(updater);
+      eventsRef.current = next;
       queryClientInstance.setQueryData<VisibleEvent[]>(
         ['events', actor.profileId],
-        (existing) => (existing ? updater(existing) : existing)
+        next
       );
+      setEvents(next);
     },
     [actor.profileId, queryClientInstance]
   );

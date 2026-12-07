@@ -193,6 +193,20 @@ export function useKeysAndAlerts({
     enabled: canQueryCertTables,
   });
 
+  const prevIsKeysTabRef = useRef(isKeysTab);
+  useEffect(() => {
+    const wasKeysTab = prevIsKeysTabRef.current;
+    prevIsKeysTabRef.current = isKeysTab;
+    if (!wasKeysTab && isKeysTab && canQueryCertTables) {
+      void queryClientInstance
+        .refetchQueries(
+          { queryKey: ['notifications', profileId], stale: true },
+          { cancelRefetch: false }
+        )
+        .catch(() => undefined);
+    }
+  }, [canQueryCertTables, isKeysTab, profileId, queryClientInstance]);
+
   const decryptedKeysQuery = useQuery({
     queryKey: ['cert-keys', profileId],
     queryFn: async (): Promise<DecryptedCertificationKey[]> => {
@@ -315,6 +329,9 @@ export function useKeysAndAlerts({
           nextViewedAt = updated.viewedAt;
         }
       }
+      void queryClientInstance.cancelQueries({
+        queryKey: ['cert-keys', profileId],
+      });
       queryClientInstance.setQueryData<DecryptedCertificationKey[]>(
         ['cert-keys', profileId],
         (current) =>

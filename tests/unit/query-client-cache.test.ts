@@ -57,9 +57,11 @@ async function seedPersistedCache(): Promise<QueryClient> {
 }
 
 describe('client query cache persistence', () => {
-  afterEach(() => {
+  afterEach(async () => {
+    jest.restoreAllMocks();
     trackedClients.forEach((client) => client.clear());
     trackedClients.length = 0;
+    await AsyncStorage.clear();
   });
 
   it('rehydrates a persisted payload into a fresh client', async () => {
@@ -181,12 +183,14 @@ describe('client query cache persistence', () => {
     expect(raw).toContain('CCS Department');
   });
 
-  it('rejects a persisted snapshot older than a wipe tombstone on restore', async () => {
+  it('rejects a persisted snapshot when a wipe marker exists even with a future timestamp', async () => {
     await seedPersistedCache();
-    await AsyncStorage.setItem(
-      QUERY_CACHE_WIPED_AT_KEY,
-      String(Date.now() + 60_000)
-    );
+    const raw = await AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY);
+    expect(raw).not.toBeNull();
+    const parsed = JSON.parse(raw!) as { timestamp: number };
+    parsed.timestamp = Date.now() + 365 * 24 * 60 * 60 * 1000;
+    await AsyncStorage.setItem(QUERY_CACHE_STORAGE_KEY, JSON.stringify(parsed));
+    await AsyncStorage.setItem(QUERY_CACHE_WIPED_AT_KEY, '1');
 
     const restored = trackedClient();
     await persistQueryClientRestore({
@@ -200,5 +204,50 @@ describe('client query cache persistence', () => {
     await expect(
       AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)
     ).resolves.toBeNull();
+    await expect(
+      AsyncStorage.getItem(QUERY_CACHE_WIPED_AT_KEY)
+    ).resolves.toBeNull();
+  });
+
+  it('fails closed and rejects restoration when reading the wipe marker rejects', async () => {
+    await seedPersistedCache();
+    const originalGetItem = AsyncStorage.getItem;
+    jest.spyOn(AsyncStorage, 'getItem').mockImplementation(async (key: string) => {
+      if (key === QUERY_CACHE_WIPED_AT_KEY) {
+        throw new Error('AsyncStorage read failure');
+      }
+      return originalGetItem(key);
+    });
+
+    const restored = trackedClient();
+    await expect(
+      persistQueryClientRestore({
+        queryClient: restored,
+        persister: asyncStoragePersister,
+        maxAge: QUERY_CACHE_MAX_AGE_MS,
+        buster: QUERY_CACHE_BUSTER,
+      })
+    ).resolves.toBeUndefined();
+
+    expect(restored.getQueryData(QUERY_KEY)).toBeUndefined();
+  });
+
+  it('restores normally when the wipe marker is null', async () => {
+    await seedPersistedCache();
+    await expect(
+      AsyncStorage.getItem(QUERY_CACHE_WIPED_AT_KEY)
+    ).resolves.toBeNull();
+
+    const restored = trackedClient();
+    await persistQueryClientRestore({
+      queryClient: restored,
+      persister: asyncStoragePersister,
+      maxAge: QUERY_CACHE_MAX_AGE_MS,
+      buster: QUERY_CACHE_BUSTER,
+    });
+
+    expect(restored.getQueryData(QUERY_KEY)).toEqual({
+      title: 'CCS Department',
+    });
   });
 });
