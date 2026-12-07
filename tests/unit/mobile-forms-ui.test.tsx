@@ -20,6 +20,8 @@ import { OrgMembershipApplicationsPanel } from '../../src/components/OrgMembersh
 import { MyCcsHubScreen } from '../../src/screens/MyCcsHubScreen';
 import type { DeptOrgSupabaseClient } from '../../src/services/deptOrg';
 import type { FormsSupabaseClient } from '../../src/services/forms';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createTrackedQueryClient } from './query-test-utils';
 
 jest.mock('expo-secure-store', () => ({
   getItemAsync: jest.fn().mockResolvedValue(null),
@@ -1153,7 +1155,7 @@ describe('spec-07 mobile forms and metrics UI', () => {
     };
 
     const hubScreen = await render(
-      <MyCcsHubScreen
+      <HubUnderTest
         profile={profile}
         busy={false}
         errorMessage={null}
@@ -1364,7 +1366,7 @@ describe('spec-07 mobile forms and metrics UI', () => {
     };
 
     const hubScreen = await render(
-      <MyCcsHubScreen
+      <HubUnderTest
         profile={profile}
         busy={false}
         errorMessage={null}
@@ -1687,4 +1689,18 @@ describe('spec-07 mobile forms and metrics UI', () => {
         .accessibilityState.selected
     ).toBe(false);
   });
+});
+
+// Hub render wrapper: fresh per-test QueryClient (created in beforeEach) so
+// cached state never leaks across tests and 24h gc timers cannot hang jest.
+let hubClient: QueryClient | null = null;
+function HubUnderTest(props: React.ComponentProps<typeof MyCcsHubScreen>) {
+  return (
+    <QueryClientProvider client={hubClient ?? createTrackedQueryClient()}>
+      <MyCcsHubScreen {...props} />
+    </QueryClientProvider>
+  );
+}
+beforeEach(() => {
+  hubClient = createTrackedQueryClient();
 });

@@ -16,6 +16,11 @@ import {
   type VisibleEvent,
 } from '../../shared/events';
 import type { CompressImageResponse } from '../../shared/media-upload';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  getQueryCacheGeneration,
+  isClearingQueryCache,
+} from '../lib/queryClient';
 import {
   getClientSupabaseConfig,
   getSupabaseClient,
@@ -135,7 +140,6 @@ export function useEventsAndAttendance({
   nowMs,
 }: UseEventsAndAttendanceParams): UseEventsAndAttendanceResult {
   const [events, setEvents] = useState<VisibleEvent[]>([]);
-  const [eventsLoading, setEventsLoading] = useState(false);
   const [eventsError, setEventsError] = useState<string | null>(null);
   const [eventMutating, setEventMutating] = useState(false);
   const [eventActionMessage, setEventActionMessage] = useState<string | null>(
@@ -175,7 +179,11 @@ export function useEventsAndAttendance({
   eventsRef.current = events;
   const actorRef = useRef(actor);
   actorRef.current = actor;
-  const eventsReqIdRef = useRef(0);
+  // Mutation sequence guard: a snapshot fetch only overwrites events state when
+  // no mutation committed after the fetch started (its data predates it).
+  const lastMutationSeqRef = useRef(0);
+  const eventsFetchBaselineRef = useRef(0);
+  const eventsErrorSourceRef = useRef<'fetch' | 'action' | null>(null);
   const attendanceReqIdRef = useRef(0);
   const detailPendingReqIdRef = useRef(0);
   const prevDetailPendingEventIdRef = useRef<string | null>(null);
@@ -212,6 +220,71 @@ export function useEventsAndAttendance({
     return eventsClient ?? adaptEventsSupabaseClient(getSupabaseClient());
   }, [eventsClient]);
 
+  const queryClientInstance = useQueryClient();
+  const isEventsTab = route.tab === 'events';
+
+  const eventsQuery = useQuery({
+    queryKey: ['events', actor.profileId],
+    queryFn: async () => {
+      eventsFetchBaselineRef.current = lastMutationSeqRef.current;
+      return fetchVisibleEvents(resolveEventsClient());
+    },
+    enabled: isEventsTab && canQueryEvents,
+  });
+
+  const prevActorProfileIdRef = useRef(actor.profileId);
+
+  useEffect(() => {
+    if (prevActorProfileIdRef.current !== actor.profileId) {
+      prevActorProfileIdRef.current = actor.profileId;
+      lastMutationSeqRef.current = 0;
+      eventsFetchBaselineRef.current = 0;
+      eventsErrorSourceRef.current = null;
+      setEvents([]);
+      setEventsError(null);
+      setEventActionMessage(null);
+    }
+  }, [actor.profileId]);
+
+  const eventsData = eventsQuery.data;
+  useEffect(() => {
+    if (!mountedRef.current || !eventsData) {
+      return;
+    }
+    // A fetch that started before a committed mutation predates it; keep the
+    // optimistic state until that mutation's own refetch converges.
+    if (lastMutationSeqRef.current > eventsFetchBaselineRef.current) {
+      return;
+    }
+    setEvents(eventsData);
+  }, [eventsData, actor.profileId]);
+
+  useEffect(() => {
+    if (!mountedRef.current) {
+      return;
+    }
+    if (eventsQuery.error) {
+      eventsErrorSourceRef.current = 'fetch';
+      setEventsError(
+        getErrorMessage(eventsQuery.error, 'Failed to load events.')
+      );
+      return;
+    }
+    if (
+      eventsData !== undefined &&
+      eventsErrorSourceRef.current === 'fetch'
+    ) {
+      eventsErrorSourceRef.current = null;
+      setEventsError(null);
+    }
+  }, [
+    actor.profileId,
+    eventsData,
+    eventsQuery.dataUpdatedAt,
+    eventsQuery.error,
+    eventsQuery.errorUpdatedAt,
+  ]);
+
   const resolveOfflineStore =
     useCallback(async (): Promise<OfflineAttendanceStore> => {
       if (offlineStore) {
@@ -228,20 +301,50 @@ export function useEventsAndAttendance({
       return storePromiseRef.current;
     }, [offlineStore]);
 
+  const commitEventsUpdate = useCallback(
+    (
+      updater: (current: VisibleEvent[]) => VisibleEvent[],
+      expectedCacheGen?: number
+    ): boolean => {
+      const currentGen = getQueryCacheGeneration();
+      if (
+        actorRef.current.profileId !== actor.profileId ||
+        isClearingQueryCache() ||
+        (expectedCacheGen !== undefined && currentGen !== expectedCacheGen)
+      ) {
+        return false;
+      }
+      const queryKey = ['events', actor.profileId] as const;
+      const cached = queryClientInstance.getQueryData<VisibleEvent[]>(queryKey);
+      const next = updater(cached ?? eventsRef.current);
+      lastMutationSeqRef.current += 1;
+      void queryClientInstance.cancelQueries({ queryKey });
+      eventsRef.current = next;
+      if (cached !== undefined) {
+        queryClientInstance.setQueryData<VisibleEvent[]>(queryKey, next);
+      }
+      setEvents(next);
+      return true;
+    },
+    [actor.profileId, queryClientInstance]
+  );
+
   const runEventMutation = useCallback(
     async <T,>(
-      work: () => Promise<T>
+      work: (startCacheGen: number) => Promise<T>
     ): Promise<{ acquired: true; value: T } | { acquired: false }> => {
       if (eventMutatingRef.current) {
         return { acquired: false };
       }
       eventMutatingRef.current = true;
+      const startCacheGen = getQueryCacheGeneration();
       if (mountedRef.current) {
         setEventMutating(true);
+        eventsErrorSourceRef.current = null;
         setEventsError(null);
       }
       try {
-        return { acquired: true, value: await work() };
+        return { acquired: true, value: await work(startCacheGen) };
       } finally {
         eventMutatingRef.current = false;
         if (mountedRef.current) {
@@ -376,6 +479,7 @@ export function useEventsAndAttendance({
         setSelectedEventAttendance(records);
       } catch (err) {
         if (mountedRef.current && attendanceReqIdRef.current === requestId) {
+          eventsErrorSourceRef.current = 'action';
           setEventsError(
             getErrorMessage(err, 'Failed to load attendance records.')
           );
@@ -411,36 +515,14 @@ export function useEventsAndAttendance({
     }
 
     if (!canQueryEvents) {
-      if (mountedRef.current) {
-        setEventsLoading(false);
-      }
       return;
     }
 
-    const requestId = ++eventsReqIdRef.current;
-    if (mountedRef.current) {
-      setEventsLoading(true);
-      setEventsError(null);
-    }
+    await queryClientInstance
+      .refetchQueries({ queryKey: ['events', actor.profileId] })
+      .catch(() => undefined);
+  }, [actor.profileId, canQueryEvents, queryClientInstance, resolveOfflineStore]);
 
-    try {
-      const fetched = await fetchVisibleEvents(resolveEventsClient());
-      if (!mountedRef.current || eventsReqIdRef.current !== requestId) {
-        return;
-      }
-      setEvents(fetched);
-    } catch (err) {
-      if (mountedRef.current && eventsReqIdRef.current === requestId) {
-        setEventsError(getErrorMessage(err, 'Failed to load events.'));
-      }
-    } finally {
-      if (mountedRef.current && eventsReqIdRef.current === requestId) {
-        setEventsLoading(false);
-      }
-    }
-  }, [canQueryEvents, resolveEventsClient, resolveOfflineStore]);
-
-  const isEventsTab = route.tab === 'events';
   const activeDetailEventId =
     route.tab === 'events' && route.view.kind === 'detail'
       ? route.view.eventId
@@ -455,23 +537,11 @@ export function useEventsAndAttendance({
       : null;
 
   useEffect(() => {
-    if (!isEventsTab) {
-      return;
-    }
-    void refreshEvents();
-    return () => {
-      eventsReqIdRef.current += 1;
-      if (mountedRef.current) {
-        setEventsLoading(false);
-      }
-    };
-  }, [isEventsTab, refreshEvents]);
-
-  useEffect(() => {
     if (prevEventsViewKeyRef.current === eventsViewKey) {
       return;
     }
     prevEventsViewKeyRef.current = eventsViewKey;
+    eventsErrorSourceRef.current = null;
     setEventsError(null);
     if (
       preserveActionMessageTargetKeyRef.current !== null &&
@@ -558,7 +628,7 @@ export function useEventsAndAttendance({
 
   const handleRegisterEvent = useCallback(
     async (eventId: string): Promise<void> => {
-      await runEventMutation(async () => {
+      await runEventMutation(async (startCacheGen) => {
         if (mountedRef.current) {
           setEventActionMessage(null);
         }
@@ -568,27 +638,31 @@ export function useEventsAndAttendance({
         try {
           client = resolveEventsClient();
           await registerForEvent(client, eventId);
-          eventsReqIdRef.current += 1;
           target = eventsRef.current.find((item) => item.id === eventId);
 
-          if (mountedRef.current) {
-            setEventsLoading(false);
-            setEvents((current) =>
-              current.map((item) =>
-                item.id === eventId
-                  ? {
-                      ...item,
-                      is_registered: true,
-                      registration_count: item.is_registered
-                        ? item.registration_count
-                        : item.registration_count + 1,
-                    }
-                  : item
+          const committed = mountedRef.current
+            ? commitEventsUpdate(
+                (current) =>
+                  current.map((item) =>
+                    item.id === eventId
+                      ? {
+                          ...item,
+                          is_registered: true,
+                          registration_count: item.is_registered
+                            ? item.registration_count
+                            : item.registration_count + 1,
+                        }
+                      : item
+                  ),
+                startCacheGen
               )
-            );
+            : false;
+          if (!committed) {
+            return;
           }
         } catch (err) {
           if (mountedRef.current) {
+            eventsErrorSourceRef.current = 'action';
             setEventsError(
               getErrorMessage(err, 'Failed to register for event.')
             );
@@ -602,18 +676,23 @@ export function useEventsAndAttendance({
               client,
               eventId
             );
-            if (mountedRef.current) {
-              setEvents((current) =>
-                current.map((item) =>
-                  item.id === eventId && item.modality === 'online'
-                    ? { ...item, meeting_url: unlockedMeetingUrl }
-                    : item
+            const meetingUrlCommitted = mountedRef.current
+              ? commitEventsUpdate(
+                  (current) =>
+                    current.map((item) =>
+                      item.id === eventId && item.modality === 'online'
+                        ? { ...item, meeting_url: unlockedMeetingUrl }
+                        : item
+                    ),
+                  startCacheGen
                 )
-              );
+              : false;
+            if (meetingUrlCommitted && mountedRef.current) {
               setEventActionMessage('Registration confirmed.');
             }
           } catch {
             if (mountedRef.current) {
+              eventsErrorSourceRef.current = 'action';
               setEventsError(
                 'Registration confirmed, but failed to load meeting link. Retry loading the link below.'
               );
@@ -627,12 +706,12 @@ export function useEventsAndAttendance({
         }
       });
     },
-    [resolveEventsClient, runEventMutation]
+    [commitEventsUpdate, resolveEventsClient, runEventMutation]
   );
 
   const handleRetryMeetingUrl = useCallback(
     async (eventId: string): Promise<void> => {
-      await runEventMutation(async () => {
+      await runEventMutation(async (startCacheGen) => {
         if (mountedRef.current) {
           setEventActionMessage(null);
         }
@@ -640,20 +719,23 @@ export function useEventsAndAttendance({
         try {
           const client = resolveEventsClient();
           const unlockedMeetingUrl = await fetchEventMeetingUrl(client, eventId);
-          eventsReqIdRef.current += 1;
-          if (mountedRef.current) {
-            setEventsLoading(false);
-            setEvents((current) =>
-              current.map((item) =>
-                item.id === eventId && item.modality === 'online'
-                  ? { ...item, meeting_url: unlockedMeetingUrl }
-                  : item
+          const committed = mountedRef.current
+            ? commitEventsUpdate(
+                (current) =>
+                  current.map((item) =>
+                    item.id === eventId && item.modality === 'online'
+                      ? { ...item, meeting_url: unlockedMeetingUrl }
+                      : item
+                  ),
+                startCacheGen
               )
-            );
+            : false;
+          if (committed && mountedRef.current) {
             setEventActionMessage('Meeting link loaded.');
           }
         } catch (err) {
           if (mountedRef.current) {
+            eventsErrorSourceRef.current = 'action';
             setEventsError(
               getErrorMessage(
                 err,
@@ -664,12 +746,12 @@ export function useEventsAndAttendance({
         }
       });
     },
-    [resolveEventsClient, runEventMutation]
+    [commitEventsUpdate, resolveEventsClient, runEventMutation]
   );
 
   const handleCancelRegistration = useCallback(
     async (eventId: string): Promise<void> => {
-      await runEventMutation(async () => {
+      await runEventMutation(async (startCacheGen) => {
         if (mountedRef.current) {
           setEventActionMessage(null);
         }
@@ -677,36 +759,39 @@ export function useEventsAndAttendance({
         try {
           const client = resolveEventsClient();
           const result = await cancelEventRegistration(client, eventId);
-          eventsReqIdRef.current += 1;
           const currentActor = actorRef.current;
 
-          if (mountedRef.current) {
-            setEventsLoading(false);
-            setEvents((current) =>
-              current.map((item) => {
-                if (item.id !== eventId) {
-                  return item;
-                }
-                const isPrivileged = canManageEvent(
-                  currentActor,
-                  item,
-                  'update'
-                );
-                return {
-                  ...item,
-                  is_registered: false,
-                  registration_count:
-                    result.cancelled && item.is_registered
-                      ? Math.max(0, item.registration_count - 1)
-                      : item.registration_count,
-                  meeting_url: isPrivileged ? item.meeting_url : null,
-                };
-              })
-            );
+          const committed = mountedRef.current
+            ? commitEventsUpdate(
+                (current) =>
+                  current.map((item) => {
+                    if (item.id !== eventId) {
+                      return item;
+                    }
+                    const isPrivileged = canManageEvent(
+                      currentActor,
+                      item,
+                      'update'
+                    );
+                    return {
+                      ...item,
+                      is_registered: false,
+                      registration_count:
+                        result.cancelled && item.is_registered
+                          ? Math.max(0, item.registration_count - 1)
+                          : item.registration_count,
+                      meeting_url: isPrivileged ? item.meeting_url : null,
+                    };
+                  }),
+                startCacheGen
+              )
+            : false;
+          if (committed && mountedRef.current) {
             setEventActionMessage('Registration cancelled.');
           }
         } catch (err) {
           if (mountedRef.current) {
+            eventsErrorSourceRef.current = 'action';
             setEventsError(
               getErrorMessage(err, 'Failed to cancel event registration.')
             );
@@ -714,12 +799,12 @@ export function useEventsAndAttendance({
         }
       });
     },
-    [resolveEventsClient, runEventMutation]
+    [commitEventsUpdate, resolveEventsClient, runEventMutation]
   );
 
   const handleCreateEvent = useCallback(
     async (input: EventCreateInput): Promise<boolean> => {
-      const result = await runEventMutation(async () => {
+      const result = await runEventMutation(async (startCacheGen) => {
         if (mountedRef.current) {
           setEventActionMessage(null);
         }
@@ -727,42 +812,37 @@ export function useEventsAndAttendance({
         try {
           const client = resolveEventsClient();
           const created = await createEvent(client, input);
-          const mutationReqId = ++eventsReqIdRef.current;
-          if (mountedRef.current) {
-            setEventsLoading(false);
-            setEvents((current) => [
-              {
-                ...created,
-                registration_count: 0,
-                is_registered: false,
-              },
-              ...current.filter((item) => item.id !== created.id),
-            ]);
-          }
-          let refreshed: VisibleEvent[] | null = null;
-          try {
-            refreshed = await fetchVisibleEvents(client);
-          } catch {
-            refreshed = null;
-          }
+          const committed = mountedRef.current
+            ? commitEventsUpdate(
+                (current) => [
+                  {
+                    ...created,
+                    registration_count: 0,
+                    is_registered: false,
+                  },
+                  ...current.filter((item) => item.id !== created.id),
+                ],
+                startCacheGen
+              )
+            : false;
+          if (committed) {
+            void queryClientInstance
+              .refetchQueries({ queryKey: ['events', actor.profileId] })
+              .catch(() => undefined);
 
-          if (mountedRef.current) {
-            if (
-              refreshed !== null &&
-              eventsReqIdRef.current === mutationReqId
-            ) {
-              setEvents(refreshed);
+            if (mountedRef.current) {
+              preserveActionMessageTargetKeyRef.current = `detail:${created.id}`;
+              setEventActionMessage('Event created.');
+              setRoute({
+                tab: 'events',
+                view: { kind: 'detail', eventId: created.id },
+              });
             }
-            preserveActionMessageTargetKeyRef.current = `detail:${created.id}`;
-            setEventActionMessage('Event created.');
-            setRoute({
-              tab: 'events',
-              view: { kind: 'detail', eventId: created.id },
-            });
           }
           return true;
         } catch (err) {
           if (mountedRef.current) {
+            eventsErrorSourceRef.current = 'action';
             setEventsError(getErrorMessage(err, 'Failed to create event.'));
           }
           return false;
@@ -770,12 +850,19 @@ export function useEventsAndAttendance({
       });
       return result.acquired ? result.value : false;
     },
-    [resolveEventsClient, runEventMutation, setRoute]
+    [
+      actor.profileId,
+      commitEventsUpdate,
+      queryClientInstance,
+      resolveEventsClient,
+      runEventMutation,
+      setRoute,
+    ]
   );
 
   const handleUpdateEvent = useCallback(
     async (eventId: string, input: EventUpdateInput): Promise<boolean> => {
-      const result = await runEventMutation(async () => {
+      const result = await runEventMutation(async (startCacheGen) => {
         if (mountedRef.current) {
           setEventActionMessage(null);
         }
@@ -783,48 +870,42 @@ export function useEventsAndAttendance({
         try {
           const client = resolveEventsClient();
           const updated = await updateEvent(client, eventId, input);
-          const mutationReqId = ++eventsReqIdRef.current;
-          if (mountedRef.current) {
-            setEventsLoading(false);
-            setEvents((current) =>
-              current.map((item) =>
-                item.id === eventId
-                  ? {
-                      ...item,
-                      ...updated,
-                      meeting_url:
-                        updated.meeting_url !== undefined
-                          ? updated.meeting_url
-                          : item.meeting_url,
-                    }
-                  : item
+          const committed = mountedRef.current
+            ? commitEventsUpdate(
+                (current) =>
+                  current.map((item) =>
+                    item.id === eventId
+                      ? {
+                          ...item,
+                          ...updated,
+                          meeting_url:
+                            updated.meeting_url !== undefined
+                              ? updated.meeting_url
+                              : item.meeting_url,
+                        }
+                      : item
+                  ),
+                startCacheGen
               )
-            );
-          }
-          let refreshed: VisibleEvent[] | null = null;
-          try {
-            refreshed = await fetchVisibleEvents(client);
-          } catch {
-            refreshed = null;
-          }
+            : false;
+          if (committed) {
+            void queryClientInstance
+              .refetchQueries({ queryKey: ['events', actor.profileId] })
+              .catch(() => undefined);
 
-          if (mountedRef.current) {
-            if (
-              refreshed !== null &&
-              eventsReqIdRef.current === mutationReqId
-            ) {
-              setEvents(refreshed);
+            if (mountedRef.current) {
+              preserveActionMessageTargetKeyRef.current = `detail:${eventId}`;
+              setEventActionMessage('Event updated.');
+              setRoute({
+                tab: 'events',
+                view: { kind: 'detail', eventId },
+              });
             }
-            preserveActionMessageTargetKeyRef.current = `detail:${eventId}`;
-            setEventActionMessage('Event updated.');
-            setRoute({
-              tab: 'events',
-              view: { kind: 'detail', eventId },
-            });
           }
           return true;
         } catch (err) {
           if (mountedRef.current) {
+            eventsErrorSourceRef.current = 'action';
             setEventsError(getErrorMessage(err, 'Failed to update event.'));
           }
           return false;
@@ -832,7 +913,14 @@ export function useEventsAndAttendance({
       });
       return result.acquired ? result.value : false;
     },
-    [resolveEventsClient, runEventMutation, setRoute]
+    [
+      actor.profileId,
+      commitEventsUpdate,
+      queryClientInstance,
+      resolveEventsClient,
+      runEventMutation,
+      setRoute,
+    ]
   );
 
   const handleUploadFlyer = useCallback(
@@ -863,6 +951,7 @@ export function useEventsAndAttendance({
           });
         } catch (err) {
           if (mountedRef.current) {
+            eventsErrorSourceRef.current = 'action';
             setEventsError(
               getErrorMessage(err, 'Failed to upload event flyer.')
             );
@@ -1161,6 +1250,7 @@ export function useEventsAndAttendance({
           }
         } catch (err) {
           if (mountedRef.current) {
+            eventsErrorSourceRef.current = 'action';
             setEventsError(
               getErrorMessage(err, 'Failed to finalize auto-checkout.')
             );
@@ -1180,7 +1270,8 @@ export function useEventsAndAttendance({
 
   return {
     events,
-    eventsLoading,
+    eventsLoading:
+      eventsQuery.isPending && eventsQuery.fetchStatus === 'fetching',
     eventsError,
     eventMutating,
     eventActionMessage,

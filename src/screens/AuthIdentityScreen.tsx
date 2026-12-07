@@ -30,6 +30,7 @@ import { AnimatedPressable } from '../components/MotionPrimitives';
 import { CurvedHeroHeader, SegmentedControl } from '../components/UiPrimitives';
 import { OtpVerificationScreen } from './OtpVerificationScreen';
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase';
+import { clearPersistedQueryCache } from '../lib/queryClient';
 import {
   type AuthSupabaseClient,
   checkActiveSessionHealth,
@@ -196,6 +197,8 @@ export function AuthIdentityScreen({
               await activeClient.auth.signOut({ scope: 'local' });
             } catch {
               // Ignore sign-out errors while clearing displaced session locally.
+            } finally {
+              await clearPersistedQueryCache();
             }
             setProfile(null);
             setSignedInEmail(null);

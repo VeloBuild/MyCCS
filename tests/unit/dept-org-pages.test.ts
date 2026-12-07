@@ -37,7 +37,13 @@ import {
 } from '../../src/components/DepartmentAboutView';
 import { OrgDetailView } from '../../src/components/OrgDetailView';
 import * as supabaseLib from '../../src/lib/supabase';
-import { MyCcsHubScreen } from '../../src/screens/MyCcsHubScreen';
+import {
+  getHubSnapshotQueryKey,
+  MyCcsHubScreen,
+} from '../../src/screens/MyCcsHubScreen';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createTrackedQueryClient } from './query-test-utils';
+
 import {
   createAnnouncement,
   createDepartmentInfo,
@@ -2113,7 +2119,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       const onSignOut = jest.fn();
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: STUDENT_PROFILE,
           busy: false,
           errorMessage: null,
@@ -2246,7 +2252,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       );
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: OFFICER_PROFILE,
           busy: false,
           errorMessage: null,
@@ -2386,7 +2392,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       });
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: ADMIN_PROFILE,
           busy: false,
           errorMessage: null,
@@ -2496,7 +2502,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       });
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: STUDENT_PROFILE,
           busy: false,
           errorMessage: null,
@@ -2609,7 +2615,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       });
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: OFFICER_PROFILE,
           busy: false,
           errorMessage: null,
@@ -2698,7 +2704,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       });
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: ADMIN_PROFILE,
           busy: false,
           errorMessage: null,
@@ -2821,78 +2827,93 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
     });
 
     it('guards async races: overlapping refreshHub, rapid double-tap publish, tab switch during save, org switch draft reset, and mid-upload unmount (Findings 9, 13, 14, 17)', async () => {
-      const firstFetch = createDeferred<{
+      // Cached-first + single-flight: seed a cached hub snapshot before render,
+      // hold the first network response with a deferred, assert cached content
+      // renders immediately before network settles, then coalesce overlapping
+      // pull-to-refresh calls into the single in-flight fetch.
+      const gatedFetch = createDeferred<{
         data: Announcement[] | null;
         error: { message: string } | null;
       }>();
-      const secondFetch = createDeferred<{
-        data: Announcement[] | null;
-        error: { message: string } | null;
-      }>();
+      let feedFetchCount = 0;
 
-      const firstMock = createMockDeptOrgClient({
+      const singleMock = createMockDeptOrgClient({
         departmentInfo: SAMPLE_DEPT,
         organizations: [SAMPLE_ORG_A],
         memberships: [],
         announcements: [],
-        onFetchAnnouncements: () => firstFetch.promise,
+        onFetchAnnouncements: () => {
+          feedFetchCount += 1;
+          return gatedFetch.promise;
+        },
       });
-      const secondMock = createMockDeptOrgClient({
-        departmentInfo: SAMPLE_DEPT,
-        organizations: [SAMPLE_ORG_A],
-        memberships: [],
-        announcements: [],
-        onFetchAnnouncements: () => secondFetch.promise,
-      });
+
+      hubClient.setQueryData(
+        getHubSnapshotQueryKey(ADMIN_ID, singleMock.client),
+        {
+          snapshot: {
+            departmentInfo: SAMPLE_DEPT,
+            organizations: [SAMPLE_ORG_A],
+            memberships: [],
+            announcements: [SAMPLE_ANNOUNCEMENTS[0]],
+          },
+          startSeqs: { org: 0, dept: 0, ann: 0, membership: 0 },
+        }
+      );
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: ADMIN_PROFILE,
           busy: false,
           errorMessage: null,
           onSignOut: jest.fn(),
-          deptOrgClient: firstMock.client,
+          deptOrgClient: singleMock.client,
           now: NOW,
         })
       );
 
-      await screen.rerender(
-        createElement(MyCcsHubScreen, {
-          profile: ADMIN_PROFILE,
-          busy: false,
-          errorMessage: null,
-          onSignOut: jest.fn(),
-          deptOrgClient: secondMock.client,
-          now: NOW,
-        })
-      );
+      // Cached announcement must render BEFORE the first network fetch resolves.
+      await waitFor(() => {
+        expect(screen.getByTestId('announcements-feed-view')).toBeTruthy();
+        expect(
+          screen.getByTestId(`announcement-item-${ANN_DEPT_ACTIVE_ID}`)
+        ).toBeTruthy();
+      });
+      expect(feedFetchCount).toBe(1);
+
+      await act(async () => {
+        screen
+          .getByTestId('announcements-feed-view')
+          .props.refreshControl.props.onRefresh();
+      });
+      await act(async () => {
+        screen
+          .getByTestId('announcements-feed-view')
+          .props.refreshControl.props.onRefresh();
+      });
+      expect(feedFetchCount).toBe(1);
 
       const newerNotice: Announcement = {
         ...SAMPLE_ANNOUNCEMENTS[0],
         id: ANN_NEW_ID,
         title: 'Fresh Snapshot Notice',
       };
+      singleMock.state.announcements = [newerNotice];
       await act(async () => {
-        secondFetch.resolve({ data: [newerNotice], error: null });
+        gatedFetch.resolve({ data: [newerNotice], error: null });
       });
       await waitFor(() => {
         expect(screen.getByTestId(`announcement-item-${ANN_NEW_ID}`)).toBeTruthy();
       });
-
-      await act(async () => {
-        firstFetch.resolve({ data: [SAMPLE_ANNOUNCEMENTS[0]], error: null });
-      });
-      expect(screen.getByTestId(`announcement-item-${ANN_NEW_ID}`)).toBeTruthy();
-      expect(
-        screen.queryByTestId(`announcement-item-${ANN_DEPT_ACTIVE_ID}`)
-      ).toBeNull();
+      expect(feedFetchCount).toBe(1);
+      singleMock.state.onFetchAnnouncements = undefined;
 
       const publishDeferred = createDeferred<{
         data: Announcement | null;
         error: { message: string } | null;
       }>();
       const createdDoubleTapId = '77777777-7777-4777-8777-777777777780';
-      secondMock.state.onInsertAnnouncement = () => publishDeferred.promise;
+      singleMock.state.onInsertAnnouncement = () => publishDeferred.promise;
 
       await fireEvent.press(screen.getByTestId('dept-new-notice-button'));
       await fireEvent.changeText(
@@ -2908,7 +2929,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       await fireEvent.press(publishButton);
       await fireEvent.press(publishButton);
 
-      expect(secondMock.spies.insertAnnouncement).toHaveBeenCalledTimes(1);
+      expect(singleMock.spies.insertAnnouncement).toHaveBeenCalledTimes(1);
 
       await fireEvent.press(screen.getByTestId('tab-orgs'));
       await fireEvent.press(screen.getByTestId('open-department-button'));
@@ -2943,7 +2964,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
         data: DepartmentInfo | null;
         error: { message: string } | null;
       }>();
-      secondMock.state.onUpdateDepartment = () => deptSaveDeferred.promise;
+      singleMock.state.onUpdateDepartment = () => deptSaveDeferred.promise;
 
       await fireEvent.press(screen.getByTestId('tab-orgs'));
       await fireEvent.press(screen.getByTestId('open-department-button'));
@@ -3103,7 +3124,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
         .mockRejectedValue(new Error('Storage quota exceeded'));
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: ADMIN_PROFILE,
           busy: false,
           errorMessage: null,
@@ -3247,7 +3268,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       });
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: ADMIN_PROFILE,
           busy: false,
           errorMessage: null,
@@ -3307,17 +3328,20 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
         screen.getByTestId(`org-post-item-${deepOrgPost.id}`)
       ).toBeTruthy();
 
+      // Fresh screen with an org the query cache has never served: the initial
+      // org-posts load stays pending, so the spinner shows and no empty state
+      // flashes (spec: Cached reads render immediately / refetch failure).
       const pendingOrgPosts = createDeferred<DeptOrgQueryResult<Announcement[]>>();
       const loadingMock = createMockDeptOrgClient({
         departmentInfo: SAMPLE_DEPT,
-        organizations: [SAMPLE_ORG_A],
+        organizations: [SAMPLE_ORG_B],
         memberships: [],
         announcements: bulkGlobal,
         onFetchOrgAnnouncements: () => pendingOrgPosts.promise,
       });
 
       const loadingScreen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: ADMIN_PROFILE,
           busy: false,
           errorMessage: null,
@@ -3333,7 +3357,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       });
 
       await fireEvent.press(loadingScreen.getByTestId('tab-orgs'));
-      await fireEvent.press(loadingScreen.getByTestId(`org-row-${ORG_A_ID}`));
+      await fireEvent.press(loadingScreen.getByTestId(`org-row-${ORG_B_ID}`));
       expect(loadingScreen.getByTestId('org-posts-loading')).toBeTruthy();
       expect(loadingScreen.queryByTestId('org-posts-empty')).toBeNull();
 
@@ -3351,7 +3375,12 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       expect(loadingScreen.queryByTestId('org-posts-empty')).toBeNull();
 
       loadingMock.state.onFetchOrgAnnouncements = undefined;
-      loadingMock.state.announcements = [...bulkGlobal, deepOrgPost];
+      const orgBRecoveredPost: Announcement = {
+        ...deepOrgPost,
+        id: '66666666-6666-4666-8666-999999999903',
+        organization_id: ORG_B_ID,
+      };
+      loadingMock.state.announcements = [...bulkGlobal, orgBRecoveredPost];
       await act(async () => {
         loadingScreen
           .getByTestId('org-detail-view')
@@ -3359,7 +3388,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       });
       await waitFor(() => {
         expect(
-          loadingScreen.getByTestId(`org-post-item-${deepOrgPost.id}`)
+          loadingScreen.getByTestId(`org-post-item-${orgBRecoveredPost.id}`)
         ).toBeTruthy();
       });
       expect(loadingScreen.queryByTestId('org-posts-error')).toBeNull();
@@ -3386,7 +3415,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       });
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: OFFICER_PROFILE,
           busy: false,
           errorMessage: null,
@@ -3527,7 +3556,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       });
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: ADMIN_PROFILE,
           busy: false,
           errorMessage: null,
@@ -3674,7 +3703,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       );
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: OFFICER_PROFILE,
           busy: false,
           errorMessage: null,
@@ -3926,7 +3955,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       );
 
       const screen = await render(
-        createElement(MyCcsHubScreen, {
+        createElement(HubUnderTest, {
           profile: OFFICER_PROFILE,
           busy: false,
           errorMessage: null,
@@ -4064,5 +4093,247 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
         uri: serverNewCover,
       });
     });
+
+    it('preserves saved department title on remount when an earlier mount has a late hub snapshot resolution', async () => {
+      const mount1RefreshDeferred =
+        createDeferred<DeptOrgQueryResult<Announcement[]>>();
+
+      const { client, state } = createMockDeptOrgClient({
+        departmentInfo: SAMPLE_DEPT,
+        organizations: [],
+        memberships: [],
+        announcements: [],
+      });
+
+      const mount1 = await render(
+        createElement(HubUnderTest, {
+          profile: ADMIN_PROFILE,
+          busy: false,
+          errorMessage: null,
+          onSignOut: jest.fn(),
+          deptOrgClient: client,
+          now: NOW,
+        })
+      );
+
+      await waitFor(() => {
+        expect(mount1.getByTestId('announcements-empty')).toBeTruthy();
+      });
+
+      // Perform a department save in mount 1 so mount 1's deptMutationSeqRef
+      // advances to 1 before starting a pending hub refresh.
+      await fireEvent.press(mount1.getByTestId('tab-orgs'));
+      await fireEvent.press(mount1.getByTestId('open-department-button'));
+      await fireEvent.press(mount1.getByTestId('dept-edit-button'));
+      await fireEvent.changeText(
+        mount1.getByTestId('dept-edit-title-input'),
+        'Mount 1 Stale Title'
+      );
+      await fireEvent.press(mount1.getByTestId('dept-save-button'));
+      await waitFor(() => {
+        expect(mount1.getByTestId('department-title').props.children).toBe(
+          'Mount 1 Stale Title'
+        );
+      });
+
+      // Start a pending hub read on mount 1 whose fetchDepartmentInfo captures
+      // 'Mount 1 Stale Title' and startSeqs.dept = 1, while announcements stay pending.
+      await fireEvent.press(mount1.getByTestId('tab-feed'));
+      state.onFetchAnnouncements = () => mount1RefreshDeferred.promise;
+      await act(async () => {
+        mount1
+          .getByTestId('announcements-feed-view')
+          .props.refreshControl.props.onRefresh();
+      });
+
+      // Unmount mount 1 (simulating session revocation) while its read is still pending.
+      await mount1.unmount();
+
+      // Re-sign in on mount 2 with normal reads and save a new department title.
+      state.onFetchAnnouncements = undefined;
+      const mount2 = await render(
+        createElement(HubUnderTest, {
+          profile: ADMIN_PROFILE,
+          busy: false,
+          errorMessage: null,
+          onSignOut: jest.fn(),
+          deptOrgClient: client,
+          now: NOW,
+        })
+      );
+
+      await waitFor(() => {
+        expect(mount2.getByTestId('announcements-empty')).toBeTruthy();
+      });
+
+      await fireEvent.press(mount2.getByTestId('tab-orgs'));
+      await fireEvent.press(mount2.getByTestId('open-department-button'));
+      await fireEvent.press(mount2.getByTestId('dept-edit-button'));
+      await fireEvent.changeText(
+        mount2.getByTestId('dept-edit-title-input'),
+        'Mount 2 Saved Title'
+      );
+      await fireEvent.press(mount2.getByTestId('dept-save-button'));
+      await waitFor(() => {
+        expect(mount2.getByTestId('department-title').props.children).toBe(
+          'Mount 2 Saved Title'
+        );
+      });
+
+      // Resolve mount 1's late hub read after mount 2's save has committed.
+      await act(async () => {
+        mount1RefreshDeferred.resolve({ data: [], error: null });
+      });
+
+      expect(mount2.getByTestId('department-title').props.children).toBe(
+        'Mount 2 Saved Title'
+      );
+    });
+
+    it('ignores late client A org-posts completion after same-mount switch to client B', async () => {
+      const clientAOrgPostsDeferred =
+        createDeferred<DeptOrgQueryResult<Announcement[]>>();
+
+      const clientAFeedNotice: Announcement = {
+        ...SAMPLE_ANNOUNCEMENTS[0],
+        id: '88888888-8888-4888-8888-000000000001',
+        title: 'Client A Feed Notice',
+      };
+      const clientAStaleOrgPost: Announcement = {
+        id: '88888888-8888-4888-8888-000000000002',
+        organization_id: ORG_A_ID,
+        title: 'Client A Late Org Post',
+        content: 'Should not appear or disrupt client B.',
+        global_visibility: false,
+        published_at: '2026-11-27T09:00:00.000Z',
+        expires_at: null,
+        deleted_at: null,
+      };
+      const clientBFeedNotice: Announcement = {
+        ...SAMPLE_ANNOUNCEMENTS[0],
+        id: '88888888-8888-4888-8888-000000000003',
+        title: 'Client B Feed Notice',
+      };
+      const clientBOrgPost: Announcement = {
+        id: '88888888-8888-4888-8888-000000000004',
+        organization_id: ORG_A_ID,
+        title: 'Client B Org Post',
+        content: 'Current client B org announcement.',
+        global_visibility: false,
+        published_at: '2026-11-27T10:00:00.000Z',
+        expires_at: null,
+        deleted_at: null,
+      };
+
+      const mockA = createMockDeptOrgClient({
+        departmentInfo: { ...SAMPLE_DEPT, title: 'Client A Department' },
+        organizations: [SAMPLE_ORG_A],
+        memberships: [],
+        announcements: [clientAFeedNotice],
+        onFetchOrgAnnouncements: () => clientAOrgPostsDeferred.promise,
+      });
+
+      const mockB = createMockDeptOrgClient({
+        departmentInfo: { ...SAMPLE_DEPT, title: 'Client B Department' },
+        organizations: [
+          { ...SAMPLE_ORG_A, details: 'Client B Org A Details' },
+        ],
+        memberships: [],
+        announcements: [clientBFeedNotice, clientBOrgPost],
+      });
+
+      const screen = await render(
+        createElement(HubUnderTest, {
+          profile: ADMIN_PROFILE,
+          busy: false,
+          errorMessage: null,
+          onSignOut: jest.fn(),
+          deptOrgClient: mockA.client,
+          now: NOW,
+        })
+      );
+
+      await waitFor(() => {
+        expect(
+          screen.getByTestId(`announcement-item-${clientAFeedNotice.id}`)
+        ).toBeTruthy();
+      });
+
+      await fireEvent.press(screen.getByTestId('tab-orgs'));
+      await fireEvent.press(screen.getByTestId(`org-row-${ORG_A_ID}`));
+      expect(screen.getByTestId('org-posts-loading')).toBeTruthy();
+
+      await act(async () => {
+        screen
+          .getByTestId('org-detail-view')
+          .props.refreshControl.props.onRefresh();
+      });
+
+      await screen.rerender(
+        createElement(HubUnderTest, {
+          profile: ADMIN_PROFILE,
+          busy: false,
+          errorMessage: null,
+          onSignOut: jest.fn(),
+          deptOrgClient: mockB.client,
+          now: NOW,
+        })
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('org-detail-about').props.children).toBe(
+          'Client B Org A Details'
+        );
+        expect(
+          screen.getByTestId(`org-post-item-${clientBOrgPost.id}`)
+        ).toBeTruthy();
+        expect(
+          screen.getByTestId('org-detail-view').props.refreshControl.props
+            .refreshing
+        ).toBe(false);
+      });
+
+      await act(async () => {
+        clientAOrgPostsDeferred.resolve({
+          data: [clientAStaleOrgPost],
+          error: null,
+        });
+      });
+
+      expect(screen.getByTestId('org-detail-about').props.children).toBe(
+        'Client B Org A Details'
+      );
+      expect(
+        screen.getByTestId(`org-post-item-${clientBOrgPost.id}`)
+      ).toBeTruthy();
+      expect(
+        screen.queryByTestId(`org-post-item-${clientAStaleOrgPost.id}`)
+      ).toBeNull();
+      expect(screen.queryByTestId('hub-error-banner')).toBeNull();
+
+      await fireEvent.press(screen.getByTestId('tab-feed'));
+      await waitFor(() => {
+        expect(
+          screen.getByTestId(`announcement-item-${clientBFeedNotice.id}`)
+        ).toBeTruthy();
+      });
+      expect(
+        screen.queryByTestId(`announcement-item-${clientAFeedNotice.id}`)
+      ).toBeNull();
+    });
   });
+});
+
+// Hub render wrapper: every hub render runs inside a fresh per-test QueryClient
+// (created in beforeEach) so cached state never leaks across tests and the
+// 24h gc timer cannot hang jest.
+let hubClient: QueryClient;
+const HubUnderTest = (props: Parameters<typeof MyCcsHubScreen>[0]) =>
+  createElement(
+    QueryClientProvider,
+    { client: hubClient },
+    createElement(MyCcsHubScreen, props)
+  );
+beforeEach(() => {
+  hubClient = createTrackedQueryClient();
 });
