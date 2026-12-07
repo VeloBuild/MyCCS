@@ -17,6 +17,7 @@ import {
 } from '../../shared/events';
 import type { CompressImageResponse } from '../../shared/media-upload';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { getQueryCacheGeneration } from '../lib/queryClient';
 import {
   getClientSupabaseConfig,
   getSupabaseClient,
@@ -298,22 +299,26 @@ export function useEventsAndAttendance({
     }, [offlineStore]);
 
   const commitEventsUpdate = useCallback(
-    (updater: (current: VisibleEvent[]) => VisibleEvent[]) => {
+    (
+      updater: (current: VisibleEvent[]) => VisibleEvent[],
+      expectedCacheGen?: number
+    ) => {
+      if (
+        actorRef.current.profileId !== actor.profileId ||
+        (expectedCacheGen !== undefined &&
+          getQueryCacheGeneration() !== expectedCacheGen)
+      ) {
+        return;
+      }
+      const queryKey = ['events', actor.profileId] as const;
       const base =
-        queryClientInstance.getQueryData<VisibleEvent[]>([
-          'events',
-          actor.profileId,
-        ]) ?? eventsRef.current;
+        queryClientInstance.getQueryData<VisibleEvent[]>(queryKey) ??
+        eventsRef.current;
       const next = updater(base);
       lastMutationSeqRef.current += 1;
-      void queryClientInstance.cancelQueries({
-        queryKey: ['events', actor.profileId],
-      });
+      void queryClientInstance.cancelQueries({ queryKey });
       eventsRef.current = next;
-      queryClientInstance.setQueryData<VisibleEvent[]>(
-        ['events', actor.profileId],
-        next
-      );
+      queryClientInstance.setQueryData<VisibleEvent[]>(queryKey, next);
       setEvents(next);
     },
     [actor.profileId, queryClientInstance]
@@ -321,19 +326,20 @@ export function useEventsAndAttendance({
 
   const runEventMutation = useCallback(
     async <T,>(
-      work: () => Promise<T>
+      work: (startCacheGen: number) => Promise<T>
     ): Promise<{ acquired: true; value: T } | { acquired: false }> => {
       if (eventMutatingRef.current) {
         return { acquired: false };
       }
       eventMutatingRef.current = true;
+      const startCacheGen = getQueryCacheGeneration();
       if (mountedRef.current) {
         setEventMutating(true);
         eventsErrorSourceRef.current = null;
         setEventsError(null);
       }
       try {
-        return { acquired: true, value: await work() };
+        return { acquired: true, value: await work(startCacheGen) };
       } finally {
         eventMutatingRef.current = false;
         if (mountedRef.current) {
@@ -617,7 +623,7 @@ export function useEventsAndAttendance({
 
   const handleRegisterEvent = useCallback(
     async (eventId: string): Promise<void> => {
-      await runEventMutation(async () => {
+      await runEventMutation(async (startCacheGen) => {
         if (mountedRef.current) {
           setEventActionMessage(null);
         }
@@ -630,18 +636,20 @@ export function useEventsAndAttendance({
           target = eventsRef.current.find((item) => item.id === eventId);
 
           if (mountedRef.current) {
-            commitEventsUpdate((current) =>
-              current.map((item) =>
-                item.id === eventId
-                  ? {
-                      ...item,
-                      is_registered: true,
-                      registration_count: item.is_registered
-                        ? item.registration_count
-                        : item.registration_count + 1,
-                    }
-                  : item
-              )
+            commitEventsUpdate(
+              (current) =>
+                current.map((item) =>
+                  item.id === eventId
+                    ? {
+                        ...item,
+                        is_registered: true,
+                        registration_count: item.is_registered
+                          ? item.registration_count
+                          : item.registration_count + 1,
+                      }
+                    : item
+                ),
+              startCacheGen
             );
           }
         } catch (err) {
@@ -661,12 +669,14 @@ export function useEventsAndAttendance({
               eventId
             );
             if (mountedRef.current) {
-              commitEventsUpdate((current) =>
-                current.map((item) =>
-                  item.id === eventId && item.modality === 'online'
-                    ? { ...item, meeting_url: unlockedMeetingUrl }
-                    : item
-                )
+              commitEventsUpdate(
+                (current) =>
+                  current.map((item) =>
+                    item.id === eventId && item.modality === 'online'
+                      ? { ...item, meeting_url: unlockedMeetingUrl }
+                      : item
+                  ),
+                startCacheGen
               );
               setEventActionMessage('Registration confirmed.');
             }
@@ -691,7 +701,7 @@ export function useEventsAndAttendance({
 
   const handleRetryMeetingUrl = useCallback(
     async (eventId: string): Promise<void> => {
-      await runEventMutation(async () => {
+      await runEventMutation(async (startCacheGen) => {
         if (mountedRef.current) {
           setEventActionMessage(null);
         }
@@ -700,12 +710,14 @@ export function useEventsAndAttendance({
           const client = resolveEventsClient();
           const unlockedMeetingUrl = await fetchEventMeetingUrl(client, eventId);
           if (mountedRef.current) {
-            commitEventsUpdate((current) =>
-              current.map((item) =>
-                item.id === eventId && item.modality === 'online'
-                  ? { ...item, meeting_url: unlockedMeetingUrl }
-                  : item
-              )
+            commitEventsUpdate(
+              (current) =>
+                current.map((item) =>
+                  item.id === eventId && item.modality === 'online'
+                    ? { ...item, meeting_url: unlockedMeetingUrl }
+                    : item
+                ),
+              startCacheGen
             );
             setEventActionMessage('Meeting link loaded.');
           }
@@ -727,7 +739,7 @@ export function useEventsAndAttendance({
 
   const handleCancelRegistration = useCallback(
     async (eventId: string): Promise<void> => {
-      await runEventMutation(async () => {
+      await runEventMutation(async (startCacheGen) => {
         if (mountedRef.current) {
           setEventActionMessage(null);
         }
@@ -738,26 +750,28 @@ export function useEventsAndAttendance({
           const currentActor = actorRef.current;
 
           if (mountedRef.current) {
-            commitEventsUpdate((current) =>
-              current.map((item) => {
-                if (item.id !== eventId) {
-                  return item;
-                }
-                const isPrivileged = canManageEvent(
-                  currentActor,
-                  item,
-                  'update'
-                );
-                return {
-                  ...item,
-                  is_registered: false,
-                  registration_count:
-                    result.cancelled && item.is_registered
-                      ? Math.max(0, item.registration_count - 1)
-                      : item.registration_count,
-                  meeting_url: isPrivileged ? item.meeting_url : null,
-                };
-              })
+            commitEventsUpdate(
+              (current) =>
+                current.map((item) => {
+                  if (item.id !== eventId) {
+                    return item;
+                  }
+                  const isPrivileged = canManageEvent(
+                    currentActor,
+                    item,
+                    'update'
+                  );
+                  return {
+                    ...item,
+                    is_registered: false,
+                    registration_count:
+                      result.cancelled && item.is_registered
+                        ? Math.max(0, item.registration_count - 1)
+                        : item.registration_count,
+                    meeting_url: isPrivileged ? item.meeting_url : null,
+                  };
+                }),
+              startCacheGen
             );
             setEventActionMessage('Registration cancelled.');
           }
@@ -776,7 +790,7 @@ export function useEventsAndAttendance({
 
   const handleCreateEvent = useCallback(
     async (input: EventCreateInput): Promise<boolean> => {
-      const result = await runEventMutation(async () => {
+      const result = await runEventMutation(async (startCacheGen) => {
         if (mountedRef.current) {
           setEventActionMessage(null);
         }
@@ -785,14 +799,17 @@ export function useEventsAndAttendance({
           const client = resolveEventsClient();
           const created = await createEvent(client, input);
           if (mountedRef.current) {
-            commitEventsUpdate((current) => [
-              {
-                ...created,
-                registration_count: 0,
-                is_registered: false,
-              },
-              ...current.filter((item) => item.id !== created.id),
-            ]);
+            commitEventsUpdate(
+              (current) => [
+                {
+                  ...created,
+                  registration_count: 0,
+                  is_registered: false,
+                },
+                ...current.filter((item) => item.id !== created.id),
+              ],
+              startCacheGen
+            );
           }
           void queryClientInstance
             .refetchQueries({ queryKey: ['events', actor.profileId] })
@@ -829,7 +846,7 @@ export function useEventsAndAttendance({
 
   const handleUpdateEvent = useCallback(
     async (eventId: string, input: EventUpdateInput): Promise<boolean> => {
-      const result = await runEventMutation(async () => {
+      const result = await runEventMutation(async (startCacheGen) => {
         if (mountedRef.current) {
           setEventActionMessage(null);
         }
@@ -838,19 +855,21 @@ export function useEventsAndAttendance({
           const client = resolveEventsClient();
           const updated = await updateEvent(client, eventId, input);
           if (mountedRef.current) {
-            commitEventsUpdate((current) =>
-              current.map((item) =>
-                item.id === eventId
-                  ? {
-                      ...item,
-                      ...updated,
-                      meeting_url:
-                        updated.meeting_url !== undefined
-                          ? updated.meeting_url
-                          : item.meeting_url,
-                    }
-                  : item
-              )
+            commitEventsUpdate(
+              (current) =>
+                current.map((item) =>
+                  item.id === eventId
+                    ? {
+                        ...item,
+                        ...updated,
+                        meeting_url:
+                          updated.meeting_url !== undefined
+                            ? updated.meeting_url
+                            : item.meeting_url,
+                      }
+                    : item
+                ),
+              startCacheGen
             );
           }
           void queryClientInstance
@@ -876,7 +895,14 @@ export function useEventsAndAttendance({
       });
       return result.acquired ? result.value : false;
     },
-    [actor.profileId, queryClientInstance, resolveEventsClient, runEventMutation, setRoute]
+    [
+      actor.profileId,
+      commitEventsUpdate,
+      queryClientInstance,
+      resolveEventsClient,
+      runEventMutation,
+      setRoute,
+    ]
   );
 
   const handleUploadFlyer = useCallback(

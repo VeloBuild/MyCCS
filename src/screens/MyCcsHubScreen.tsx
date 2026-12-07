@@ -1062,6 +1062,7 @@ export function MyCcsHubScreen({
 
   const handlePublishAnnouncement = async (input: AnnouncementCreateInput) => {
     const ownerProfileId = profile.id;
+    const capturedScopeKey = hubScopeKeyRef.current;
     const targetHubKey = hubSnapshotQueryKey;
     const resolveOrgPostsQueryKey = getOrgPostsQueryKey;
     await runMutation(async () => {
@@ -1150,20 +1151,22 @@ export function MyCcsHubScreen({
           }
         }
 
-        const seq = ++annMutationSeqRef.current;
-        acknowledgedHubPostsRef.current.push({ seq, post: created });
-        setAnnouncements((current) => [
-          created,
-          ...current.filter((item) => item.id !== created.id),
-        ]);
-        if (created.organization_id !== null) {
-          const orgId = created.organization_id;
-          const existingAck = acknowledgedOrgPostsRef.current[orgId] ?? [];
-          acknowledgedOrgPostsRef.current[orgId] = [
-            ...existingAck,
-            { seq, post: created },
-          ];
-          setOrgPostAcksVersion((v) => v + 1);
+        if (hubScopeKeyRef.current === capturedScopeKey) {
+          const seq = ++annMutationSeqRef.current;
+          acknowledgedHubPostsRef.current.push({ seq, post: created });
+          setAnnouncements((current) => [
+            created,
+            ...current.filter((item) => item.id !== created.id),
+          ]);
+          if (created.organization_id !== null) {
+            const orgId = created.organization_id;
+            const existingAck = acknowledgedOrgPostsRef.current[orgId] ?? [];
+            acknowledgedOrgPostsRef.current[orgId] = [
+              ...existingAck,
+              { seq, post: created },
+            ];
+            setOrgPostAcksVersion((v) => v + 1);
+          }
         }
       }
     });

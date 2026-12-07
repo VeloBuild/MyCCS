@@ -129,10 +129,10 @@ export function useOrgMembershipForms({
   // own resource state when no mutation for that resource committed after the
   // fetch started.
   const formMutationCommitRef = useRef(0);
-  const submissionMutationCommitRef = useRef(0);
+  const submissionMutationCommitByFormRef = useRef<Record<string, number>>({});
   const applicationsMutationCommitRef = useRef<Record<string, number>>({});
   const formFetchBaselineRef = useRef(0);
-  const submissionFetchBaselineRef = useRef(0);
+  const submissionFetchBaselineByFormRef = useRef<Record<string, number>>({});
   const applicationsFetchBaselineRef = useRef<Record<string, number>>({});
   const errorSourceRef = useRef<'fetch' | 'mutation' | null>(null);
   const activeOrgIdRef = useRef<string | null>(organizationId);
@@ -193,8 +193,10 @@ export function useOrgMembershipForms({
   const submissionQuery = useQuery({
     queryKey: ['form-submission', organizationId, profileId, activeFormId],
     queryFn: () => {
-      submissionFetchBaselineRef.current = submissionMutationCommitRef.current;
-      return fetchMyFormSubmission(client!, activeFormId!, profileId);
+      const targetFormId = activeFormId!;
+      submissionFetchBaselineByFormRef.current[targetFormId] =
+        submissionMutationCommitByFormRef.current[targetFormId] ?? 0;
+      return fetchMyFormSubmission(client!, targetFormId, profileId);
     },
     enabled: submissionEnabled,
   });
@@ -226,10 +228,11 @@ export function useOrgMembershipForms({
     inFlightMutationEpochRef.current === null &&
     formMutationCommitRef.current <= formFetchBaselineRef.current;
 
-  const canApplySubmissionFetch = (): boolean =>
+  const canApplySubmissionFetch = (targetFormId: string): boolean =>
     mountedRef.current &&
     inFlightMutationEpochRef.current === null &&
-    submissionMutationCommitRef.current <= submissionFetchBaselineRef.current;
+    (submissionMutationCommitByFormRef.current[targetFormId] ?? 0) <=
+      (submissionFetchBaselineByFormRef.current[targetFormId] ?? 0);
 
   const reload = useCallback(async (): Promise<void> => {
     await Promise.all([
@@ -266,10 +269,10 @@ export function useOrgMembershipForms({
       inFlightMutationEpochRef.current = null;
       mutatingRef.current = false;
       formMutationCommitRef.current = 0;
-      submissionMutationCommitRef.current = 0;
+      submissionMutationCommitByFormRef.current = {};
       applicationsMutationCommitRef.current = {};
       formFetchBaselineRef.current = 0;
-      submissionFetchBaselineRef.current = 0;
+      submissionFetchBaselineByFormRef.current = {};
       applicationsFetchBaselineRef.current = {};
       errorSourceRef.current = null;
       applicationsStatusRef.current = 'pending';
@@ -305,7 +308,7 @@ export function useOrgMembershipForms({
       }
       return;
     }
-    if (!canApplySubmissionFetch()) {
+    if (!canApplySubmissionFetch(formData.id)) {
       return;
     }
     setMySubmission(submissionData ?? null);
@@ -493,13 +496,18 @@ export function useOrgMembershipForms({
               );
               setForm(saved);
               if (isCreating) {
-                submissionMutationCommitRef.current += 1;
+                submissionMutationCommitByFormRef.current[saved.id] =
+                  (submissionMutationCommitByFormRef.current[saved.id] ?? 0) +
+                  1;
                 setMySubmission(null);
                 void queryClientInstance.cancelQueries({
-                  queryKey: ['form-submission', targetOrgId, profileId],
+                  queryKey: ['form-submission', targetOrgId, profileId, saved.id],
+                });
+                queryClientInstance.removeQueries({
+                  queryKey: ['form-submission', targetOrgId, profileId, saved.id],
                 });
                 void queryClientInstance.invalidateQueries({
-                  queryKey: ['form-submission', targetOrgId, profileId],
+                  queryKey: ['form-submission', targetOrgId, profileId, saved.id],
                 });
               }
               setActionMessage(
@@ -562,8 +570,10 @@ export function useOrgMembershipForms({
               mutationEpochRef.current === epoch &&
               activeOrgIdRef.current === targetOrgId
             ) {
-              submissionMutationCommitRef.current += 1;
               if (activeForm) {
+                submissionMutationCommitByFormRef.current[activeForm.id] =
+                  (submissionMutationCommitByFormRef.current[activeForm.id] ??
+                    0) + 1;
                 void queryClientInstance.cancelQueries({
                   queryKey: [
                     'form-submission',
@@ -577,7 +587,9 @@ export function useOrgMembershipForms({
                   result.submission
                 );
               }
-              setMySubmission(result.submission);
+              if ((formRef.current?.id ?? null) === (activeForm?.id ?? null)) {
+                setMySubmission(result.submission);
+              }
               setFieldErrors({});
               setActionMessage('Membership application submitted.');
               onMembershipChangedRef.current?.(result.membership);
@@ -665,7 +677,8 @@ export function useOrgMembershipForms({
                 } else {
                   if (
                     statusFilter !== selectedStatus ||
-                    statusFilter === priorStatus
+                    statusFilter === priorStatus ||
+                    statusFilter === 'pending'
                   ) {
                     void queryClientInstance.cancelQueries({
                       queryKey: statusQueryKey,
@@ -752,7 +765,13 @@ export function useOrgMembershipForms({
   return {
     form: hasOrgScope ? form : null,
     formResolved,
-    mySubmission: hasOrgScope ? mySubmission : null,
+    mySubmission:
+      hasOrgScope &&
+      (form === null ||
+        mySubmission === null ||
+        mySubmission.form_id === form.id)
+        ? mySubmission
+        : null,
     applications: hasOrgScope && canManage ? applications : [],
     loading:
       isPendingFetch(formQuery, hasOrgScope) ||

@@ -45,6 +45,10 @@ export function createAppQueryClient(): QueryClient {
 // Module-level client so non-React callers (sign-out) can clear the cache imperatively.
 export const queryClient = createAppQueryClient();
 
+export function getQueryCacheGeneration(): number {
+  return persistGeneration;
+}
+
 // Monotonic generation barrier prevents a throttled or in-flight AsyncStorage
 // write (or an overlapping startup restore/hydrate) from resurrecting a
 // previous account's cache after sign-out.

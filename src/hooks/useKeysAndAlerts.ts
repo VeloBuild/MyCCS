@@ -439,17 +439,27 @@ export function useKeysAndAlerts({
     }
     const readAt = new Date().toISOString();
     try {
+      const readMap = new Map<string, string>();
       if (certificationsClient || isSupabaseConfigured()) {
-        await markAllNotificationsRead(
+        const updatedRows = await markAllNotificationsRead(
           resolveCertificationsClient(),
           profileId,
           readAt
         );
+        for (const row of updatedRows) {
+          if (row.read_at) {
+            readMap.set(row.id, row.read_at);
+          }
+        }
+      } else {
+        for (const id of unreadIds) {
+          readMap.set(id, readAt);
+        }
       }
       setReadNotifOverrides((current) => {
         const next = new Map(current);
-        for (const id of unreadIds) {
-          next.set(id, readAt);
+        for (const [id, ackReadAt] of readMap.entries()) {
+          next.set(id, ackReadAt);
         }
         return next;
       });
@@ -458,9 +468,12 @@ export function useKeysAndAlerts({
         queryClientInstance.setQueryData<Notification[]>(
           ['notifications', profileId],
           (current) =>
-            (current ?? []).map((item) =>
-              item.read_at === null ? { ...item, read_at: readAt } : item
-            )
+            (current ?? []).map((item) => {
+              const ackReadAt = readMap.get(item.id);
+              return ackReadAt && item.read_at === null
+                ? { ...item, read_at: ackReadAt }
+                : item;
+            })
         );
       }
     } catch (err) {
