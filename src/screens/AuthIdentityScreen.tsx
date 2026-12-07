@@ -185,8 +185,14 @@ export function AuthIdentityScreen({
       void (async () => {
         try {
           const sessionRes = await activeClient.auth.getSession();
+          if (!active) {
+            return;
+          }
           if (sessionRes?.error) {
             if (isRetryableAuthError(sessionRes.error)) {
+              return;
+            }
+            if (!active) {
               return;
             }
             await clearPersistedQueryCache();
@@ -207,6 +213,9 @@ export function AuthIdentityScreen({
             return;
           }
           if (sessionRes && sessionRes.data?.session === null) {
+            if (!active) {
+              return;
+            }
             await clearPersistedQueryCache();
             if (!active) {
               return;

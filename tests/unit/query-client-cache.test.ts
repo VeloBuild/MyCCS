@@ -337,4 +337,45 @@ describe('client query cache persistence', () => {
       'user-b-id'
     );
   });
+
+  it('serializes overlapping A/B account transitions so a stale A restore cannot overwrite B ownership', async () => {
+    await clearPersistedQueryCache();
+
+    let releaseOwnerRead!: () => void;
+    let ownerReadStartedResolve!: () => void;
+    const ownerReadStarted = new Promise<void>((resolve) => {
+      ownerReadStartedResolve = resolve;
+    });
+    const originalGetItem = AsyncStorage.getItem;
+    let interceptedOnce = false;
+    jest.spyOn(AsyncStorage, 'getItem').mockImplementation(async (key: string) => {
+      if (key === QUERY_CACHE_OWNER_KEY && !interceptedOnce) {
+        interceptedOnce = true;
+        ownerReadStartedResolve();
+        await new Promise<void>((resolve) => {
+          releaseOwnerRead = resolve;
+        });
+      }
+      return originalGetItem(key);
+    });
+
+    const restoreA = ensureQueryCacheForAccount('user-a-id', {
+      clearIfUnowned: true,
+    });
+    await ownerReadStarted;
+
+    // Overlap a newer B transition while A is suspended inside storage lookup.
+    const transitionB = ensureQueryCacheForAccount('user-b-id', {
+      clearIfUnowned: true,
+    });
+
+    releaseOwnerRead();
+    const [ownedA, ownedB] = await Promise.all([restoreA, transitionB]);
+
+    expect(ownedA).toBe(false);
+    expect(ownedB).toBe(true);
+    await expect(AsyncStorage.getItem(QUERY_CACHE_OWNER_KEY)).resolves.toBe(
+      'user-b-id'
+    );
+  });
 });

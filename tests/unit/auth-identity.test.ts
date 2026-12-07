@@ -653,10 +653,13 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
         /SecureStore read failure/
       );
 
-      mocks.getSession.mockResolvedValueOnce({
+      const restoredSessionRes = {
         data: { session: { access_token: 'jwt-restored' } },
         error: null,
-      });
+      };
+      mocks.getSession
+        .mockResolvedValueOnce(restoredSessionRes)
+        .mockResolvedValueOnce(restoredSessionRes);
       mocks.rpc.mockResolvedValueOnce({ data: provisionedRow, error: null });
       await expect(restoreAuthenticatedSession(client)).resolves.toEqual({
         session: { access_token: 'jwt-restored' },
@@ -676,7 +679,7 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
       const { client, mocks } = createMockSupabaseClient();
       const qrToken = await generateOpaqueQrToken(TEST_PROFILE_ID, TEST_QR_SECRET);
 
-      mocks.getSession.mockResolvedValueOnce({
+      mocks.getSession.mockResolvedValue({
         data: {
           session: {
             access_token: 'jwt-persisted',
@@ -899,7 +902,7 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
 
       // Case B: Session restored on mount but profile is null (failed provision_profile earlier).
       const completeFlow = createMockSupabaseClient();
-      completeFlow.mocks.getSession.mockResolvedValueOnce({
+      completeFlow.mocks.getSession.mockResolvedValue({
         data: {
           session: {
             access_token: 'jwt-unprovisioned',
@@ -946,7 +949,7 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
     it('supports 2D/3D pass mode switching, 2D flip, and full-screen ID pass modal', async () => {
       const qrToken = await generateOpaqueQrToken(TEST_PROFILE_ID, TEST_QR_SECRET);
       const { client, mocks } = createMockSupabaseClient();
-      mocks.getSession.mockResolvedValueOnce({
+      mocks.getSession.mockResolvedValue({
         data: {
           session: {
             access_token: 'jwt-pass-mode',

@@ -582,10 +582,47 @@ describe('sign-out cache invalidation', () => {
     queryClient.setQueryData(DEPT_QUERY_KEY, { title: 'User B Fresh Cache' });
 
     releaseProfileFetch();
-    await staleRestorePromise;
+    const staleResult = await staleRestorePromise;
 
+    expect(staleResult).toEqual({ session: null, profile: null });
     expect(queryClient.getQueryData(DEPT_QUERY_KEY)).toEqual({
       title: 'User B Fresh Cache',
+    });
+    await expect(AsyncStorage.getItem(QUERY_CACHE_OWNER_KEY)).resolves.toBe(
+      USER_B_ID
+    );
+  });
+
+  it('aborts restoreAuthenticatedSession without modifying cache if post-await getSession revalidation fails', async () => {
+    await AsyncStorage.setItem(QUERY_CACHE_OWNER_KEY, USER_B_ID);
+    queryClient.setQueryData(DEPT_QUERY_KEY, { title: 'User B Intact Cache' });
+
+    const getSession = jest
+      .fn()
+      .mockResolvedValueOnce({
+        data: {
+          session: {
+            access_token: 'jwt-a',
+            user: { id: USER_A_ID, email: PROFILE_A.email },
+          },
+        },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: { session: null },
+        error: { message: 'Temporary session lookup error' },
+      });
+
+    const client: AuthSupabaseClient = {
+      auth: { getSession } as unknown as SupabaseClient['auth'],
+      rpc: jest.fn().mockResolvedValue({ data: PROFILE_A, error: null }),
+    };
+
+    const result = await restoreAuthenticatedSession(client);
+
+    expect(result).toEqual({ session: null, profile: null });
+    expect(queryClient.getQueryData(DEPT_QUERY_KEY)).toEqual({
+      title: 'User B Intact Cache',
     });
     await expect(AsyncStorage.getItem(QUERY_CACHE_OWNER_KEY)).resolves.toBe(
       USER_B_ID

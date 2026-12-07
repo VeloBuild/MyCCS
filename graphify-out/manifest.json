@@ -426,21 +426,21 @@
     "semantic_hash": ""
   },
   "src/screens/AuthIdentityScreen.tsx": {
-    "mtime": 1796645214.0446622,
-    "seen": 1796645325.5030823,
-    "ast_hash": "58eed5c8aa75638267b67d95635b7c49",
+    "mtime": 1796649870.0944157,
+    "seen": 1796650231.1410213,
+    "ast_hash": "64cf4971e32668f3136d19ca834f4c8c",
     "semantic_hash": ""
   },
   "src/services/auth.ts": {
-    "mtime": 1796645167.2227962,
-    "seen": 1796645325.503891,
-    "ast_hash": "0616a563af6e5129958a4a49d8722370",
+    "mtime": 1796649869.917255,
+    "seen": 1796650231.1418886,
+    "ast_hash": "af9819aadc8508b9d8f347edfa01b4d2",
     "semantic_hash": ""
   },
   "tests/unit/auth-identity.test.ts": {
-    "mtime": 1796628171.7222376,
-    "seen": 1796643311.5898092,
-    "ast_hash": "76e97624cedde0568b0f3ae9f3fe0317",
+    "mtime": 1796650067.8776865,
+    "seen": 1796650231.1530938,
+    "ast_hash": "37cd56be21d93d9ed37fce9ceead32b0",
     "semantic_hash": ""
   },
   "src/components/IdentityCard.tsx": {
@@ -1710,9 +1710,9 @@
     "semantic_hash": ""
   },
   "tests/unit/single-session-mfa.test.ts": {
-    "mtime": 1796628171.740391,
-    "seen": 1796643311.5898411,
-    "ast_hash": "8fd3d2e6df4827e25c54b6a750a31994",
+    "mtime": 1796650067.6765437,
+    "seen": 1796650231.1581604,
+    "ast_hash": "9e5e12c3c53be41e9a3cd4092c0960e9",
     "semantic_hash": ""
   },
   "openspec/changes/add-client-query-cache/.openspec.yaml": {
@@ -1764,15 +1764,15 @@
     "semantic_hash": ""
   },
   "src/lib/queryClient.ts": {
-    "mtime": 1796645167.0441658,
-    "seen": 1796645325.5028086,
-    "ast_hash": "0f56a4040d6a9ec9447fdbba92586e57",
+    "mtime": 1796650149.100079,
+    "seen": 1796650231.1407318,
+    "ast_hash": "377fe540b307c187e9ae5128b1795c0a",
     "semantic_hash": ""
   },
   "tests/unit/auth-signout-cache.test.ts": {
-    "mtime": 1796645214.593514,
-    "seen": 1796645325.5149202,
-    "ast_hash": "8f5a6a9bd4a5bd5c7239090a49e66ef7",
+    "mtime": 1796649904.1134367,
+    "seen": 1796650231.1530979,
+    "ast_hash": "10c26723a13aa2a3c8a314d34cfb9dcf",
     "semantic_hash": ""
   },
   "tests/unit/forms-query-cache.test.tsx": {
@@ -1788,9 +1788,9 @@
     "semantic_hash": ""
   },
   "tests/unit/query-client-cache.test.ts": {
-    "mtime": 1796645246.6543095,
-    "seen": 1796645325.51942,
-    "ast_hash": "722857475709d1de6e02467ee3a2b75f",
+    "mtime": 1796650067.4785151,
+    "seen": 1796650231.1576278,
+    "ast_hash": "96856122532507a6d316efc06c8f8f0c",
     "semantic_hash": ""
   },
   "tests/unit/query-test-utils.tsx": {
@@ -1812,9 +1812,9 @@
     "semantic_hash": ""
   },
   "openspec/changes/security-dependabot-remediation/design.md": {
-    "mtime": 1796645167.7876084,
-    "seen": 1796645325.5466418,
-    "ast_hash": "1b26793c80c8f6745e7b00186a3b4447",
+    "mtime": 1796649870.2972298,
+    "seen": 1796650231.18561,
+    "ast_hash": "4fa614dd161601e163fb0deb0f0bac7e",
     "semantic_hash": ""
   },
   "openspec/changes/security-dependabot-remediation/proposal.md": {

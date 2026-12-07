@@ -689,10 +689,12 @@ export async function restoreAuthenticatedSession(
     const mfaStatus = await getMfaStatus(client);
     primaryTotpFactorId = mfaStatus.primaryTotpFactorId;
     if (mfaStatus.mfaRequired && primaryTotpFactorId) {
-      if (await isCurrentSessionAccount(client, initialUserId)) {
-        await ensureQueryCacheForAccount(initialUserId, {
-          clearIfUnowned: true,
-        });
+      const owned = await ensureQueryCacheForAccount(initialUserId, {
+        clearIfUnowned: true,
+        isStillCurrent: () => isCurrentSessionAccount(client, initialUserId),
+      });
+      if (!owned) {
+        return { session: null, profile: null };
       }
       return {
         session: data.session,
@@ -704,10 +706,12 @@ export async function restoreAuthenticatedSession(
 
     const profile = await fetchCurrentProfile(client);
     const resolvedAccountId = profile?.id ?? initialUserId;
-    if (await isCurrentSessionAccount(client, resolvedAccountId)) {
-      await ensureQueryCacheForAccount(resolvedAccountId, {
-        clearIfUnowned: true,
-      });
+    const owned = await ensureQueryCacheForAccount(resolvedAccountId, {
+      clearIfUnowned: true,
+      isStillCurrent: () => isCurrentSessionAccount(client, resolvedAccountId),
+    });
+    if (!owned) {
+      return { session: null, profile: null };
     }
     return { session: data.session, profile };
   } catch (err) {
@@ -722,6 +726,13 @@ export async function restoreAuthenticatedSession(
       return { session: null, profile: null, sessionRevoked: true };
     }
     if (isMfaRequiredError(err) && primaryTotpFactorId) {
+      const owned = await ensureQueryCacheForAccount(initialUserId, {
+        clearIfUnowned: true,
+        isStillCurrent: () => isCurrentSessionAccount(client, initialUserId),
+      });
+      if (!owned) {
+        return { session: null, profile: null };
+      }
       return {
         session: data.session,
         profile: null,
