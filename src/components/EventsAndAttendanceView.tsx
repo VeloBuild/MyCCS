@@ -78,12 +78,14 @@ export type EventsViewRoute =
 
 export interface EventEvaluationFormsBinding {
   form: Form | null;
+  formResolved?: boolean;
   mySubmission: FormSubmission | null;
   metrics: EventEvaluationMetrics | null;
   loading: boolean;
   mutating: boolean;
   refreshing?: boolean;
   onRefresh?: () => void;
+  onReload?: () => Promise<void> | void;
   errorMessage: string | null;
   actionMessage: string | null;
   fieldErrors: Record<string, string>;
@@ -1886,10 +1888,47 @@ export function EventsAndAttendanceView({
               style={[styles.card, cardSurfaceStyle]}
               testID="event-eval-builder-section"
             >
-              {evaluationForms.loading && eventEvalForm === null ? (
-                <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
-                  Loading evaluation form...
-                </Text>
+              {eventEvalForm === null &&
+              (evaluationForms.loading ||
+                evaluationForms.formResolved === false) ? (
+                <View
+                  style={styles.actionsColumn}
+                  testID={
+                    evaluationForms.loading
+                      ? 'event-eval-builder-loading'
+                      : 'event-eval-builder-unresolved'
+                  }
+                >
+                  <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
+                    {evaluationForms.loading
+                      ? 'Loading evaluation form...'
+                      : evaluationForms.errorMessage ??
+                        'Unable to load the current evaluation form while offline. Retry when connected.'}
+                  </Text>
+                  {!evaluationForms.loading &&
+                  (evaluationForms.onReload ?? evaluationForms.onRefresh) ? (
+                    <Pressable
+                      style={[styles.secondaryButton, secondaryBtnThemeStyle]}
+                      onPress={() =>
+                        void (
+                          evaluationForms.onReload ?? evaluationForms.onRefresh
+                        )?.()
+                      }
+                      accessibilityRole="button"
+                      accessibilityLabel="Retry loading evaluation form"
+                      testID="event-eval-builder-retry"
+                    >
+                      <Text
+                        style={[
+                          styles.secondaryButtonText,
+                          { color: colors.inkPrimary },
+                        ]}
+                      >
+                        Retry
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
               ) : (
                 <ConditionalFormBuilder
                   key={eventEvalForm?.id ?? `new-event-form-${event.id}`}

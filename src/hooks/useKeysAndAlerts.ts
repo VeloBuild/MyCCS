@@ -57,6 +57,8 @@ export interface UseKeysAndAlertsResult {
   decryptedKeys: DecryptedCertificationKey[];
   notifications: Notification[];
   keysLoading: boolean;
+  certificationsLoading: boolean;
+  notificationsLoading: boolean;
   keysError: string | null;
   certificationsError: string | null;
   notificationsError: string | null;
@@ -313,13 +315,31 @@ export function useKeysAndAlerts({
           nextViewedAt = updated.viewedAt;
         }
       }
-      setViewedKeyOverrides((current) => {
-        const next = new Map(current);
-        next.set(keyId, nextViewedAt);
-        return next;
-      });
+      queryClientInstance.setQueryData<DecryptedCertificationKey[]>(
+        ['cert-keys', profileId],
+        (current) =>
+          current
+            ? current.map((item) =>
+                item.id === keyId && item.viewedAt === null
+                  ? { ...item, viewedAt: nextViewedAt }
+                  : item
+              )
+            : current
+      );
+      if (mountedRef.current) {
+        setViewedKeyOverrides((current) => {
+          const next = new Map(current);
+          next.set(keyId, nextViewedAt);
+          return next;
+        });
+      }
     },
-    [certificationsClient, resolveCertificationsClient]
+    [
+      certificationsClient,
+      profileId,
+      queryClientInstance,
+      resolveCertificationsClient,
+    ]
   );
 
   const handleOpenNotification = useCallback(
@@ -460,10 +480,15 @@ export function useKeysAndAlerts({
     certifications: certificationsQuery.data ?? [],
     decryptedKeys,
     notifications,
-    // Cached-first: the initial-load spinner only covers the very first fetch;
-    // revisits render cached data and revalidate in the background.
+    // Cached-first: each section's initial-load spinner only covers its very
+    // first fetch; revisits render cached data and revalidate in the background.
     keysLoading:
       decryptedKeysQuery.isPending && decryptedKeysQuery.fetchStatus === 'fetching',
+    certificationsLoading:
+      certificationsQuery.isPending &&
+      certificationsQuery.fetchStatus === 'fetching',
+    notificationsLoading:
+      notificationsQuery.isPending && notificationsQuery.fetchStatus === 'fetching',
     keysError: errorText(
       decryptedKeysQuery.error,
       'Failed to load certification keys.'

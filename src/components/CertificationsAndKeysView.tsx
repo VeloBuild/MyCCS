@@ -39,6 +39,8 @@ export interface CertificationsAndKeysViewProps {
   keys: readonly DecryptedCertificationKey[];
   notifications: readonly Notification[];
   loading?: boolean;
+  certificationsLoading?: boolean;
+  notificationsLoading?: boolean;
   refreshing?: boolean;
   onRefresh?: () => void;
   keysError?: string | null;
@@ -103,6 +105,8 @@ export function CertificationsAndKeysView({
   keys,
   notifications,
   loading = false,
+  certificationsLoading,
+  notificationsLoading,
   refreshing = false,
   onRefresh,
   keysError = null,
@@ -113,6 +117,8 @@ export function CertificationsAndKeysView({
   onOpenNotification,
 }: CertificationsAndKeysViewProps) {
   const { colors, isDark } = useAppPreferences();
+  const isCertificationsLoading = certificationsLoading ?? loading;
+  const isNotificationsLoading = notificationsLoading ?? loading;
   const [revealedKeyIds, setRevealedKeyIds] = useState<Record<string, boolean>>(
     {}
   );
@@ -400,7 +406,7 @@ export function CertificationsAndKeysView({
       ) : null}
 
       <View style={styles.cardStack} testID="certifications-directory-list">
-        {loading && certifications.length === 0 ? (
+        {isCertificationsLoading && certifications.length === 0 ? (
           <View
             style={[styles.emptyCard, cardSurfaceStyle]}
             testID="certifications-loading"
@@ -549,7 +555,7 @@ export function CertificationsAndKeysView({
       ) : null}
 
       <View style={styles.cardStack} testID="notifications-list">
-        {loading && notifications.length === 0 ? (
+        {isNotificationsLoading && notifications.length === 0 ? (
           <View
             style={[styles.emptyCard, cardSurfaceStyle]}
             testID="notifications-loading"

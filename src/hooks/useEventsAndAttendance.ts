@@ -179,6 +179,7 @@ export function useEventsAndAttendance({
   // no mutation committed after the fetch started (its data predates it).
   const lastMutationSeqRef = useRef(0);
   const eventsFetchBaselineRef = useRef(0);
+  const eventsErrorSourceRef = useRef<'fetch' | 'action' | null>(null);
   const attendanceReqIdRef = useRef(0);
   const detailPendingReqIdRef = useRef(0);
   const prevDetailPendingEventIdRef = useRef<string | null>(null);
@@ -234,6 +235,7 @@ export function useEventsAndAttendance({
       prevActorProfileIdRef.current = actor.profileId;
       lastMutationSeqRef.current = 0;
       eventsFetchBaselineRef.current = 0;
+      eventsErrorSourceRef.current = null;
       setEvents([]);
       setEventsError(null);
       setEventActionMessage(null);
@@ -251,16 +253,33 @@ export function useEventsAndAttendance({
       return;
     }
     setEvents(eventsData);
-    setEventsError(null);
   }, [eventsData, actor.profileId]);
 
   useEffect(() => {
-    if (eventsQuery.error && mountedRef.current) {
+    if (!mountedRef.current) {
+      return;
+    }
+    if (eventsQuery.error) {
+      eventsErrorSourceRef.current = 'fetch';
       setEventsError(
         getErrorMessage(eventsQuery.error, 'Failed to load events.')
       );
+      return;
     }
-  }, [eventsQuery.error]);
+    if (
+      eventsData !== undefined &&
+      eventsErrorSourceRef.current === 'fetch'
+    ) {
+      eventsErrorSourceRef.current = null;
+      setEventsError(null);
+    }
+  }, [
+    actor.profileId,
+    eventsData,
+    eventsQuery.dataUpdatedAt,
+    eventsQuery.error,
+    eventsQuery.errorUpdatedAt,
+  ]);
 
   const resolveOfflineStore =
     useCallback(async (): Promise<OfflineAttendanceStore> => {
@@ -303,6 +322,7 @@ export function useEventsAndAttendance({
       eventMutatingRef.current = true;
       if (mountedRef.current) {
         setEventMutating(true);
+        eventsErrorSourceRef.current = null;
         setEventsError(null);
       }
       try {
@@ -441,6 +461,7 @@ export function useEventsAndAttendance({
         setSelectedEventAttendance(records);
       } catch (err) {
         if (mountedRef.current && attendanceReqIdRef.current === requestId) {
+          eventsErrorSourceRef.current = 'action';
           setEventsError(
             getErrorMessage(err, 'Failed to load attendance records.')
           );
@@ -502,6 +523,7 @@ export function useEventsAndAttendance({
       return;
     }
     prevEventsViewKeyRef.current = eventsViewKey;
+    eventsErrorSourceRef.current = null;
     setEventsError(null);
     if (
       preserveActionMessageTargetKeyRef.current !== null &&
@@ -617,6 +639,7 @@ export function useEventsAndAttendance({
           }
         } catch (err) {
           if (mountedRef.current) {
+            eventsErrorSourceRef.current = 'action';
             setEventsError(
               getErrorMessage(err, 'Failed to register for event.')
             );
@@ -642,6 +665,7 @@ export function useEventsAndAttendance({
             }
           } catch {
             if (mountedRef.current) {
+              eventsErrorSourceRef.current = 'action';
               setEventsError(
                 'Registration confirmed, but failed to load meeting link. Retry loading the link below.'
               );
@@ -680,6 +704,7 @@ export function useEventsAndAttendance({
           }
         } catch (err) {
           if (mountedRef.current) {
+            eventsErrorSourceRef.current = 'action';
             setEventsError(
               getErrorMessage(
                 err,
@@ -731,6 +756,7 @@ export function useEventsAndAttendance({
           }
         } catch (err) {
           if (mountedRef.current) {
+            eventsErrorSourceRef.current = 'action';
             setEventsError(
               getErrorMessage(err, 'Failed to cancel event registration.')
             );
@@ -776,6 +802,7 @@ export function useEventsAndAttendance({
           return true;
         } catch (err) {
           if (mountedRef.current) {
+            eventsErrorSourceRef.current = 'action';
             setEventsError(getErrorMessage(err, 'Failed to create event.'));
           }
           return false;
@@ -834,6 +861,7 @@ export function useEventsAndAttendance({
           return true;
         } catch (err) {
           if (mountedRef.current) {
+            eventsErrorSourceRef.current = 'action';
             setEventsError(getErrorMessage(err, 'Failed to update event.'));
           }
           return false;
@@ -872,6 +900,7 @@ export function useEventsAndAttendance({
           });
         } catch (err) {
           if (mountedRef.current) {
+            eventsErrorSourceRef.current = 'action';
             setEventsError(
               getErrorMessage(err, 'Failed to upload event flyer.')
             );
@@ -1170,6 +1199,7 @@ export function useEventsAndAttendance({
           }
         } catch (err) {
           if (mountedRef.current) {
+            eventsErrorSourceRef.current = 'action';
             setEventsError(
               getErrorMessage(err, 'Failed to finalize auto-checkout.')
             );

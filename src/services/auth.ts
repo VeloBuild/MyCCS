@@ -241,6 +241,7 @@ export async function subscribeToSessionRevocation(
         void client.auth
           .signOut({ scope: 'local' })
           .catch(() => undefined)
+          .finally(() => clearPersistedQueryCache())
           .then(() => onRevoked());
       }
     })
@@ -601,6 +602,8 @@ export async function restoreAuthenticatedSession(
         await client.auth.signOut({ scope: 'local' });
       } catch {
         // Ignore signOut failure while clearing displaced local session.
+      } finally {
+        await clearPersistedQueryCache();
       }
       return { session: null, profile: null, sessionRevoked: true };
     }

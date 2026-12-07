@@ -35,6 +35,7 @@ export interface SaveEvaluationFormInput {
 
 export interface UseEventEvaluationFormsResult {
   form: Form | null;
+  formResolved: boolean;
   mySubmission: FormSubmission | null;
   metrics: EventEvaluationMetrics | null;
   loading: boolean;
@@ -62,9 +63,10 @@ function isStaleFormErrorMessage(message: string): boolean {
 }
 
 function isPendingFetch(
-  query: { isPending: boolean; fetchStatus: string }
+  query: { isPending: boolean; isError?: boolean },
+  enabled: boolean
 ): boolean {
-  return query.isPending && query.fetchStatus === 'fetching';
+  return enabled && query.isPending && !query.isError;
 }
 
 export function useEventEvaluationForms({
@@ -91,12 +93,13 @@ export function useEventEvaluationForms({
   activeEventIdRef.current = eventId;
   const activeProfileIdRef = useRef<string>(profileId);
   activeProfileIdRef.current = profileId;
-  // Mutation commit sequence guard: a fetch only overwrites state when no
-  // mutation committed after the fetch started (its data predates the commit).
-  const lastMutationCommitRef = useRef(0);
+  // Per-resource mutation commit sequence guards: a fetch only overwrites its
+  // own resource state when no mutation for that resource committed after the
+  // fetch started.
+  const formMutationCommitRef = useRef(0);
+  const submissionMutationCommitRef = useRef(0);
   const formFetchBaselineRef = useRef(0);
   const submissionFetchBaselineRef = useRef(0);
-  const metricsFetchBaselineRef = useRef(0);
   const errorSourceRef = useRef<'fetch' | 'mutation' | null>(null);
   const prevScopeRef = useRef<{
     eventId: string | null;
@@ -128,7 +131,7 @@ export function useEventEvaluationForms({
   const formQuery = useQuery({
     queryKey: ['evaluation-form', eventId, canManage],
     queryFn: async () => {
-      formFetchBaselineRef.current = lastMutationCommitRef.current;
+      formFetchBaselineRef.current = formMutationCommitRef.current;
       return fetchEventEvaluationForm(client!, eventId!, {
         includeInactive: canManage,
       });
@@ -137,30 +140,29 @@ export function useEventEvaluationForms({
   });
 
   const activeFormId = formQuery.data?.id ?? null;
+  const submissionEnabled =
+    hasEventScope && Boolean(activeFormId) && profileId.trim().length > 0;
+  const metricsEnabled = hasEventScope && canManage;
 
   const submissionQuery = useQuery({
     queryKey: ['evaluation-submission', eventId, profileId, activeFormId],
     queryFn: () => {
-      submissionFetchBaselineRef.current = lastMutationCommitRef.current;
+      submissionFetchBaselineRef.current = submissionMutationCommitRef.current;
       return fetchMyFormSubmission(client!, activeFormId!, profileId);
     },
-    enabled:
-      hasEventScope && Boolean(activeFormId) && profileId.trim().length > 0,
+    enabled: submissionEnabled,
   });
 
   const metricsQuery = useQuery({
     queryKey: ['evaluation-metrics', eventId],
-    queryFn: () => {
-      metricsFetchBaselineRef.current = lastMutationCommitRef.current;
-      return fetchEventEvaluationMetrics(client!, eventId!);
-    },
-    enabled: hasEventScope && canManage,
+    queryFn: () => fetchEventEvaluationMetrics(client!, eventId!),
+    enabled: metricsEnabled,
   });
 
   const reload = useCallback(async (): Promise<void> => {
     await Promise.all([
       queryClientInstance
-        .refetchQueries({ queryKey: ['evaluation-form', eventId] })
+        .refetchQueries({ queryKey: ['evaluation-form', eventId, canManage] })
         .catch(() => undefined),
       queryClientInstance
         .refetchQueries({ queryKey: ['evaluation-submission', eventId] })
@@ -169,7 +171,7 @@ export function useEventEvaluationForms({
         .refetchQueries({ queryKey: ['evaluation-metrics', eventId] })
         .catch(() => undefined),
     ]);
-  }, [eventId, queryClientInstance]);
+  }, [canManage, eventId, queryClientInstance]);
 
   const refreshMetrics = useCallback(async (): Promise<void> => {
     await queryClientInstance
@@ -190,10 +192,10 @@ export function useEventEvaluationForms({
       mutationEpochRef.current += 1;
       inFlightMutationEpochRef.current = null;
       mutatingRef.current = false;
-      lastMutationCommitRef.current = 0;
+      formMutationCommitRef.current = 0;
+      submissionMutationCommitRef.current = 0;
       formFetchBaselineRef.current = 0;
       submissionFetchBaselineRef.current = 0;
-      metricsFetchBaselineRef.current = 0;
       errorSourceRef.current = null;
       setMutating(false);
       setForm(null);
@@ -212,13 +214,13 @@ export function useEventEvaluationForms({
     mountedRef.current &&
     hasEventScope &&
     inFlightMutationEpochRef.current === null &&
-    lastMutationCommitRef.current <= formFetchBaselineRef.current;
+    formMutationCommitRef.current <= formFetchBaselineRef.current;
 
   const canApplySubmissionFetch = (): boolean =>
     mountedRef.current &&
     hasEventScope &&
     inFlightMutationEpochRef.current === null &&
-    lastMutationCommitRef.current <= submissionFetchBaselineRef.current;
+    submissionMutationCommitRef.current <= submissionFetchBaselineRef.current;
 
   const formData = formQuery.data;
   useEffect(() => {
@@ -227,7 +229,7 @@ export function useEventEvaluationForms({
     }
     setForm(formData);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formData, hasEventScope, canManage, eventId, profileId, client, mutationFinishedTick]);
+  }, [formData, formQuery.dataUpdatedAt, hasEventScope, canManage, eventId, profileId, client, mutationFinishedTick]);
 
   const submissionData = submissionQuery.data;
   useEffect(() => {
@@ -245,22 +247,18 @@ export function useEventEvaluationForms({
     }
     setMySubmission(submissionData ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formData, submissionData, hasEventScope, canManage, eventId, profileId, client, mutationFinishedTick]);
+  }, [formData, submissionData, submissionQuery.dataUpdatedAt, hasEventScope, canManage, eventId, profileId, client, mutationFinishedTick]);
 
   const metricsData = metricsQuery.data;
   useEffect(() => {
     if (!hasEventScope || !canManage || metricsData === undefined) {
       return;
     }
-    if (
-      inFlightMutationEpochRef.current === null &&
-      lastMutationCommitRef.current <= metricsFetchBaselineRef.current &&
-      mountedRef.current
-    ) {
+    if (inFlightMutationEpochRef.current === null && mountedRef.current) {
       setMetrics(metricsData);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [metricsData, hasEventScope, canManage, eventId, profileId, client, mutationFinishedTick]);
+  }, [metricsData, metricsQuery.dataUpdatedAt, hasEventScope, canManage, eventId, profileId, client, mutationFinishedTick]);
 
   // Query load failures surface as recoverable errors; mutation errors are set
   // by the mutations themselves and are never overwritten mid-flight.
@@ -388,7 +386,7 @@ export function useEventEvaluationForms({
               mutationEpochRef.current === epoch &&
               activeEventIdRef.current === targetEventId
             ) {
-              lastMutationCommitRef.current += 1;
+              formMutationCommitRef.current += 1;
               void queryClientInstance.cancelQueries({
                 queryKey: ['evaluation-form', targetEventId],
               });
@@ -398,7 +396,11 @@ export function useEventEvaluationForms({
               );
               setForm(saved);
               if (isCreating) {
+                submissionMutationCommitRef.current += 1;
                 setMySubmission(null);
+                void queryClientInstance.cancelQueries({
+                  queryKey: ['evaluation-submission', targetEventId, profileId],
+                });
                 void queryClientInstance.invalidateQueries({
                   queryKey: ['evaluation-submission', targetEventId, profileId],
                 });
@@ -472,7 +474,7 @@ export function useEventEvaluationForms({
               mutationEpochRef.current === epoch &&
               activeEventIdRef.current === targetEventId
             ) {
-              lastMutationCommitRef.current += 1;
+              submissionMutationCommitRef.current += 1;
               void queryClientInstance.cancelQueries({
                 queryKey: [
                   'evaluation-submission',
@@ -524,14 +526,17 @@ export function useEventEvaluationForms({
     [eventId, profileId, queryClientInstance, reload, runMutation]
   );
 
+  const formResolved = hasEventScope && formQuery.data !== undefined;
+
   return {
     form: hasEventScope ? form : null,
+    formResolved,
     mySubmission: hasEventScope ? mySubmission : null,
     metrics: hasEventScope && canManage ? metrics : null,
     loading:
-      isPendingFetch(formQuery) ||
-      isPendingFetch(submissionQuery) ||
-      isPendingFetch(metricsQuery),
+      isPendingFetch(formQuery, hasEventScope) ||
+      isPendingFetch(submissionQuery, submissionEnabled) ||
+      isPendingFetch(metricsQuery, metricsEnabled),
     mutating,
     errorMessage,
     actionMessage,

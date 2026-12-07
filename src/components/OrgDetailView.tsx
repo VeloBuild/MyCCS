@@ -61,6 +61,7 @@ import { resolveMembershipBadge } from './OrgDirectoryView';
 
 export interface OrgMembershipFormsBinding {
   form: Form | null;
+  formResolved?: boolean;
   mySubmission: FormSubmission | null;
   applications: readonly OrgMembershipApplication[];
   loading: boolean;
@@ -1100,6 +1101,46 @@ export function OrgDetailView({
                   </Text>
                 ) : null}
               </View>
+            ) : membershipForms.formResolved === false ? (
+              <View style={styles.formStack} testID="org-apply-unresolved">
+                <Text
+                  style={[styles.sectionHeading, { color: colors.inkPrimary }]}
+                >
+                  Application Form Unavailable
+                </Text>
+                <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
+                  Could not verify whether this organization requires an application form. Retry when connected.
+                </Text>
+                {membershipForms.errorMessage ? (
+                  <Text
+                    style={[styles.errorText, { color: colors.absentCrimson }]}
+                    accessibilityRole="alert"
+                    testID="org-apply-error"
+                  >
+                    {membershipForms.errorMessage}
+                  </Text>
+                ) : null}
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.secondaryButton,
+                    secondaryBtnThemeStyle,
+                    pressed && styles.pressed,
+                  ]}
+                  onPress={() => void membershipForms.onReload()}
+                  accessibilityRole="button"
+                  accessibilityLabel="Retry loading application form"
+                  testID="org-apply-retry"
+                >
+                  <Text
+                    style={[
+                      styles.secondaryButtonText,
+                      { color: colors.inkPrimary },
+                    ]}
+                  >
+                    Retry
+                  </Text>
+                </Pressable>
+              </View>
             ) : (
               <View style={styles.formStack}>
                 <Text
@@ -1165,6 +1206,44 @@ export function OrgDetailView({
               <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
                 Loading membership form...
               </Text>
+            ) : membershipForms.formResolved === false && orgForm === null ? (
+              <View
+                style={styles.formStack}
+                testID="org-membership-form-unresolved"
+              >
+                <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
+                  Unable to load the current membership form while offline. Retry when connected before creating a new form.
+                </Text>
+                {membershipForms.errorMessage ? (
+                  <Text
+                    style={[styles.errorText, { color: colors.absentCrimson }]}
+                    accessibilityRole="alert"
+                    testID="org-membership-form-error"
+                  >
+                    {membershipForms.errorMessage}
+                  </Text>
+                ) : null}
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.secondaryButton,
+                    secondaryBtnThemeStyle,
+                    pressed && styles.pressed,
+                  ]}
+                  onPress={() => void membershipForms.onReload()}
+                  accessibilityRole="button"
+                  accessibilityLabel="Retry loading membership form"
+                  testID="org-membership-form-retry"
+                >
+                  <Text
+                    style={[
+                      styles.secondaryButtonText,
+                      { color: colors.inkPrimary },
+                    ]}
+                  >
+                    Retry
+                  </Text>
+                </Pressable>
+              </View>
             ) : (
               <ConditionalFormBuilder
                 key={orgForm?.id ?? `new-org-form-${organization.id}`}

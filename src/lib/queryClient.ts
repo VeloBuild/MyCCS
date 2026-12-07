@@ -4,6 +4,7 @@ import type { PersistedClient } from '@tanstack/query-persist-client-core';
 import { defaultShouldDehydrateQuery, QueryClient } from '@tanstack/react-query';
 
 export const QUERY_CACHE_STORAGE_KEY = 'MYCCS_QUERY_CACHE';
+export const QUERY_CACHE_WIPED_AT_KEY = 'MYCCS_QUERY_CACHE_WIPED_AT';
 export const QUERY_CACHE_BUSTER = 'client-query-cache-v1';
 export const QUERY_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
@@ -14,6 +15,7 @@ const SENSITIVE_QUERY_KEY_PREFIXES = new Set([
   'membership-applications',
   'form-submission',
   'evaluation-submission',
+  'evaluation-metrics',
 ]);
 
 // shortcut: corrupt persisted JSON degrades to a cold fetch; no repair attempted, replace when payload shapes grow
@@ -44,11 +46,13 @@ export function createAppQueryClient(): QueryClient {
 export const queryClient = createAppQueryClient();
 
 // Monotonic generation barrier prevents a throttled or in-flight AsyncStorage
-// write (or an overlapping startup restore) from resurrecting a previous
-// account's cache after sign-out.
+// write (or an overlapping startup restore/hydrate) from resurrecting a
+// previous account's cache after sign-out.
 let persistGeneration = 0;
 let clearingCache = false;
 let clearFailed = false;
+let activeRestoreGeneration: number | null = null;
+let activeRestorePromise: Promise<unknown> | null = null;
 const payloadGeneration = new WeakMap<PersistedClient, number>();
 let activeWriteGeneration = 0;
 
@@ -97,25 +101,67 @@ export const asyncStoragePersister = {
   },
   restoreClient: async () => {
     const gen = persistGeneration;
-    if (clearFailed) {
-      try {
-        await basePersister.removeClient();
-        clearFailed = false;
-      } catch {
-        // Leave clearFailed set so we never hydrate a stale account snapshot.
+    activeRestoreGeneration = gen;
+    const run = (async () => {
+      if (clearFailed) {
+        try {
+          await basePersister.removeClient();
+          await AsyncStorage.removeItem(QUERY_CACHE_WIPED_AT_KEY).catch(
+            () => undefined
+          );
+          clearFailed = false;
+        } catch {
+          // Leave clearFailed set so we never hydrate a stale account snapshot.
+        }
+        return undefined;
       }
-      return undefined;
+
+      const [restored, wipedAtRaw] = await Promise.all([
+        basePersister.restoreClient(),
+        AsyncStorage.getItem(QUERY_CACHE_WIPED_AT_KEY).catch(() => null),
+      ]);
+
+      if (gen !== persistGeneration || clearFailed) {
+        return undefined;
+      }
+
+      if (wipedAtRaw !== null) {
+        const wipedAt = Number(wipedAtRaw);
+        const restoredTs =
+          typeof restored?.timestamp === 'number' ? restored.timestamp : 0;
+        if (!Number.isFinite(wipedAt) || restoredTs <= wipedAt) {
+          try {
+            await basePersister.removeClient();
+          } catch {
+            clearFailed = true;
+          }
+          if (!clearFailed) {
+            await AsyncStorage.removeItem(QUERY_CACHE_WIPED_AT_KEY).catch(
+              () => undefined
+            );
+          }
+          return undefined;
+        }
+      }
+
+      return restored;
+    })();
+    activeRestorePromise = run;
+    try {
+      return await run;
+    } finally {
+      if (activeRestorePromise === run) {
+        activeRestorePromise = null;
+      }
     }
-    const restored = await basePersister.restoreClient();
-    if (gen !== persistGeneration || clearFailed) {
-      return undefined;
-    }
-    return restored;
   },
   removeClient: async () => {
     persistGeneration += 1;
     try {
       await basePersister.removeClient();
+      await AsyncStorage.removeItem(QUERY_CACHE_WIPED_AT_KEY).catch(
+        () => undefined
+      );
       clearFailed = false;
     } catch (err) {
       clearFailed = true;
@@ -124,19 +170,59 @@ export const asyncStoragePersister = {
   },
 };
 
+export function onQueryCacheHydrated(): void {
+  if (
+    activeRestoreGeneration !== null &&
+    activeRestoreGeneration !== persistGeneration
+  ) {
+    clearingCache = true;
+    try {
+      queryClient.clear();
+    } finally {
+      clearingCache = false;
+    }
+  }
+  activeRestoreGeneration = null;
+}
+
 export async function clearPersistedQueryCache(): Promise<void> {
   persistGeneration += 1;
+  const wipedAt = String(Date.now());
   clearingCache = true;
   try {
     queryClient.clear();
   } finally {
     clearingCache = false;
   }
+
+  // If a startup disk restore is currently in flight, wait for it to settle
+  // and clear memory again so a late microtask hydration cannot repopulate it.
+  if (activeRestorePromise) {
+    await activeRestorePromise.catch(() => undefined);
+    clearingCache = true;
+    try {
+      queryClient.clear();
+    } finally {
+      clearingCache = false;
+    }
+  }
+
   try {
     await basePersister.removeClient();
+    await AsyncStorage.removeItem(QUERY_CACHE_WIPED_AT_KEY).catch(
+      () => undefined
+    );
     clearFailed = false;
   } catch {
     clearFailed = true;
+    // Persist a wipe tombstone and overwrite fallback so a failed deletion
+    // still rejects the stale snapshot across an app restart.
+    await AsyncStorage.setItem(QUERY_CACHE_WIPED_AT_KEY, wipedAt).catch(
+      () => undefined
+    );
+    await AsyncStorage.setItem(QUERY_CACHE_STORAGE_KEY, '').catch(
+      () => undefined
+    );
   }
 }
 

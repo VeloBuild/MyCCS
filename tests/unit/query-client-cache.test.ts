@@ -7,6 +7,7 @@ import { QueryClient } from '@tanstack/react-query';
 
 import {
   QUERY_CACHE_STORAGE_KEY,
+  QUERY_CACHE_WIPED_AT_KEY,
   QUERY_CACHE_BUSTER,
   QUERY_CACHE_MAX_AGE_MS,
   asyncStoragePersister,
@@ -150,5 +151,54 @@ describe('client query cache persistence', () => {
     expect(raw).not.toContain('GMX-SECRET-9999');
     expect(raw).not.toContain('cert-keys');
     expect(raw).toContain('CCS Department');
+  });
+
+  it('excludes evaluation-metrics containing free-text answers from AsyncStorage persistence', async () => {
+    const source = trackedClient();
+    source.setQueryData(QUERY_KEY, { title: 'CCS Department' });
+    source.setQueryData(['evaluation-metrics', 'event-1'], {
+      event_id: 'event-1',
+      fields: [
+        {
+          id: 'q1',
+          type: 'short_text',
+          responses: ['Juan Dela Cruz - private feedback'],
+        },
+      ],
+    });
+
+    await persistQueryClientSave({
+      queryClient: source,
+      persister: asyncStoragePersister,
+      buster: QUERY_CACHE_BUSTER,
+      dehydrateOptions: persistOptions.dehydrateOptions,
+    });
+
+    const raw = await AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY);
+    expect(raw).not.toBeNull();
+    expect(raw).not.toContain('Juan Dela Cruz');
+    expect(raw).not.toContain('evaluation-metrics');
+    expect(raw).toContain('CCS Department');
+  });
+
+  it('rejects a persisted snapshot older than a wipe tombstone on restore', async () => {
+    await seedPersistedCache();
+    await AsyncStorage.setItem(
+      QUERY_CACHE_WIPED_AT_KEY,
+      String(Date.now() + 60_000)
+    );
+
+    const restored = trackedClient();
+    await persistQueryClientRestore({
+      queryClient: restored,
+      persister: asyncStoragePersister,
+      maxAge: QUERY_CACHE_MAX_AGE_MS,
+      buster: QUERY_CACHE_BUSTER,
+    });
+
+    expect(restored.getQueryData(QUERY_KEY)).toBeUndefined();
+    await expect(
+      AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)
+    ).resolves.toBeNull();
   });
 });

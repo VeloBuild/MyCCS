@@ -56,6 +56,7 @@ async function seedCache(): Promise<void> {
 
 describe('sign-out cache invalidation', () => {
   afterEach(() => {
+    jest.restoreAllMocks();
     queryClient.clear();
   });
 
@@ -114,6 +115,47 @@ describe('sign-out cache invalidation', () => {
     releaseDelayedWrite();
     await pendingPersist;
 
+    await expect(
+      AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)
+    ).resolves.toBeNull();
+  });
+
+  it('awaits AsyncStorage cache removal before signOutCurrentSession resolves', async () => {
+    await seedCache();
+
+    let releaseRemove!: () => void;
+    let removeStartedResolve!: () => void;
+    const removeStarted = new Promise<void>((resolve) => {
+      removeStartedResolve = resolve;
+    });
+    const originalRemoveItem = AsyncStorage.removeItem;
+    const removeSpy = jest
+      .spyOn(AsyncStorage, 'removeItem')
+      .mockImplementation(async (key: string) => {
+        if (key === QUERY_CACHE_STORAGE_KEY) {
+          removeStartedResolve();
+          await new Promise<void>((resolve) => {
+            releaseRemove = resolve;
+          });
+        }
+        return originalRemoveItem(key);
+      });
+
+    const client = clientWithSignOut(() => Promise.resolve({ error: null }));
+    let signOutResolved = false;
+    const signOutPromise = signOutCurrentSession(client).then(() => {
+      signOutResolved = true;
+    });
+
+    await removeStarted;
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(signOutResolved).toBe(false);
+
+    releaseRemove();
+    await expect(signOutPromise).resolves.toBeUndefined();
+    expect(signOutResolved).toBe(true);
+    expect(removeSpy).toHaveBeenCalledWith(QUERY_CACHE_STORAGE_KEY);
     await expect(
       AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)
     ).resolves.toBeNull();

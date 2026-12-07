@@ -37,7 +37,10 @@ import {
 } from '../../src/components/DepartmentAboutView';
 import { OrgDetailView } from '../../src/components/OrgDetailView';
 import * as supabaseLib from '../../src/lib/supabase';
-import { MyCcsHubScreen } from '../../src/screens/MyCcsHubScreen';
+import {
+  getHubSnapshotQueryKey,
+  MyCcsHubScreen,
+} from '../../src/screens/MyCcsHubScreen';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createTrackedQueryClient } from './query-test-utils';
 
@@ -2824,8 +2827,10 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
     });
 
     it('guards async races: overlapping refreshHub, rapid double-tap publish, tab switch during save, org switch draft reset, and mid-upload unmount (Findings 9, 13, 14, 17)', async () => {
-      // Overlapping refreshes coalesce into a single in-flight snapshot fetch
-      // (React Query single-flight); the latest resolved data wins.
+      // Cached-first + single-flight: seed a cached hub snapshot before render,
+      // hold the first network response with a deferred, assert cached content
+      // renders immediately before network settles, then coalesce overlapping
+      // pull-to-refresh calls into the single in-flight fetch.
       const gatedFetch = createDeferred<{
         data: Announcement[] | null;
         error: { message: string } | null;
@@ -2836,8 +2841,25 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
         departmentInfo: SAMPLE_DEPT,
         organizations: [SAMPLE_ORG_A],
         memberships: [],
-        announcements: [SAMPLE_ANNOUNCEMENTS[0]],
+        announcements: [],
+        onFetchAnnouncements: () => {
+          feedFetchCount += 1;
+          return gatedFetch.promise;
+        },
       });
+
+      hubClient.setQueryData(
+        getHubSnapshotQueryKey(ADMIN_ID, singleMock.client),
+        {
+          snapshot: {
+            departmentInfo: SAMPLE_DEPT,
+            organizations: [SAMPLE_ORG_A],
+            memberships: [],
+            announcements: [SAMPLE_ANNOUNCEMENTS[0]],
+          },
+          startSeqs: { org: 0, dept: 0, ann: 0, membership: 0 },
+        }
+      );
 
       const screen = await render(
         createElement(HubUnderTest, {
@@ -2850,14 +2872,14 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
         })
       );
 
+      // Cached announcement must render BEFORE the first network fetch resolves.
       await waitFor(() => {
         expect(screen.getByTestId('announcements-feed-view')).toBeTruthy();
+        expect(
+          screen.getByTestId(`announcement-item-${ANN_DEPT_ACTIVE_ID}`)
+        ).toBeTruthy();
       });
-
-      singleMock.state.onFetchAnnouncements = () => {
-        feedFetchCount += 1;
-        return gatedFetch.promise;
-      };
+      expect(feedFetchCount).toBe(1);
 
       await act(async () => {
         screen
@@ -2876,6 +2898,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
         id: ANN_NEW_ID,
         title: 'Fresh Snapshot Notice',
       };
+      singleMock.state.announcements = [newerNotice];
       await act(async () => {
         gatedFetch.resolve({ data: [newerNotice], error: null });
       });
@@ -2883,6 +2906,7 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
         expect(screen.getByTestId(`announcement-item-${ANN_NEW_ID}`)).toBeTruthy();
       });
       expect(feedFetchCount).toBe(1);
+      singleMock.state.onFetchAnnouncements = undefined;
 
       const publishDeferred = createDeferred<{
         data: Announcement | null;
@@ -4068,6 +4092,102 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       expect(screen.getByTestId('org-detail-cover-image').props.source).toEqual({
         uri: serverNewCover,
       });
+    });
+
+    it('preserves saved department title on remount when an earlier mount has a late hub snapshot resolution', async () => {
+      const mount1RefreshDeferred =
+        createDeferred<DeptOrgQueryResult<Announcement[]>>();
+
+      const { client, state } = createMockDeptOrgClient({
+        departmentInfo: SAMPLE_DEPT,
+        organizations: [],
+        memberships: [],
+        announcements: [],
+      });
+
+      const mount1 = await render(
+        createElement(HubUnderTest, {
+          profile: ADMIN_PROFILE,
+          busy: false,
+          errorMessage: null,
+          onSignOut: jest.fn(),
+          deptOrgClient: client,
+          now: NOW,
+        })
+      );
+
+      await waitFor(() => {
+        expect(mount1.getByTestId('announcements-empty')).toBeTruthy();
+      });
+
+      // Perform a department save in mount 1 so mount 1's deptMutationSeqRef
+      // advances to 1 before starting a pending hub refresh.
+      await fireEvent.press(mount1.getByTestId('tab-orgs'));
+      await fireEvent.press(mount1.getByTestId('open-department-button'));
+      await fireEvent.press(mount1.getByTestId('dept-edit-button'));
+      await fireEvent.changeText(
+        mount1.getByTestId('dept-edit-title-input'),
+        'Mount 1 Stale Title'
+      );
+      await fireEvent.press(mount1.getByTestId('dept-save-button'));
+      await waitFor(() => {
+        expect(mount1.getByTestId('department-title').props.children).toBe(
+          'Mount 1 Stale Title'
+        );
+      });
+
+      // Start a pending hub read on mount 1 whose fetchDepartmentInfo captures
+      // 'Mount 1 Stale Title' and startSeqs.dept = 1, while announcements stay pending.
+      await fireEvent.press(mount1.getByTestId('tab-feed'));
+      state.onFetchAnnouncements = () => mount1RefreshDeferred.promise;
+      await act(async () => {
+        mount1
+          .getByTestId('announcements-feed-view')
+          .props.refreshControl.props.onRefresh();
+      });
+
+      // Unmount mount 1 (simulating session revocation) while its read is still pending.
+      await mount1.unmount();
+
+      // Re-sign in on mount 2 with normal reads and save a new department title.
+      state.onFetchAnnouncements = undefined;
+      const mount2 = await render(
+        createElement(HubUnderTest, {
+          profile: ADMIN_PROFILE,
+          busy: false,
+          errorMessage: null,
+          onSignOut: jest.fn(),
+          deptOrgClient: client,
+          now: NOW,
+        })
+      );
+
+      await waitFor(() => {
+        expect(mount2.getByTestId('announcements-empty')).toBeTruthy();
+      });
+
+      await fireEvent.press(mount2.getByTestId('tab-orgs'));
+      await fireEvent.press(mount2.getByTestId('open-department-button'));
+      await fireEvent.press(mount2.getByTestId('dept-edit-button'));
+      await fireEvent.changeText(
+        mount2.getByTestId('dept-edit-title-input'),
+        'Mount 2 Saved Title'
+      );
+      await fireEvent.press(mount2.getByTestId('dept-save-button'));
+      await waitFor(() => {
+        expect(mount2.getByTestId('department-title').props.children).toBe(
+          'Mount 2 Saved Title'
+        );
+      });
+
+      // Resolve mount 1's late hub read after mount 2's save has committed.
+      await act(async () => {
+        mount1RefreshDeferred.resolve({ data: [], error: null });
+      });
+
+      expect(mount2.getByTestId('department-title').props.children).toBe(
+        'Mount 2 Saved Title'
+      );
     });
   });
 });

@@ -40,6 +40,7 @@ export interface SaveMembershipFormInput {
 
 export interface UseOrgMembershipFormsResult {
   form: Form | null;
+  formResolved: boolean;
   mySubmission: FormSubmission | null;
   applications: OrgMembershipApplication[];
   loading: boolean;
@@ -76,10 +77,23 @@ function isStaleReviewErrorMessage(message: string): boolean {
   );
 }
 
+const APPLICATION_STATUS_FILTERS: ReadonlyArray<OrgMembershipStatus> = [
+  'pending',
+  'approved',
+  'rejected',
+];
+
+function getApplicationsStatusKey(
+  status: OrgMembershipStatus | undefined
+): string {
+  return status ?? 'all';
+}
+
 function isPendingFetch(
-  query: { isPending: boolean; fetchStatus: string }
+  query: { isPending: boolean; isError?: boolean },
+  enabled: boolean
 ): boolean {
-  return query.isPending && query.fetchStatus === 'fetching';
+  return enabled && query.isPending && !query.isError;
 }
 
 export function useOrgMembershipForms({
@@ -102,17 +116,24 @@ export function useOrgMembershipForms({
   const [applicationsStatus, setApplicationsStatus] = useState<
     OrgMembershipStatus | undefined
   >('pending');
+  const applicationsStatusRef = useRef<OrgMembershipStatus | undefined>(
+    applicationsStatus
+  );
+  applicationsStatusRef.current = applicationsStatus;
 
   const mountedRef = useRef(true);
   const mutatingRef = useRef(false);
   const mutationEpochRef = useRef(0);
   const inFlightMutationEpochRef = useRef<number | null>(null);
-  // Mutation commit sequence guard: a fetch only overwrites state when no
-  // mutation committed after the fetch started (its data predates the commit).
-  const lastMutationCommitRef = useRef(0);
+  // Per-resource mutation commit sequence guards: a fetch only overwrites its
+  // own resource state when no mutation for that resource committed after the
+  // fetch started.
+  const formMutationCommitRef = useRef(0);
+  const submissionMutationCommitRef = useRef(0);
+  const applicationsMutationCommitRef = useRef<Record<string, number>>({});
   const formFetchBaselineRef = useRef(0);
   const submissionFetchBaselineRef = useRef(0);
-  const applicationsFetchBaselineRef = useRef(0);
+  const applicationsFetchBaselineRef = useRef<Record<string, number>>({});
   const errorSourceRef = useRef<'fetch' | 'mutation' | null>(null);
   const activeOrgIdRef = useRef<string | null>(organizationId);
   activeOrgIdRef.current = organizationId;
@@ -122,7 +143,8 @@ export function useOrgMembershipForms({
     organizationId: string | null;
     profileId: string;
     client: FormsSupabaseClient | null;
-  }>({ organizationId, profileId, client });
+    canManage: boolean;
+  }>({ organizationId, profileId, client, canManage });
   const formRef = useRef<Form | null>(form);
   formRef.current = form;
   const applicationsRef = useRef<OrgMembershipApplication[]>(applications);
@@ -151,7 +173,7 @@ export function useOrgMembershipForms({
   const formQuery = useQuery({
     queryKey: ['membership-form', organizationId, canManage],
     queryFn: async () => {
-      formFetchBaselineRef.current = lastMutationCommitRef.current;
+      formFetchBaselineRef.current = formMutationCommitRef.current;
       return fetchOrgMembershipForm(client!, organizationId!, {
         includeInactive: canManage,
       });
@@ -159,18 +181,25 @@ export function useOrgMembershipForms({
     enabled: hasOrgScope,
   });
 
+  const formResolved = hasOrgScope && formQuery.data !== undefined;
+  const formResolvedRef = useRef(formResolved);
+  formResolvedRef.current = formResolved;
+
   const activeFormId = formQuery.data?.id ?? null;
+  const submissionEnabled =
+    hasOrgScope && Boolean(activeFormId) && profileId.trim().length > 0;
+  const applicationsEnabled = hasOrgScope && canManage;
 
   const submissionQuery = useQuery({
     queryKey: ['form-submission', organizationId, profileId, activeFormId],
     queryFn: () => {
-      submissionFetchBaselineRef.current = lastMutationCommitRef.current;
+      submissionFetchBaselineRef.current = submissionMutationCommitRef.current;
       return fetchMyFormSubmission(client!, activeFormId!, profileId);
     },
-    enabled:
-      hasOrgScope && Boolean(activeFormId) && profileId.trim().length > 0,
+    enabled: submissionEnabled,
   });
 
+  const applicationsStatusKey = getApplicationsStatusKey(applicationsStatus);
   const applicationsQuery = useQuery({
     queryKey: [
       'membership-applications',
@@ -179,33 +208,34 @@ export function useOrgMembershipForms({
       applicationsStatus,
     ],
     queryFn: () => {
-      applicationsFetchBaselineRef.current = lastMutationCommitRef.current;
+      applicationsFetchBaselineRef.current[applicationsStatusKey] =
+        applicationsMutationCommitRef.current[applicationsStatusKey] ?? 0;
       return listOrgMembershipApplications(
         client!,
         organizationId!,
         applicationsStatus
       );
     },
-    enabled: hasOrgScope && canManage,
+    enabled: applicationsEnabled,
   });
 
   // A mutation in flight owns the states; a fetch that started before a
-  // committed mutation predates it and must not clobber the committed value.
+  // committed mutation for the same resource must not clobber the commit.
   const canApplyFormFetch = (): boolean =>
     mountedRef.current &&
     inFlightMutationEpochRef.current === null &&
-    lastMutationCommitRef.current <= formFetchBaselineRef.current;
+    formMutationCommitRef.current <= formFetchBaselineRef.current;
 
   const canApplySubmissionFetch = (): boolean =>
     mountedRef.current &&
     inFlightMutationEpochRef.current === null &&
-    lastMutationCommitRef.current <= submissionFetchBaselineRef.current;
+    submissionMutationCommitRef.current <= submissionFetchBaselineRef.current;
 
   const reload = useCallback(async (): Promise<void> => {
     await Promise.all([
       queryClientInstance
         .refetchQueries({
-          queryKey: ['membership-form', organizationId],
+          queryKey: ['membership-form', organizationId, canManage],
           type: 'active',
         })
         .catch(() => undefined),
@@ -222,23 +252,27 @@ export function useOrgMembershipForms({
         })
         .catch(() => undefined),
     ]);
-  }, [organizationId, profileId, queryClientInstance]);
+  }, [canManage, organizationId, profileId, queryClientInstance]);
 
   useEffect(() => {
     const scopeChanged =
       prevScopeRef.current.organizationId !== organizationId ||
       prevScopeRef.current.profileId !== profileId ||
-      prevScopeRef.current.client !== client;
+      prevScopeRef.current.client !== client ||
+      prevScopeRef.current.canManage !== canManage;
     if (scopeChanged) {
-      prevScopeRef.current = { organizationId, profileId, client };
+      prevScopeRef.current = { organizationId, profileId, client, canManage };
       mutationEpochRef.current += 1;
       inFlightMutationEpochRef.current = null;
       mutatingRef.current = false;
-      lastMutationCommitRef.current = 0;
+      formMutationCommitRef.current = 0;
+      submissionMutationCommitRef.current = 0;
+      applicationsMutationCommitRef.current = {};
       formFetchBaselineRef.current = 0;
       submissionFetchBaselineRef.current = 0;
-      applicationsFetchBaselineRef.current = 0;
+      applicationsFetchBaselineRef.current = {};
       errorSourceRef.current = null;
+      applicationsStatusRef.current = 'pending';
       setApplicationsStatus('pending');
       setMutating(false);
       setForm(null);
@@ -249,13 +283,7 @@ export function useOrgMembershipForms({
       setFieldErrors({});
     }
     void reload();
-  }, [client, organizationId, profileId, reload]);
-
-  useEffect(() => {
-    if (!canManage) {
-      setApplications([]);
-    }
-  }, [canManage]);
+  }, [canManage, client, organizationId, profileId, reload]);
 
   const formData = formQuery.data;
   useEffect(() => {
@@ -264,7 +292,7 @@ export function useOrgMembershipForms({
     }
     setForm(formData);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formData, hasOrgScope, organizationId, profileId, client, mutationFinishedTick]);
+  }, [formData, formQuery.dataUpdatedAt, hasOrgScope, canManage, organizationId, profileId, client, mutationFinishedTick]);
 
   const submissionData = submissionQuery.data;
   useEffect(() => {
@@ -282,22 +310,26 @@ export function useOrgMembershipForms({
     }
     setMySubmission(submissionData ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formData, submissionData, hasOrgScope, organizationId, profileId, client, mutationFinishedTick]);
+  }, [formData, submissionData, submissionQuery.dataUpdatedAt, hasOrgScope, canManage, organizationId, profileId, client, mutationFinishedTick]);
 
   const applicationsData = applicationsQuery.data;
   useEffect(() => {
     if (!hasOrgScope || !canManage || applicationsData === undefined) {
       return;
     }
+    const commitSeq =
+      applicationsMutationCommitRef.current[applicationsStatusKey] ?? 0;
+    const fetchBaseline =
+      applicationsFetchBaselineRef.current[applicationsStatusKey] ?? 0;
     if (
       inFlightMutationEpochRef.current === null &&
-      lastMutationCommitRef.current <= applicationsFetchBaselineRef.current &&
+      commitSeq <= fetchBaseline &&
       mountedRef.current
     ) {
       setApplications(applicationsData);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [applicationsData, hasOrgScope, canManage, organizationId, profileId, client, mutationFinishedTick]);
+  }, [applicationsData, applicationsQuery.dataUpdatedAt, applicationsStatusKey, hasOrgScope, canManage, organizationId, profileId, client, mutationFinishedTick]);
 
   // Query load failures surface as recoverable errors; mutation errors are set
   // by the mutations themselves and are never overwritten mid-flight.
@@ -347,10 +379,12 @@ export function useOrgMembershipForms({
 
   const loadApplications = useCallback(
     async (status?: OrgMembershipStatus): Promise<void> => {
+      applicationsStatusRef.current = status;
       setApplicationsStatus(status);
       if (!hasOrgScope || !canManage || !client || !organizationId) {
         return;
       }
+      const statusKey = getApplicationsStatusKey(status);
       await queryClientInstance
         .fetchQuery({
           queryKey: [
@@ -360,8 +394,8 @@ export function useOrgMembershipForms({
             status,
           ],
           queryFn: () => {
-            applicationsFetchBaselineRef.current =
-              lastMutationCommitRef.current;
+            applicationsFetchBaselineRef.current[statusKey] =
+              applicationsMutationCommitRef.current[statusKey] ?? 0;
             return listOrgMembershipApplications(
               client,
               organizationId,
@@ -449,7 +483,7 @@ export function useOrgMembershipForms({
               mutationEpochRef.current === epoch &&
               activeOrgIdRef.current === targetOrgId
             ) {
-              lastMutationCommitRef.current += 1;
+              formMutationCommitRef.current += 1;
               void queryClientInstance.cancelQueries({
                 queryKey: ['membership-form', targetOrgId],
               });
@@ -459,7 +493,11 @@ export function useOrgMembershipForms({
               );
               setForm(saved);
               if (isCreating) {
+                submissionMutationCommitRef.current += 1;
                 setMySubmission(null);
+                void queryClientInstance.cancelQueries({
+                  queryKey: ['form-submission', targetOrgId, profileId],
+                });
                 void queryClientInstance.invalidateQueries({
                   queryKey: ['form-submission', targetOrgId, profileId],
                 });
@@ -507,6 +545,12 @@ export function useOrgMembershipForms({
             currentForm && currentForm.is_active ? currentForm : null;
 
           try {
+            if (!formResolvedRef.current) {
+              throw new Error(
+                'Unable to verify membership application requirements right now. Please try again when connected.'
+              );
+            }
+
             const result = await submitOrgMembershipApplication(activeClient, {
               organizationId: targetOrgId,
               form: activeForm,
@@ -518,7 +562,7 @@ export function useOrgMembershipForms({
               mutationEpochRef.current === epoch &&
               activeOrgIdRef.current === targetOrgId
             ) {
-              lastMutationCommitRef.current += 1;
+              submissionMutationCommitRef.current += 1;
               if (activeForm) {
                 void queryClientInstance.cancelQueries({
                   queryKey: [
@@ -593,26 +637,75 @@ export function useOrgMembershipForms({
               mutationEpochRef.current === epoch &&
               activeOrgIdRef.current === targetOrgId
             ) {
-              lastMutationCommitRef.current += 1;
-              void queryClientInstance.cancelQueries({
-                queryKey: ['membership-applications', targetOrgId],
-              });
+              const selectedStatus = applicationsStatusRef.current;
+              const nextStatus = result.membership.status;
+              const priorStatus = entry?.status ?? 'pending';
               const updateRow = (rows: OrgMembershipApplication[]) =>
                 rows.map((item) =>
                   item.membershipId === membershipId
-                    ? { ...item, status: result.membership.status }
+                    ? { ...item, status: nextStatus }
                     : item
                 );
+              const removeRow = (rows: OrgMembershipApplication[]) =>
+                rows.filter((item) => item.membershipId !== membershipId);
+
               setApplications(updateRow);
-              queryClientInstance.setQueryData<OrgMembershipApplication[]>(
-                [
+
+              for (const statusFilter of APPLICATION_STATUS_FILTERS) {
+                const statusQueryKey = [
                   'membership-applications',
                   targetOrgId,
                   profileId,
-                  applicationsStatus,
-                ],
+                  statusFilter,
+                ] as const;
+                if (statusFilter === nextStatus) {
+                  void queryClientInstance.invalidateQueries({
+                    queryKey: statusQueryKey,
+                  });
+                } else {
+                  if (statusFilter !== selectedStatus) {
+                    void queryClientInstance.cancelQueries({
+                      queryKey: statusQueryKey,
+                    });
+                  }
+                  if (statusFilter === priorStatus) {
+                    const key = getApplicationsStatusKey(statusFilter);
+                    applicationsMutationCommitRef.current[key] =
+                      (applicationsMutationCommitRef.current[key] ?? 0) + 1;
+                  }
+                  queryClientInstance.setQueryData<OrgMembershipApplication[]>(
+                    statusQueryKey,
+                    (existing) => (existing ? removeRow(existing) : existing)
+                  );
+                }
+              }
+
+              const allStatusQueryKey = [
+                'membership-applications',
+                targetOrgId,
+                profileId,
+                undefined,
+              ] as const;
+              if (selectedStatus !== undefined) {
+                void queryClientInstance.cancelQueries({
+                  queryKey: allStatusQueryKey,
+                });
+              }
+              queryClientInstance.setQueryData<OrgMembershipApplication[]>(
+                allStatusQueryKey,
                 (existing) => (existing ? updateRow(existing) : existing)
               );
+              if (
+                selectedStatus === undefined &&
+                queryClientInstance.isFetching({
+                  queryKey: allStatusQueryKey,
+                }) > 0
+              ) {
+                void queryClientInstance.invalidateQueries({
+                  queryKey: allStatusQueryKey,
+                });
+              }
+
               setActionMessage(
                 status === 'approved'
                   ? 'Membership application approved.'
@@ -634,7 +727,7 @@ export function useOrgMembershipForms({
               errorSourceRef.current = 'mutation';
               setErrorMessage(message);
               if (isStaleReviewErrorMessage(message)) {
-                void loadApplications(applicationsStatus);
+                void loadApplications(applicationsStatusRef.current);
               }
             }
             return false;
@@ -645,9 +738,9 @@ export function useOrgMembershipForms({
       return outcome.acquired ? outcome.value : false;
     },
     [
-      applicationsStatus,
       loadApplications,
       organizationId,
+      profileId,
       queryClientInstance,
       runMutation,
     ]
@@ -655,12 +748,13 @@ export function useOrgMembershipForms({
 
   return {
     form: hasOrgScope ? form : null,
+    formResolved,
     mySubmission: hasOrgScope ? mySubmission : null,
     applications: hasOrgScope && canManage ? applications : [],
     loading:
-      isPendingFetch(formQuery) ||
-      isPendingFetch(submissionQuery) ||
-      isPendingFetch(applicationsQuery),
+      isPendingFetch(formQuery, hasOrgScope) ||
+      isPendingFetch(submissionQuery, submissionEnabled) ||
+      isPendingFetch(applicationsQuery, applicationsEnabled),
     mutating,
     errorMessage,
     actionMessage,
