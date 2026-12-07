@@ -412,13 +412,13 @@ export function MyCcsHubScreen({
     Record<string, Array<{ seq: number; post: Announcement }>>
   >({});
   const acknowledgedHubPostsRef = useRef<
-    Array<{ seq: number; post: Announcement }>
+    Array<{ seq: number; post: Announcement; scopeKey: string }>
   >([]);
   const suppressedPostIdsRef = useRef<Map<string, number>>(new Map());
   const [suppressedPostsVersion, setSuppressedPostsVersion] = useState(0);
   const [orgPostAcksVersion, setOrgPostAcksVersion] = useState(0);
   const suppressedHubPostAcksRef = useRef<
-    Record<string, { seq: number; post: Announcement }>
+    Record<string, { seq: number; post: Announcement; scopeKey: string }>
   >({});
   const orgMutationSeqRef = useRef(0);
   const mutatedOrgsRef = useRef<Map<string, PendingOrgFieldMap>>(new Map());
@@ -648,16 +648,19 @@ export function MyCcsHubScreen({
       }
       setMemberships(mergedMemberships);
 
+      const activeScopeKey = hubScopeKeyRef.current;
       const mergedAnnouncements = mergeAcknowledgedAnnouncements(
         snapshot.announcements,
-        acknowledgedHubPostsRef.current,
+        acknowledgedHubPostsRef.current.filter(
+          (entry) => entry.scopeKey === activeScopeKey
+        ),
         startAnnSeq
       ).filter((row) => {
         const suppressedSeq = suppressedPostIdsRef.current.get(row.id);
         return suppressedSeq === undefined || suppressedSeq <= startAnnSeq;
       });
       acknowledgedHubPostsRef.current = acknowledgedHubPostsRef.current.filter(
-        (entry) => entry.seq > startAnnSeq
+        (entry) => entry.scopeKey !== activeScopeKey || entry.seq > startAnnSeq
       );
       setAnnouncements(mergedAnnouncements);
     },
@@ -1153,7 +1156,11 @@ export function MyCcsHubScreen({
 
         if (hubScopeKeyRef.current === capturedScopeKey) {
           const seq = ++annMutationSeqRef.current;
-          acknowledgedHubPostsRef.current.push({ seq, post: created });
+          acknowledgedHubPostsRef.current.push({
+            seq,
+            post: created,
+            scopeKey: capturedScopeKey,
+          });
           setAnnouncements((current) => [
             created,
             ...current.filter((item) => item.id !== created.id),
@@ -1279,13 +1286,16 @@ export function MyCcsHubScreen({
       suppressedPostIdsRef.current.set(item.id, Number.POSITIVE_INFINITY);
       setSuppressedPostsVersion((v) => v + 1);
       setAnnouncements((current) => current.filter((row) => row.id !== item.id));
+      const activeScopeKey = hubScopeKeyRef.current;
       const matchedHubAck = acknowledgedHubPostsRef.current.find(
-        (entry) => entry.post.id === item.id
+        (entry) =>
+          entry.post.id === item.id && entry.scopeKey === activeScopeKey
       );
       if (matchedHubAck) {
         suppressedHubPostAcksRef.current[item.id] = matchedHubAck;
         acknowledgedHubPostsRef.current = acknowledgedHubPostsRef.current.filter(
-          (entry) => entry.post.id !== item.id
+          (entry) =>
+            !(entry.post.id === item.id && entry.scopeKey === activeScopeKey)
         );
       }
       if (item.organization_id !== null) {
@@ -1320,12 +1330,15 @@ export function MyCcsHubScreen({
         }
         return [item, ...current].sort(compareAnnouncementsNewestFirst);
       });
+      const activeScopeKey = hubScopeKeyRef.current;
       const suppressedHubAck = suppressedHubPostAcksRef.current[item.id];
       if (suppressedHubAck) {
         delete suppressedHubPostAcksRef.current[item.id];
         if (
+          suppressedHubAck.scopeKey === activeScopeKey &&
           !acknowledgedHubPostsRef.current.some(
-            (entry) => entry.post.id === item.id
+            (entry) =>
+              entry.post.id === item.id && entry.scopeKey === activeScopeKey
           )
         ) {
           acknowledgedHubPostsRef.current = [

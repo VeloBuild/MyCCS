@@ -744,4 +744,117 @@ describe('org membership forms cached reads (spec-09)', () => {
 
     client.clear();
   });
+
+  it('scopes submission commit cache by form ID and keeps Form B empty when Form A resolves late', async () => {
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: {
+          gcTime: 60_000,
+          retry: false,
+          networkMode: 'offlineFirst',
+        },
+      },
+    });
+    const FORM_B_ID = '88888888-8888-4888-8888-888888888890';
+    const FORM_B: Form = {
+      ...CACHED_FORM,
+      id: FORM_B_ID,
+      title: 'Dev Society Membership v2',
+      updated_at: '2026-11-26T00:00:00.000Z',
+    };
+    const submissionA: FormSubmission = {
+      id: '99999999-9999-4999-8999-999999999911',
+      form_id: CACHED_FORM.id,
+      profile_id: PROFILE_ID,
+      answers_json: { q1: '2026-001' },
+      submitted_at: ISO_NOW,
+    };
+
+    let activeServerForm: Form = CACHED_FORM;
+    let submitDeferred: {
+      promise: Promise<{ data: unknown; error: { message: string } | null }>;
+      resolve: (value: { data: unknown; error: { message: string } | null }) => void;
+    } | null = null;
+    const makeDeferred = () => {
+      let resolve!: (value: { data: unknown; error: { message: string } | null }) => void;
+      const promise = new Promise<{ data: unknown; error: { message: string } | null }>(
+        (res) => {
+          resolve = res;
+        }
+      );
+      return { promise, resolve };
+    };
+
+    const formsClient = createSwitchableFormsClient({
+      onFormSelect: () => ({ data: [activeServerForm], error: null }),
+      onSubmissionSelect: () => ({ data: [], error: null }),
+      onRpc: (fn) => {
+        if (fn === 'submit_org_membership_application') {
+          submitDeferred = makeDeferred();
+          return submitDeferred.promise;
+        }
+        return { data: [], error: null };
+      },
+    });
+
+    let hookApi!: ReturnType<typeof useOrgMembershipForms>;
+    function Harness() {
+      hookApi = useOrgMembershipForms({
+        client: formsClient,
+        organizationId: ORG_ID,
+        profileId: PROFILE_ID,
+        canManage: false,
+      });
+      return null;
+    }
+
+    await renderWithQueryClient(createElement(Harness), client);
+
+    await waitFor(() => {
+      expect(hookApi.form?.id).toBe(CACHED_FORM.id);
+      expect(hookApi.loading).toBe(false);
+    });
+
+    let submitPromise!: Promise<boolean>;
+    await act(async () => {
+      submitPromise = hookApi.submitApplication({ q1: '2026-001' });
+      await Promise.resolve();
+    });
+    expect(submitDeferred).not.toBeNull();
+
+    activeServerForm = FORM_B;
+    await act(async () => {
+      await hookApi.reload();
+    });
+
+    await act(async () => {
+      submitDeferred!.resolve({
+        data: {
+          submission: submissionA,
+          membership: {
+            id: MEMBERSHIP_ID,
+            organization_id: ORG_ID,
+            profile_id: PROFILE_ID,
+            role: 'member',
+            status: 'pending',
+            submission_id: submissionA.id,
+            created_at: ISO_NOW,
+          },
+        },
+        error: null,
+      });
+      const ok = await submitPromise;
+      expect(ok).toBe(true);
+    });
+
+    await waitFor(() => {
+      expect(hookApi.form?.id).toBe(FORM_B_ID);
+      expect(hookApi.mySubmission).toBeNull();
+    });
+    expect(
+      client.getQueryData(['form-submission', ORG_ID, PROFILE_ID, CACHED_FORM.id])
+    ).toEqual(submissionA);
+
+    client.clear();
+  });
 });

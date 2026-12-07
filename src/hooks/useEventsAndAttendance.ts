@@ -17,7 +17,10 @@ import {
 } from '../../shared/events';
 import type { CompressImageResponse } from '../../shared/media-upload';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { getQueryCacheGeneration } from '../lib/queryClient';
+import {
+  getQueryCacheGeneration,
+  isClearingQueryCache,
+} from '../lib/queryClient';
 import {
   getClientSupabaseConfig,
   getSupabaseClient,
@@ -230,12 +233,10 @@ export function useEventsAndAttendance({
   });
 
   const prevActorProfileIdRef = useRef(actor.profileId);
-  const sessionCacheGenRef = useRef(getQueryCacheGeneration());
 
   useEffect(() => {
     if (prevActorProfileIdRef.current !== actor.profileId) {
       prevActorProfileIdRef.current = actor.profileId;
-      sessionCacheGenRef.current = getQueryCacheGeneration();
       lastMutationSeqRef.current = 0;
       eventsFetchBaselineRef.current = 0;
       eventsErrorSourceRef.current = null;
@@ -308,7 +309,7 @@ export function useEventsAndAttendance({
       const currentGen = getQueryCacheGeneration();
       if (
         actorRef.current.profileId !== actor.profileId ||
-        currentGen !== sessionCacheGenRef.current ||
+        isClearingQueryCache() ||
         (expectedCacheGen !== undefined && currentGen !== expectedCacheGen)
       ) {
         return false;
@@ -639,22 +640,25 @@ export function useEventsAndAttendance({
           await registerForEvent(client, eventId);
           target = eventsRef.current.find((item) => item.id === eventId);
 
-          if (mountedRef.current) {
-            commitEventsUpdate(
-              (current) =>
-                current.map((item) =>
-                  item.id === eventId
-                    ? {
-                        ...item,
-                        is_registered: true,
-                        registration_count: item.is_registered
-                          ? item.registration_count
-                          : item.registration_count + 1,
-                      }
-                    : item
-                ),
-              startCacheGen
-            );
+          const committed = mountedRef.current
+            ? commitEventsUpdate(
+                (current) =>
+                  current.map((item) =>
+                    item.id === eventId
+                      ? {
+                          ...item,
+                          is_registered: true,
+                          registration_count: item.is_registered
+                            ? item.registration_count
+                            : item.registration_count + 1,
+                        }
+                      : item
+                  ),
+                startCacheGen
+              )
+            : false;
+          if (!committed) {
+            return;
           }
         } catch (err) {
           if (mountedRef.current) {
@@ -672,16 +676,18 @@ export function useEventsAndAttendance({
               client,
               eventId
             );
-            if (mountedRef.current) {
-              commitEventsUpdate(
-                (current) =>
-                  current.map((item) =>
-                    item.id === eventId && item.modality === 'online'
-                      ? { ...item, meeting_url: unlockedMeetingUrl }
-                      : item
-                  ),
-                startCacheGen
-              );
+            const meetingUrlCommitted = mountedRef.current
+              ? commitEventsUpdate(
+                  (current) =>
+                    current.map((item) =>
+                      item.id === eventId && item.modality === 'online'
+                        ? { ...item, meeting_url: unlockedMeetingUrl }
+                        : item
+                    ),
+                  startCacheGen
+                )
+              : false;
+            if (meetingUrlCommitted && mountedRef.current) {
               setEventActionMessage('Registration confirmed.');
             }
           } catch {
@@ -713,16 +719,18 @@ export function useEventsAndAttendance({
         try {
           const client = resolveEventsClient();
           const unlockedMeetingUrl = await fetchEventMeetingUrl(client, eventId);
-          if (mountedRef.current) {
-            commitEventsUpdate(
-              (current) =>
-                current.map((item) =>
-                  item.id === eventId && item.modality === 'online'
-                    ? { ...item, meeting_url: unlockedMeetingUrl }
-                    : item
-                ),
-              startCacheGen
-            );
+          const committed = mountedRef.current
+            ? commitEventsUpdate(
+                (current) =>
+                  current.map((item) =>
+                    item.id === eventId && item.modality === 'online'
+                      ? { ...item, meeting_url: unlockedMeetingUrl }
+                      : item
+                  ),
+                startCacheGen
+              )
+            : false;
+          if (committed && mountedRef.current) {
             setEventActionMessage('Meeting link loaded.');
           }
         } catch (err) {
@@ -753,30 +761,32 @@ export function useEventsAndAttendance({
           const result = await cancelEventRegistration(client, eventId);
           const currentActor = actorRef.current;
 
-          if (mountedRef.current) {
-            commitEventsUpdate(
-              (current) =>
-                current.map((item) => {
-                  if (item.id !== eventId) {
-                    return item;
-                  }
-                  const isPrivileged = canManageEvent(
-                    currentActor,
-                    item,
-                    'update'
-                  );
-                  return {
-                    ...item,
-                    is_registered: false,
-                    registration_count:
-                      result.cancelled && item.is_registered
-                        ? Math.max(0, item.registration_count - 1)
-                        : item.registration_count,
-                    meeting_url: isPrivileged ? item.meeting_url : null,
-                  };
-                }),
-              startCacheGen
-            );
+          const committed = mountedRef.current
+            ? commitEventsUpdate(
+                (current) =>
+                  current.map((item) => {
+                    if (item.id !== eventId) {
+                      return item;
+                    }
+                    const isPrivileged = canManageEvent(
+                      currentActor,
+                      item,
+                      'update'
+                    );
+                    return {
+                      ...item,
+                      is_registered: false,
+                      registration_count:
+                        result.cancelled && item.is_registered
+                          ? Math.max(0, item.registration_count - 1)
+                          : item.registration_count,
+                      meeting_url: isPrivileged ? item.meeting_url : null,
+                    };
+                  }),
+                startCacheGen
+              )
+            : false;
+          if (committed && mountedRef.current) {
             setEventActionMessage('Registration cancelled.');
           }
         } catch (err) {

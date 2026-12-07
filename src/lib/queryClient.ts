@@ -46,13 +46,19 @@ export function createAppQueryClient(): QueryClient {
 export const queryClient = createAppQueryClient();
 
 export function getQueryCacheGeneration(): number {
-  return persistGeneration;
+  return sessionCacheGeneration;
+}
+
+export function isClearingQueryCache(): boolean {
+  return clearingPersistedCache;
 }
 
 // Monotonic generation barrier prevents a throttled or in-flight AsyncStorage
 // write (or an overlapping startup restore/hydrate) from resurrecting a
 // previous account's cache after sign-out.
 let persistGeneration = 0;
+let sessionCacheGeneration = 0;
+let clearingPersistedCache = false;
 let clearingCache = false;
 let clearFailed = false;
 let activeRestoreGeneration: number | null = null;
@@ -206,41 +212,47 @@ export function onQueryCacheHydrated(): void {
 
 export async function clearPersistedQueryCache(): Promise<void> {
   persistGeneration += 1;
-  clearingCache = true;
+  sessionCacheGeneration += 1;
+  clearingPersistedCache = true;
   try {
-    queryClient.clear();
-  } finally {
-    clearingCache = false;
-  }
-
-  // If a startup disk restore is currently in flight, wait for it to settle
-  // and clear memory again so a late microtask hydration cannot repopulate it.
-  if (activeRestorePromise) {
-    await activeRestorePromise.catch(() => undefined);
     clearingCache = true;
     try {
       queryClient.clear();
     } finally {
       clearingCache = false;
     }
-  }
 
-  try {
-    await basePersister.removeClient();
-    await AsyncStorage.removeItem(QUERY_CACHE_WIPED_AT_KEY).catch(
-      () => undefined
-    );
-    clearFailed = false;
-  } catch {
-    clearFailed = true;
-    // Persist a wipe tombstone and overwrite fallback so a failed deletion
-    // still rejects the stale snapshot across an app restart.
-    await AsyncStorage.setItem(QUERY_CACHE_WIPED_AT_KEY, '1').catch(
-      () => undefined
-    );
-    await AsyncStorage.setItem(QUERY_CACHE_STORAGE_KEY, '').catch(
-      () => undefined
-    );
+    // If a startup disk restore is currently in flight, wait for it to settle
+    // and clear memory again so a late microtask hydration cannot repopulate it.
+    if (activeRestorePromise) {
+      await activeRestorePromise.catch(() => undefined);
+      clearingCache = true;
+      try {
+        queryClient.clear();
+      } finally {
+        clearingCache = false;
+      }
+    }
+
+    try {
+      await basePersister.removeClient();
+      await AsyncStorage.removeItem(QUERY_CACHE_WIPED_AT_KEY).catch(
+        () => undefined
+      );
+      clearFailed = false;
+    } catch {
+      clearFailed = true;
+      // Persist a wipe tombstone and overwrite fallback so a failed deletion
+      // still rejects the stale snapshot across an app restart.
+      await AsyncStorage.setItem(QUERY_CACHE_WIPED_AT_KEY, '1').catch(
+        () => undefined
+      );
+      await AsyncStorage.setItem(QUERY_CACHE_STORAGE_KEY, '').catch(
+        () => undefined
+      );
+    }
+  } finally {
+    clearingPersistedCache = false;
   }
 }
 

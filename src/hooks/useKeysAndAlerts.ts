@@ -465,6 +465,9 @@ export function useKeysAndAlerts({
       });
       if (mountedRef.current) {
         setNotificationsActionError(null);
+        void queryClientInstance.cancelQueries({
+          queryKey: ['notifications', profileId],
+        });
         queryClientInstance.setQueryData<Notification[]>(
           ['notifications', profileId],
           (current) =>
