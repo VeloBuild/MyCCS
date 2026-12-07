@@ -445,9 +445,12 @@ export function AuthIdentityScreen({
         sessionRes?.data?.session?.access_token,
         'mobile'
       );
-      await ensureQueryCacheForAccount(provisioned.id, {
+      const owned = await ensureQueryCacheForAccount(provisioned.id, {
         clearIfUnowned: true,
       });
+      if (!owned) {
+        throw new Error('Account session changed while signing in. Please try again.');
+      }
       setProfile(provisioned);
       setSignedInEmail(provisioned.email);
       clearSensitiveFields();

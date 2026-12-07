@@ -480,6 +480,21 @@ export async function signUpWithInstitutionalEmail(
   };
 }
 
+async function requireQueryCacheOwnership(
+  accountId: string | null | undefined
+): Promise<void> {
+  if (!accountId) {
+    await clearPersistedQueryCache();
+    return;
+  }
+  const owned = await ensureQueryCacheForAccount(accountId, {
+    clearIfUnowned: true,
+  });
+  if (!owned) {
+    throw new Error('Account session changed while signing in. Please try again.');
+  }
+}
+
 export async function verifySignupOtpAndProvisionProfile(
   client: AuthSupabaseClient,
   input: VerifyOtpRequest & { fullName: string; studentId: string }
@@ -505,7 +520,7 @@ export async function verifySignupOtpAndProvisionProfile(
 
   const profile = await provisionCurrentUserProfile(client, profileInput);
   await enforceSingleActiveSession(client, otpData.session.access_token, 'mobile');
-  await ensureQueryCacheForAccount(profile.id, { clearIfUnowned: true });
+  await requireQueryCacheOwnership(profile.id);
   return profile;
 }
 
@@ -561,7 +576,7 @@ export async function signInWithInstitutionalEmail(
 
   const mfaStatus = await getMfaStatus(client);
   if (mfaStatus.mfaRequired && mfaStatus.primaryTotpFactorId) {
-    await ensureQueryCacheForAccount(data.user.id, { clearIfUnowned: true });
+    await requireQueryCacheOwnership(data.user.id);
     return {
       session: data.session,
       user: data.user,
@@ -575,15 +590,13 @@ export async function signInWithInstitutionalEmail(
     await enforceSingleActiveSession(client, data.session.access_token, 'mobile');
   } catch (err) {
     if (isUnprovisionedProfileClaimError(err)) {
-      await ensureQueryCacheForAccount(data.user.id, { clearIfUnowned: true });
+      await requireQueryCacheOwnership(data.user.id);
       return { session: data.session, user: data.user, profile: null };
     }
     throw err;
   }
   const profile = await fetchCurrentProfile(client);
-  await ensureQueryCacheForAccount(profile?.id ?? data.user.id, {
-    clearIfUnowned: true,
-  });
+  await requireQueryCacheOwnership(profile?.id ?? data.user.id);
   return { session: data.session, user: data.user, profile };
 }
 
@@ -623,18 +636,13 @@ export async function verifyMfaSignInChallenge(
     );
   } catch (err) {
     if (isUnprovisionedProfileClaimError(err)) {
-      await ensureQueryCacheForAccount(sessionData.session?.user?.id, {
-        clearIfUnowned: true,
-      });
+      await requireQueryCacheOwnership(sessionData.session?.user?.id);
       return { session: sessionData.session, profile: null };
     }
     throw err;
   }
   const profile = await fetchCurrentProfile(client);
-  await ensureQueryCacheForAccount(
-    profile?.id ?? sessionData.session?.user?.id,
-    { clearIfUnowned: true }
-  );
+  await requireQueryCacheOwnership(profile?.id ?? sessionData.session?.user?.id);
   return { session: sessionData.session, profile };
 }
 

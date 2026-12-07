@@ -14,7 +14,7 @@ The system SHALL require profile name updates (`FR-AUTH-02`, `FR-AUTH-04`) to pa
 ## MODIFIED Requirements
 
 ### Requirement: Persistent mobile session storage
-The mobile client SHALL store and restore authenticated Supabase JWT sessions inside encrypted native device secure storage (`FR-AUTH-01`) rather than unencrypted storage, and MUST clear persisted client query caches whenever session restoration fails, finds no active session, or transitions to a different user account.
+The mobile client SHALL store and restore authenticated Supabase JWT sessions inside encrypted native device secure storage (`FR-AUTH-01`) rather than unencrypted storage, and MUST clear persisted client query caches when session restoration finds no active session, encounters a revoked or non-retryable invalid auth error, or transitions to a different user account, while preserving persisted caches across retryable offline fetch errors.
 
 #### Scenario: Authenticated session persists across app restarts
 - **WHEN** a verified user signs in on the mobile app and restarts the application
@@ -25,5 +25,9 @@ The mobile client SHALL store and restore authenticated Supabase JWT sessions in
 - **THEN** the stored session entries are removed from Expo SecureStore, persisted query caches are wiped, and the client returns to the unauthenticated state
 
 #### Scenario: Server-revoked or missing session wipes stale persisted cache on startup
-- **WHEN** the mobile app starts after another device displaced the session (causing missing session or refresh-token error)
+- **WHEN** the mobile app starts after another device displaced the session (causing missing session or non-retryable refresh-token error)
 - **THEN** session restoration clears persisted query caches before prompting the user to sign in again
+
+#### Scenario: Retryable offline fetch error preserves persisted cache
+- **WHEN** session restoration fails with a retryable offline network or fetch error while an existing session remains stored
+- **THEN** session restoration leaves the persisted query cache intact until connectivity returns or a confirmed invalid/missing session is observed

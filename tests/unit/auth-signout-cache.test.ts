@@ -628,4 +628,58 @@ describe('sign-out cache invalidation', () => {
       USER_B_ID
     );
   });
+
+  it('aborts signInWithInstitutionalEmail if cache ownership acquisition is superseded mid-sign-in', async () => {
+    await clearPersistedQueryCache();
+    await AsyncStorage.setItem(QUERY_CACHE_OWNER_KEY, USER_A_ID);
+
+    let releaseOwnerRead!: () => void;
+    let ownerReadStartedResolve!: () => void;
+    const ownerReadStarted = new Promise<void>((resolve) => {
+      ownerReadStartedResolve = resolve;
+    });
+    const originalGetItem = AsyncStorage.getItem;
+    let intercepted = false;
+    jest.spyOn(AsyncStorage, 'getItem').mockImplementation(async (key: string) => {
+      if (key === QUERY_CACHE_OWNER_KEY && !intercepted) {
+        intercepted = true;
+        ownerReadStartedResolve();
+        await new Promise<void>((resolve) => {
+          releaseOwnerRead = resolve;
+        });
+      }
+      return originalGetItem(key);
+    });
+
+    const clientB: AuthSupabaseClient = {
+      auth: {
+        signInWithPassword: jest.fn().mockResolvedValue({
+          data: {
+            session: {
+              access_token: 'jwt-b',
+              user: { id: USER_B_ID, email: PROFILE_B.email },
+            },
+            user: { id: USER_B_ID, email: PROFILE_B.email },
+          },
+          error: null,
+        }),
+      } as unknown as SupabaseClient['auth'],
+      rpc: jest.fn().mockResolvedValue({ data: PROFILE_B, error: null }),
+    };
+
+    const signInPromise = signInWithInstitutionalEmail(clientB, {
+      email: PROFILE_B.email,
+      password: 'Password123!',
+    });
+
+    await ownerReadStarted;
+    // Concurrent sign-out / cache wipe supersedes the in-flight sign-in ownership gate.
+    const wipePromise = clearPersistedQueryCache();
+    releaseOwnerRead();
+
+    await expect(signInPromise).rejects.toThrow(
+      /Account session changed while signing in/i
+    );
+    await wipePromise;
+  });
 });

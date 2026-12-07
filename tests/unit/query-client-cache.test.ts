@@ -378,4 +378,42 @@ describe('client query cache persistence', () => {
       'user-b-id'
     );
   });
+
+  it('rejects a stale transition if a newer transition arrives during isStillCurrent before cache clear', async () => {
+    await clearPersistedQueryCache();
+    await AsyncStorage.setItem(QUERY_CACHE_OWNER_KEY, 'prior-user-id');
+
+    let releaseVerify!: () => void;
+    let verifyStartedResolve!: () => void;
+    const verifyStarted = new Promise<void>((resolve) => {
+      verifyStartedResolve = resolve;
+    });
+
+    const transitionA = ensureQueryCacheForAccount('user-a-id', {
+      clearIfUnowned: true,
+      isStillCurrent: async () => {
+        verifyStartedResolve();
+        await new Promise<void>((resolve) => {
+          releaseVerify = resolve;
+        });
+        return true;
+      },
+    });
+
+    await verifyStarted;
+
+    // B queues while A is awaiting verification right before clearing/writing ownership.
+    const transitionB = ensureQueryCacheForAccount('user-b-id', {
+      clearIfUnowned: true,
+    });
+
+    releaseVerify();
+    const [ownedA, ownedB] = await Promise.all([transitionA, transitionB]);
+
+    expect(ownedA).toBe(false);
+    expect(ownedB).toBe(true);
+    await expect(AsyncStorage.getItem(QUERY_CACHE_OWNER_KEY)).resolves.toBe(
+      'user-b-id'
+    );
+  });
 });

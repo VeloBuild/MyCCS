@@ -350,14 +350,15 @@ export async function ensureQueryCacheForAccount(
     }
 
     // Verify the session is still current once immediately before any cache
-    // wipe or ownership write.
-    if (!(await verifyCurrentAccount(seq))) {
+    // wipe or ownership write, then recheck this call's own sequence before
+    // advancing into clear/write so a newer transition cannot be adopted.
+    if (!(await verifyCurrentAccount(seq)) || !isSeqCurrent(seq)) {
       return false;
     }
 
     let commitSeq = seq;
     if (needsClear) {
-      commitSeq = accountTransitionSeq + 1;
+      commitSeq = seq + 1;
       await clearPersistedQueryCache();
       if (!isSeqCurrent(commitSeq)) {
         return false;
