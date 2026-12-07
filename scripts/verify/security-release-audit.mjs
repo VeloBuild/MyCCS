@@ -411,6 +411,37 @@ function auditRa10173Pii(repoRoot, sqlStatements) {
         : `Profile DTO or get_my_profile() check failed (schemaSafe=${schemaSafe}, sqlSafe=${sqlGetMyProfileSafe}).`,
   });
 
+  const updateFullNameDefs = sqlStatements.filter((s) =>
+    /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.update_my_full_name\s*\(/i.test(normalizeSql(s))
+  );
+  const latestUpdateFullName = updateFullNameDefs[updateFullNameDefs.length - 1] ?? '';
+  const updateFullNameHasMfa = /is_current_session_mfa_satisfied\s*\(\s*\)/i.test(
+    latestUpdateFullName
+  );
+  const updateFullNameHasActiveSession = /is_current_session_active\s*\(\s*\)/i.test(
+    latestUpdateFullName
+  );
+  const updateFullNameUsesKeyVersion = /get_pii_encryption_key_for_version\s*\(/i.test(
+    latestUpdateFullName
+  );
+  const updateFullNameNoHardcodedV1 =
+    !/get_identity_secret\s*\(\s*'myccs_pii_encryption_key'\s*\)/i.test(latestUpdateFullName);
+  const updateFullNameHardened =
+    latestUpdateFullName.length > 0 &&
+    updateFullNameHasMfa &&
+    updateFullNameHasActiveSession &&
+    updateFullNameUsesKeyVersion &&
+    updateFullNameNoHardcodedV1;
+
+  checks.push({
+    id: 'pii-update-full-name-hardened',
+    category: 'ra10173-pii',
+    passed: updateFullNameHardened,
+    detail: updateFullNameHardened
+      ? 'update_my_full_name() enforces MFA, active session, and versioned PII key resolution without hardcoded v1 secret.'
+      : `update_my_full_name() hardening check failed (defined=${latestUpdateFullName.length > 0}, mfa=${updateFullNameHasMfa}, activeSession=${updateFullNameHasActiveSession}, keyVersion=${updateFullNameUsesKeyVersion}, noHardcodedV1=${updateFullNameNoHardcodedV1}).`,
+  });
+
   const gmetrixCore =
     readTextIfExists(
       path.join(repoRoot, 'supabase', 'functions', 'import-gmetrix-keys', 'core.ts')

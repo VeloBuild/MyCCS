@@ -22,7 +22,10 @@ import {
   VerifyOtpRequestSchema,
   type VerifyOtpRequest,
 } from '../../shared/auth';
-import { clearPersistedQueryCache } from '../lib/queryClient';
+import {
+  clearPersistedQueryCache,
+  ensureQueryCacheForAccount,
+} from '../lib/queryClient';
 
 export type AuthSessionUser = Pick<User, 'id' | 'email'>;
 export type AuthSession = Partial<Pick<Session, 'access_token'>> & {
@@ -119,11 +122,13 @@ export async function getMfaStatus(
   if (aalRes.error) {
     throw Object.assign(new Error(aalRes.error.message), {
       code: (aalRes.error as { code?: string }).code,
+      status: (aalRes.error as { status?: number }).status,
     });
   }
   if (factorsRes.error) {
     throw Object.assign(new Error(factorsRes.error.message), {
       code: (factorsRes.error as { code?: string }).code,
+      status: (factorsRes.error as { status?: number }).status,
     });
   }
 
@@ -266,6 +271,83 @@ function isUnprovisionedProfileClaimError(error: unknown): boolean {
   return /active profile (?:is )?required|profile not found/i.test(message);
 }
 
+export function isAuthTokenInvalidError(error: unknown): boolean {
+  const status =
+    typeof error === 'object' && error !== null && 'status' in error
+      ? Number((error as { status?: unknown }).status)
+      : NaN;
+  if (status === 401 || status === 403) {
+    return true;
+  }
+
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code ?? '')
+      : '';
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'object' && error !== null && 'message' in error
+        ? String((error as { message?: unknown }).message ?? '')
+        : String(error ?? '');
+
+  return /invalid refresh token|refresh token not found|refresh_token_not_found|refresh_token_already_used|jwt expired|invalid jwt|bad_jwt|invalid claim|token (?:is )?expired|invalid_grant|not authenticated|authentication required|unauthorized|user from sub claim in jwt does not exist|session_expired|pgrst301|pgrst302|pgrst303|42501/i.test(
+    `${code} ${message}`
+  );
+}
+
+export function isRetryableAuthError(error: unknown): boolean {
+  if (!error || isSessionRevokedError(error) || isAuthTokenInvalidError(error)) {
+    return false;
+  }
+
+  const name =
+    typeof error === 'object' && error !== null && 'name' in error
+      ? String((error as { name?: unknown }).name ?? '')
+      : '';
+  if (name === 'AuthRetryableFetchError') {
+    return true;
+  }
+
+  const status =
+    typeof error === 'object' && error !== null && 'status' in error
+      ? Number((error as { status?: unknown }).status)
+      : NaN;
+  if (status === 0 || status === 408 || status === 429 || (Number.isFinite(status) && status >= 500)) {
+    return true;
+  }
+
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'object' && error !== null && 'message' in error
+        ? String((error as { message?: unknown }).message ?? '')
+        : String(error ?? '');
+
+  return /network request failed|failed to fetch|fetch failed|network error|timeout|timed out|offline|econnrefused|enotfound|etimedout|aborted/i.test(
+    message
+  );
+}
+
+async function isCurrentSessionAccount(
+  client: AuthSupabaseClient,
+  expectedAccountId: string | null | undefined
+): Promise<boolean> {
+  if (!expectedAccountId) {
+    return false;
+  }
+  try {
+    const latest = await client.auth.getSession();
+    if (latest.error || !latest.data?.session) {
+      return false;
+    }
+    const latestUserId = latest.data.session.user?.id;
+    return !latestUserId || latestUserId === expectedAccountId;
+  } catch {
+    return false;
+  }
+}
+
 export async function enrollTotpFactor(
   client: AuthSupabaseClient,
   friendlyName = 'MyCCS Authenticator'
@@ -398,6 +480,21 @@ export async function signUpWithInstitutionalEmail(
   };
 }
 
+async function requireQueryCacheOwnership(
+  accountId: string | null | undefined
+): Promise<void> {
+  if (!accountId) {
+    await clearPersistedQueryCache();
+    return;
+  }
+  const owned = await ensureQueryCacheForAccount(accountId, {
+    clearIfUnowned: true,
+  });
+  if (!owned) {
+    throw new Error('Account session changed while signing in. Please try again.');
+  }
+}
+
 export async function verifySignupOtpAndProvisionProfile(
   client: AuthSupabaseClient,
   input: VerifyOtpRequest & { fullName: string; studentId: string }
@@ -423,6 +520,7 @@ export async function verifySignupOtpAndProvisionProfile(
 
   const profile = await provisionCurrentUserProfile(client, profileInput);
   await enforceSingleActiveSession(client, otpData.session.access_token, 'mobile');
+  await requireQueryCacheOwnership(profile.id);
   return profile;
 }
 
@@ -431,7 +529,10 @@ export async function fetchCurrentProfile(
 ): Promise<PublicProfileDto | null> {
   const { data, error } = await client.rpc('get_my_profile');
   if (error) {
-    throw new Error(error.message);
+    throw Object.assign(new Error(error.message), {
+      code: (error as { code?: string }).code,
+      status: (error as { status?: number }).status,
+    });
   }
   if (!data) {
     return null;
@@ -475,6 +576,7 @@ export async function signInWithInstitutionalEmail(
 
   const mfaStatus = await getMfaStatus(client);
   if (mfaStatus.mfaRequired && mfaStatus.primaryTotpFactorId) {
+    await requireQueryCacheOwnership(data.user.id);
     return {
       session: data.session,
       user: data.user,
@@ -488,11 +590,13 @@ export async function signInWithInstitutionalEmail(
     await enforceSingleActiveSession(client, data.session.access_token, 'mobile');
   } catch (err) {
     if (isUnprovisionedProfileClaimError(err)) {
+      await requireQueryCacheOwnership(data.user.id);
       return { session: data.session, user: data.user, profile: null };
     }
     throw err;
   }
   const profile = await fetchCurrentProfile(client);
+  await requireQueryCacheOwnership(profile?.id ?? data.user.id);
   return { session: data.session, user: data.user, profile };
 }
 
@@ -532,11 +636,13 @@ export async function verifyMfaSignInChallenge(
     );
   } catch (err) {
     if (isUnprovisionedProfileClaimError(err)) {
+      await requireQueryCacheOwnership(sessionData.session?.user?.id);
       return { session: sessionData.session, profile: null };
     }
     throw err;
   }
   const profile = await fetchCurrentProfile(client);
+  await requireQueryCacheOwnership(profile?.id ?? sessionData.session?.user?.id);
   return { session: sessionData.session, profile };
 }
 
@@ -575,17 +681,29 @@ export async function restoreAuthenticatedSession(
 }> {
   const { data, error } = await client.auth.getSession();
   if (error) {
+    if (!isRetryableAuthError(error)) {
+      await clearPersistedQueryCache();
+    }
     throw new Error(error.message);
   }
   if (!data.session) {
+    await clearPersistedQueryCache();
     return { session: null, profile: null };
   }
 
+  const initialUserId = data.session.user?.id;
   let primaryTotpFactorId: string | null = null;
   try {
     const mfaStatus = await getMfaStatus(client);
     primaryTotpFactorId = mfaStatus.primaryTotpFactorId;
     if (mfaStatus.mfaRequired && primaryTotpFactorId) {
+      const owned = await ensureQueryCacheForAccount(initialUserId, {
+        clearIfUnowned: true,
+        isStillCurrent: () => isCurrentSessionAccount(client, initialUserId),
+      });
+      if (!owned) {
+        return { session: null, profile: null };
+      }
       return {
         session: data.session,
         profile: null,
@@ -595,6 +713,14 @@ export async function restoreAuthenticatedSession(
     }
 
     const profile = await fetchCurrentProfile(client);
+    const resolvedAccountId = profile?.id ?? initialUserId;
+    const owned = await ensureQueryCacheForAccount(resolvedAccountId, {
+      clearIfUnowned: true,
+      isStillCurrent: () => isCurrentSessionAccount(client, resolvedAccountId),
+    });
+    if (!owned) {
+      return { session: null, profile: null };
+    }
     return { session: data.session, profile };
   } catch (err) {
     if (isSessionRevokedError(err)) {
@@ -608,12 +734,22 @@ export async function restoreAuthenticatedSession(
       return { session: null, profile: null, sessionRevoked: true };
     }
     if (isMfaRequiredError(err) && primaryTotpFactorId) {
+      const owned = await ensureQueryCacheForAccount(initialUserId, {
+        clearIfUnowned: true,
+        isStillCurrent: () => isCurrentSessionAccount(client, initialUserId),
+      });
+      if (!owned) {
+        return { session: null, profile: null };
+      }
       return {
         session: data.session,
         profile: null,
         mfaRequired: true,
         mfaFactorId: primaryTotpFactorId,
       };
+    }
+    if (isAuthTokenInvalidError(err)) {
+      await clearPersistedQueryCache();
     }
     throw err;
   }

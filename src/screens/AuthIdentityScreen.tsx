@@ -30,11 +30,15 @@ import { AnimatedPressable } from '../components/MotionPrimitives';
 import { CurvedHeroHeader, SegmentedControl } from '../components/UiPrimitives';
 import { OtpVerificationScreen } from './OtpVerificationScreen';
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase';
-import { clearPersistedQueryCache } from '../lib/queryClient';
+import {
+  clearPersistedQueryCache,
+  ensureQueryCacheForAccount,
+} from '../lib/queryClient';
 import {
   type AuthSupabaseClient,
   checkActiveSessionHealth,
   enforceSingleActiveSession,
+  isRetryableAuthError,
   provisionCurrentUserProfile,
   restoreAuthenticatedSession,
   signInWithInstitutionalEmail,
@@ -181,6 +185,49 @@ export function AuthIdentityScreen({
       void (async () => {
         try {
           const sessionRes = await activeClient.auth.getSession();
+          if (!active) {
+            return;
+          }
+          if (sessionRes?.error) {
+            if (isRetryableAuthError(sessionRes.error)) {
+              return;
+            }
+            if (!active) {
+              return;
+            }
+            await clearPersistedQueryCache();
+            if (!active) {
+              return;
+            }
+            setProfile(null);
+            setSignedInEmail(null);
+            setPendingMfaFactorId(null);
+            clearSensitiveFields();
+            setErrorMessage(
+              formatUserFacingError(
+                new Error(sessionRes.error.message),
+                'Your session expired. Please sign in again.'
+              )
+            );
+            setStep('signin');
+            return;
+          }
+          if (sessionRes && sessionRes.data?.session === null) {
+            if (!active) {
+              return;
+            }
+            await clearPersistedQueryCache();
+            if (!active) {
+              return;
+            }
+            setProfile(null);
+            setSignedInEmail(null);
+            setPendingMfaFactorId(null);
+            clearSensitiveFields();
+            setErrorMessage(SESSION_REVOKED_MESSAGE);
+            setStep('signin');
+            return;
+          }
           if (
             !extractSessionIdFromAccessToken(
               sessionRes?.data?.session?.access_token
@@ -398,6 +445,12 @@ export function AuthIdentityScreen({
         sessionRes?.data?.session?.access_token,
         'mobile'
       );
+      const owned = await ensureQueryCacheForAccount(provisioned.id, {
+        clearIfUnowned: true,
+      });
+      if (!owned) {
+        throw new Error('Account session changed while signing in. Please try again.');
+      }
       setProfile(provisioned);
       setSignedInEmail(provisioned.email);
       clearSensitiveFields();

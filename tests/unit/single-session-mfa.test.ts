@@ -640,10 +640,13 @@ describe('Single-session-per-user enforcement and Free-Tier TOTP 2FA', () => {
         });
 
       try {
-        mocks.getSession.mockResolvedValueOnce({
+        const aal1SessionRes = {
           data: { session: { access_token: aal1Jwt, user: { id: USER_ID, email: STUDENT_PROFILE.email } } },
           error: null,
-        });
+        };
+        mocks.getSession
+          .mockResolvedValueOnce(aal1SessionRes)
+          .mockResolvedValueOnce(aal1SessionRes);
         mocks.getAuthenticatorAssuranceLevel.mockResolvedValueOnce({
           data: { currentLevel: 'aal1', nextLevel: 'aal2', currentAuthenticationMethods: [] },
           error: null,

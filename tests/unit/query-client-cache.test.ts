@@ -6,13 +6,17 @@ import {
 import { QueryClient } from '@tanstack/react-query';
 
 import {
+  QUERY_CACHE_OWNER_KEY,
   QUERY_CACHE_STORAGE_KEY,
   QUERY_CACHE_WIPED_AT_KEY,
   QUERY_CACHE_BUSTER,
   QUERY_CACHE_MAX_AGE_MS,
   asyncStoragePersister,
+  clearPersistedQueryCache,
   createAppQueryClient,
+  ensureQueryCacheForAccount,
   persistOptions,
+  queryClient,
 } from '../../src/lib/queryClient';
 
 jest.mock('@react-native-async-storage/async-storage', () => {
@@ -59,6 +63,7 @@ async function seedPersistedCache(): Promise<QueryClient> {
 describe('client query cache persistence', () => {
   afterEach(async () => {
     jest.restoreAllMocks();
+    queryClient.clear();
     trackedClients.forEach((client) => client.clear());
     trackedClients.length = 0;
     await AsyncStorage.clear();
@@ -249,5 +254,166 @@ describe('client query cache persistence', () => {
     expect(restored.getQueryData(QUERY_KEY)).toEqual({
       title: 'CCS Department',
     });
+  });
+
+  it('prevents setQueryData + persistClient racing during removeClient from resurrecting cache', async () => {
+    queryClient.setQueryData(QUERY_KEY, { title: 'User A Dept' });
+    await persistQueryClientSave({
+      queryClient,
+      persister: asyncStoragePersister,
+      buster: QUERY_CACHE_BUSTER,
+    });
+    expect(await AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)).not.toBeNull();
+
+    let releaseRemove!: () => void;
+    let removeStartedResolve!: () => void;
+    const removeStarted = new Promise<void>((resolve) => {
+      removeStartedResolve = resolve;
+    });
+    const originalRemoveItem = AsyncStorage.removeItem;
+    jest.spyOn(AsyncStorage, 'removeItem').mockImplementation(async (key: string) => {
+      if (key === QUERY_CACHE_STORAGE_KEY) {
+        removeStartedResolve();
+        await new Promise<void>((resolve) => {
+          releaseRemove = resolve;
+        });
+      }
+      return originalRemoveItem(key);
+    });
+
+    const wipePromise = clearPersistedQueryCache();
+    await removeStarted;
+
+    // Simulate an in-flight hook callback writing and trying to persist while removeClient() is pending.
+    queryClient.setQueryData(QUERY_KEY, { title: 'Resurrected User A Dept' });
+    await persistQueryClientSave({
+      queryClient,
+      persister: asyncStoragePersister,
+      buster: QUERY_CACHE_BUSTER,
+    });
+
+    releaseRemove();
+    await wipePromise;
+
+    expect(queryClient.getQueryData(QUERY_KEY)).toBeUndefined();
+    expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
+    await expect(
+      AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)
+    ).resolves.toBeNull();
+  });
+
+  it('clears a query written during the unowned-cache storage read before assigning a new owner', async () => {
+    let releaseGet!: () => void;
+    let getStartedResolve!: () => void;
+    const getStarted = new Promise<void>((resolve) => {
+      getStartedResolve = resolve;
+    });
+    const originalGetItem = AsyncStorage.getItem;
+    jest.spyOn(AsyncStorage, 'getItem').mockImplementation(async (key: string) => {
+      if (key === QUERY_CACHE_STORAGE_KEY) {
+        getStartedResolve();
+        await new Promise<void>((resolve) => {
+          releaseGet = resolve;
+        });
+        return null;
+      }
+      return originalGetItem(key);
+    });
+
+    const ensurePromise = ensureQueryCacheForAccount('user-b-id', {
+      clearIfUnowned: true,
+    });
+    await getStarted;
+
+    // Simulate a late query write while AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY) is in flight.
+    queryClient.setQueryData(QUERY_KEY, { title: 'Unowned Late Query' });
+
+    releaseGet();
+    await ensurePromise;
+
+    expect(queryClient.getQueryData(QUERY_KEY)).toBeUndefined();
+    expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
+    await expect(AsyncStorage.getItem(QUERY_CACHE_OWNER_KEY)).resolves.toBe(
+      'user-b-id'
+    );
+  });
+
+  it('serializes overlapping A/B account transitions so a stale A restore cannot overwrite B ownership', async () => {
+    await clearPersistedQueryCache();
+
+    let releaseOwnerRead!: () => void;
+    let ownerReadStartedResolve!: () => void;
+    const ownerReadStarted = new Promise<void>((resolve) => {
+      ownerReadStartedResolve = resolve;
+    });
+    const originalGetItem = AsyncStorage.getItem;
+    let interceptedOnce = false;
+    jest.spyOn(AsyncStorage, 'getItem').mockImplementation(async (key: string) => {
+      if (key === QUERY_CACHE_OWNER_KEY && !interceptedOnce) {
+        interceptedOnce = true;
+        ownerReadStartedResolve();
+        await new Promise<void>((resolve) => {
+          releaseOwnerRead = resolve;
+        });
+      }
+      return originalGetItem(key);
+    });
+
+    const restoreA = ensureQueryCacheForAccount('user-a-id', {
+      clearIfUnowned: true,
+    });
+    await ownerReadStarted;
+
+    // Overlap a newer B transition while A is suspended inside storage lookup.
+    const transitionB = ensureQueryCacheForAccount('user-b-id', {
+      clearIfUnowned: true,
+    });
+
+    releaseOwnerRead();
+    const [ownedA, ownedB] = await Promise.all([restoreA, transitionB]);
+
+    expect(ownedA).toBe(false);
+    expect(ownedB).toBe(true);
+    await expect(AsyncStorage.getItem(QUERY_CACHE_OWNER_KEY)).resolves.toBe(
+      'user-b-id'
+    );
+  });
+
+  it('rejects a stale transition if a newer transition arrives during isStillCurrent before cache clear', async () => {
+    await clearPersistedQueryCache();
+    await AsyncStorage.setItem(QUERY_CACHE_OWNER_KEY, 'prior-user-id');
+
+    let releaseVerify!: () => void;
+    let verifyStartedResolve!: () => void;
+    const verifyStarted = new Promise<void>((resolve) => {
+      verifyStartedResolve = resolve;
+    });
+
+    const transitionA = ensureQueryCacheForAccount('user-a-id', {
+      clearIfUnowned: true,
+      isStillCurrent: async () => {
+        verifyStartedResolve();
+        await new Promise<void>((resolve) => {
+          releaseVerify = resolve;
+        });
+        return true;
+      },
+    });
+
+    await verifyStarted;
+
+    // B queues while A is awaiting verification right before clearing/writing ownership.
+    const transitionB = ensureQueryCacheForAccount('user-b-id', {
+      clearIfUnowned: true,
+    });
+
+    releaseVerify();
+    const [ownedA, ownedB] = await Promise.all([transitionA, transitionB]);
+
+    expect(ownedA).toBe(false);
+    expect(ownedB).toBe(true);
+    await expect(AsyncStorage.getItem(QUERY_CACHE_OWNER_KEY)).resolves.toBe(
+      'user-b-id'
+    );
   });
 });
