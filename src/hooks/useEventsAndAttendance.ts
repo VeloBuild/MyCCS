@@ -230,10 +230,12 @@ export function useEventsAndAttendance({
   });
 
   const prevActorProfileIdRef = useRef(actor.profileId);
+  const sessionCacheGenRef = useRef(getQueryCacheGeneration());
 
   useEffect(() => {
     if (prevActorProfileIdRef.current !== actor.profileId) {
       prevActorProfileIdRef.current = actor.profileId;
+      sessionCacheGenRef.current = getQueryCacheGeneration();
       lastMutationSeqRef.current = 0;
       eventsFetchBaselineRef.current = 0;
       eventsErrorSourceRef.current = null;
@@ -302,24 +304,26 @@ export function useEventsAndAttendance({
     (
       updater: (current: VisibleEvent[]) => VisibleEvent[],
       expectedCacheGen?: number
-    ) => {
+    ): boolean => {
+      const currentGen = getQueryCacheGeneration();
       if (
         actorRef.current.profileId !== actor.profileId ||
-        (expectedCacheGen !== undefined &&
-          getQueryCacheGeneration() !== expectedCacheGen)
+        currentGen !== sessionCacheGenRef.current ||
+        (expectedCacheGen !== undefined && currentGen !== expectedCacheGen)
       ) {
-        return;
+        return false;
       }
       const queryKey = ['events', actor.profileId] as const;
-      const base =
-        queryClientInstance.getQueryData<VisibleEvent[]>(queryKey) ??
-        eventsRef.current;
-      const next = updater(base);
+      const cached = queryClientInstance.getQueryData<VisibleEvent[]>(queryKey);
+      const next = updater(cached ?? eventsRef.current);
       lastMutationSeqRef.current += 1;
       void queryClientInstance.cancelQueries({ queryKey });
       eventsRef.current = next;
-      queryClientInstance.setQueryData<VisibleEvent[]>(queryKey, next);
+      if (cached !== undefined) {
+        queryClientInstance.setQueryData<VisibleEvent[]>(queryKey, next);
+      }
       setEvents(next);
+      return true;
     },
     [actor.profileId, queryClientInstance]
   );
@@ -798,30 +802,32 @@ export function useEventsAndAttendance({
         try {
           const client = resolveEventsClient();
           const created = await createEvent(client, input);
-          if (mountedRef.current) {
-            commitEventsUpdate(
-              (current) => [
-                {
-                  ...created,
-                  registration_count: 0,
-                  is_registered: false,
-                },
-                ...current.filter((item) => item.id !== created.id),
-              ],
-              startCacheGen
-            );
-          }
-          void queryClientInstance
-            .refetchQueries({ queryKey: ['events', actor.profileId] })
-            .catch(() => undefined);
+          const committed = mountedRef.current
+            ? commitEventsUpdate(
+                (current) => [
+                  {
+                    ...created,
+                    registration_count: 0,
+                    is_registered: false,
+                  },
+                  ...current.filter((item) => item.id !== created.id),
+                ],
+                startCacheGen
+              )
+            : false;
+          if (committed) {
+            void queryClientInstance
+              .refetchQueries({ queryKey: ['events', actor.profileId] })
+              .catch(() => undefined);
 
-          if (mountedRef.current) {
-            preserveActionMessageTargetKeyRef.current = `detail:${created.id}`;
-            setEventActionMessage('Event created.');
-            setRoute({
-              tab: 'events',
-              view: { kind: 'detail', eventId: created.id },
-            });
+            if (mountedRef.current) {
+              preserveActionMessageTargetKeyRef.current = `detail:${created.id}`;
+              setEventActionMessage('Event created.');
+              setRoute({
+                tab: 'events',
+                view: { kind: 'detail', eventId: created.id },
+              });
+            }
           }
           return true;
         } catch (err) {
@@ -854,35 +860,37 @@ export function useEventsAndAttendance({
         try {
           const client = resolveEventsClient();
           const updated = await updateEvent(client, eventId, input);
-          if (mountedRef.current) {
-            commitEventsUpdate(
-              (current) =>
-                current.map((item) =>
-                  item.id === eventId
-                    ? {
-                        ...item,
-                        ...updated,
-                        meeting_url:
-                          updated.meeting_url !== undefined
-                            ? updated.meeting_url
-                            : item.meeting_url,
-                      }
-                    : item
-                ),
-              startCacheGen
-            );
-          }
-          void queryClientInstance
-            .refetchQueries({ queryKey: ['events', actor.profileId] })
-            .catch(() => undefined);
+          const committed = mountedRef.current
+            ? commitEventsUpdate(
+                (current) =>
+                  current.map((item) =>
+                    item.id === eventId
+                      ? {
+                          ...item,
+                          ...updated,
+                          meeting_url:
+                            updated.meeting_url !== undefined
+                              ? updated.meeting_url
+                              : item.meeting_url,
+                        }
+                      : item
+                  ),
+                startCacheGen
+              )
+            : false;
+          if (committed) {
+            void queryClientInstance
+              .refetchQueries({ queryKey: ['events', actor.profileId] })
+              .catch(() => undefined);
 
-          if (mountedRef.current) {
-            preserveActionMessageTargetKeyRef.current = `detail:${eventId}`;
-            setEventActionMessage('Event updated.');
-            setRoute({
-              tab: 'events',
-              view: { kind: 'detail', eventId },
-            });
+            if (mountedRef.current) {
+              preserveActionMessageTargetKeyRef.current = `detail:${eventId}`;
+              setEventActionMessage('Event updated.');
+              setRoute({
+                tab: 'events',
+                view: { kind: 'detail', eventId },
+              });
+            }
           }
           return true;
         } catch (err) {
