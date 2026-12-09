@@ -1,8 +1,10 @@
 {
   "$metadata": {
+    "designSystem": "Flat Minimalist · Material Design 3 (M3) × CCS Crest",
     "tokenSetOrder": [
       "myccs-primitives",
-      "myccs-theme"
+      "myccs-theme",
+      "m3-system"
     ]
   },
   "myccs-primitives": {
@@ -234,6 +236,99 @@
           "$type": "color",
           "$value": "#38BDF8"
         }
+      }
+    }
+  },
+  "m3-system": {
+    "shape": {
+      "none": { "$type": "dimension", "$value": "0px" },
+      "extraSmall": { "$type": "dimension", "$value": "4px" },
+      "small": { "$type": "dimension", "$value": "8px" },
+      "medium": { "$type": "dimension", "$value": "12px" },
+      "large": { "$type": "dimension", "$value": "16px" },
+      "extraLarge": { "$type": "dimension", "$value": "28px" },
+      "full": { "$type": "dimension", "$value": "9999px" }
+    },
+    "stateLayer": {
+      "hover": { "$type": "number", "$value": 0.08 },
+      "focus": { "$type": "number", "$value": 0.1 },
+      "pressed": { "$type": "number", "$value": 0.1 },
+      "dragged": { "$type": "number", "$value": 0.16 },
+      "disabledContainer": { "$type": "number", "$value": 0.12 },
+      "disabledContent": { "$type": "number", "$value": 0.38 }
+    },
+    "font": {
+      "brand": {
+        "$type": "fontFamily",
+        "$value": "Public Sans, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+      },
+      "plain": {
+        "$type": "fontFamily",
+        "$value": "Public Sans, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+      },
+      "mono": {
+        "$type": "fontFamily",
+        "$value": "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
+      }
+    },
+    "color": {
+      "light": {
+        "primary": { "$type": "color", "$value": "#0B2E59" },
+        "onPrimary": { "$type": "color", "$value": "#FFFFFF" },
+        "primaryContainer": { "$type": "color", "$value": "#EBF3FF" },
+        "onPrimaryContainer": { "$type": "color", "$value": "#0B2E59" },
+        "secondary": { "$type": "color", "$value": "#0052CC" },
+        "onSecondary": { "$type": "color", "$value": "#FFFFFF" },
+        "secondaryContainer": { "$type": "color", "$value": "#EBF3FF" },
+        "onSecondaryContainer": { "$type": "color", "$value": "#0B2E59" },
+        "tertiary": { "$type": "color", "$value": "#D4A500" },
+        "onTertiary": { "$type": "color", "$value": "#0B192C" },
+        "tertiaryContainer": { "$type": "color", "$value": "#FEF9E2" },
+        "onTertiaryContainer": { "$type": "color", "$value": "#856404" },
+        "error": { "$type": "color", "$value": "#B42318" },
+        "onError": { "$type": "color", "$value": "#FFFFFF" },
+        "errorContainer": { "$type": "color", "$value": "#FEF3F2" },
+        "onErrorContainer": { "$type": "color", "$value": "#B42318" },
+        "surface": { "$type": "color", "$value": "#F6F9FD" },
+        "onSurface": { "$type": "color", "$value": "#0B192C" },
+        "surfaceVariant": { "$type": "color", "$value": "#EDF2F9" },
+        "onSurfaceVariant": { "$type": "color", "$value": "#415166" },
+        "surfaceContainerLowest": { "$type": "color", "$value": "#FFFFFF" },
+        "surfaceContainerLow": { "$type": "color", "$value": "#F8FAFD" },
+        "surfaceContainer": { "$type": "color", "$value": "#F6F9FD" },
+        "surfaceContainerHigh": { "$type": "color", "$value": "#EDF2F9" },
+        "surfaceContainerHighest": { "$type": "color", "$value": "#E4ECF7" },
+        "outline": { "$type": "color", "$value": "#C2D1E5" },
+        "outlineVariant": { "$type": "color", "$value": "#DCE5F2" }
+      },
+      "dark": {
+        "primary": { "$type": "color", "$value": "#60A5FA" },
+        "onPrimary": { "$type": "color", "$value": "#050E1C" },
+        "primaryContainer": { "$type": "color", "$value": "#15335C" },
+        "onPrimaryContainer": { "$type": "color", "$value": "#F4F8FD" },
+        "secondary": { "$type": "color", "$value": "#38BDF8" },
+        "onSecondary": { "$type": "color", "$value": "#050E1C" },
+        "secondaryContainer": { "$type": "color", "$value": "#132C4F" },
+        "onSecondaryContainer": { "$type": "color", "$value": "#F4F8FD" },
+        "tertiary": { "$type": "color", "$value": "#FACC15" },
+        "onTertiary": { "$type": "color", "$value": "#050E1C" },
+        "tertiaryContainer": { "$type": "color", "$value": "rgba(250, 204, 21, 0.16)" },
+        "onTertiaryContainer": { "$type": "color", "$value": "#FDE047" },
+        "error": { "$type": "color", "$value": "#F87171" },
+        "onError": { "$type": "color", "$value": "#050E1C" },
+        "errorContainer": { "$type": "color", "$value": "rgba(248, 113, 113, 0.16)" },
+        "onErrorContainer": { "$type": "color", "$value": "#F87171" },
+        "surface": { "$type": "color", "$value": "#081426" },
+        "onSurface": { "$type": "color", "$value": "#F4F8FD" },
+        "surfaceVariant": { "$type": "color", "$value": "#162C4E" },
+        "onSurfaceVariant": { "$type": "color", "$value": "#B7CAE3" },
+        "surfaceContainerLowest": { "$type": "color", "$value": "#050E1C" },
+        "surfaceContainerLow": { "$type": "color", "$value": "#0C1B33" },
+        "surfaceContainer": { "$type": "color", "$value": "#10223D" },
+        "surfaceContainerHigh": { "$type": "color", "$value": "#162C4E" },
+        "surfaceContainerHighest": { "$type": "color", "$value": "#1C355D" },
+        "outline": { "$type": "color", "$value": "#335382" },
+        "outlineVariant": { "$type": "color", "$value": "#223C63" }
       }
     }
   }

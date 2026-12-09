@@ -55,6 +55,7 @@ import {
   type ScanStudentQrOfflineResult,
   type UploadAttendanceScanBatchFn,
 } from '../services/offlineAttendanceSync';
+import { formatUserFacingError } from '../utils/userFacingError';
 
 export interface UseEventsAndAttendanceParams {
   actor: RbacActor;
@@ -123,9 +124,7 @@ async function readScannerHistory(
 }
 
 function getErrorMessage(err: unknown, fallback: string): string {
-  return err instanceof Error && err.message.trim().length > 0
-    ? err.message
-    : fallback;
+  return formatUserFacingError(err, fallback, 'events');
 }
 
 export function useEventsAndAttendance({

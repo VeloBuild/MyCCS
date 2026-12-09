@@ -234,7 +234,14 @@ export async function restoreAdminSession(
   try {
     const { data, error } = await client.auth.getSession();
     if (error) {
-      return { status: 'unauthenticated', message: error.message, noticeTone: 'error' };
+      return {
+        status: 'unauthenticated',
+        message: formatWebAdminError(
+          error,
+          'We could not restore your session. Please sign in again.'
+        ),
+        noticeTone: 'error',
+      };
     }
     if (!data.session) {
       return { status: 'unauthenticated' };
@@ -285,7 +292,10 @@ export async function signInAsAdmin(
     if (error || !data.session || !data.user) {
       return {
         status: 'unauthenticated',
-        message: error?.message ?? 'Invalid institutional credentials.',
+        message: formatWebAdminError(
+          error,
+          'Invalid institutional email or password. Please check your credentials and try again.'
+        ),
         noticeTone: 'error',
       };
     }
@@ -350,7 +360,10 @@ export async function verifyAdminMfaChallenge(
         status: 'mfa_required',
         email: input.email,
         factorId: input.factorId,
-        message: error.message,
+        message: formatWebAdminError(
+          error,
+          'That authenticator code could not be verified. Check the current 6-digit code and try again.'
+        ),
         noticeTone: 'error',
       };
     }

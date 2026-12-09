@@ -1,6 +1,7 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { BellIcon } from './AppIcons';
-import { AnimatedPressable } from './MotionPrimitives';
+import { AnimatedPressable, BadgePopView } from './MotionPrimitives';
+import { useAppPreferences } from '../theme/appPreferences';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
@@ -24,6 +25,7 @@ export function NotificationBellButton({
   variant = 'hero',
   testID = 'notification-bell-button',
 }: NotificationBellButtonProps) {
+  const { colors } = useAppPreferences();
   const safeUnread =
     Number.isFinite(unreadCount) && unreadCount > 0
       ? Math.floor(unreadCount)
@@ -38,8 +40,8 @@ export function NotificationBellButton({
   const iconColor = isHero
     ? CCS_CREST_COLORS.paperWhite
     : active
-      ? CCS_CREST_COLORS.circuitBlue
-      : CCS_CREST_COLORS.crestNavy;
+      ? colors.circuitBlue
+      : colors.inkPrimary;
 
   return (
     <AnimatedPressable
@@ -51,24 +53,39 @@ export function NotificationBellButton({
       testID={testID}
       style={({ pressed }) => [
         styles.button,
-        isHero ? styles.heroButton : styles.surfaceButton,
-        active && (isHero ? styles.heroButtonActive : styles.surfaceButtonActive),
+        isHero
+          ? styles.heroButton
+          : {
+              backgroundColor: colors.paperWhite,
+              borderColor: colors.crestRule,
+            },
+        active &&
+          (isHero
+            ? styles.heroButtonActive
+            : {
+                backgroundColor: colors.circuitTint,
+                borderColor: colors.circuitBorder,
+              }),
         pressed && styles.pressed,
       ]}
     >
       <BellIcon size={20} color={iconColor} strokeWidth={1.9} />
       {safeUnread > 0 ? (
-        <View
+        <BadgePopView
+          pulseKey={safeUnread}
           style={[
             styles.badge,
-            isHero ? styles.badgeHeroRing : styles.badgeSurfaceRing,
+            { backgroundColor: colors.absentCrimson },
+            isHero
+              ? styles.badgeHeroRing
+              : { borderColor: colors.paperWhite },
           ]}
           testID={`${testID}-badge`}
         >
           <Text style={styles.badgeText} allowFontScaling={false}>
             {badgeText}
           </Text>
-        </View>
+        </BadgePopView>
       ) : null}
     </AnimatedPressable>
   );
@@ -83,7 +100,7 @@ const styles = StyleSheet.create({
     borderRadius: CCS_CREST_RADII.pill,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
+    borderWidth: 0,
   },
   heroButton: {
     backgroundColor: CCS_CREST_COLORS.heroFrostBg,

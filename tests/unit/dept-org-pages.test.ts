@@ -4321,6 +4321,52 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
         screen.queryByTestId(`announcement-item-${clientAFeedNotice.id}`)
       ).toBeNull();
     });
+
+    it('renders full-bleed LinkedIn-style org and sub-org pages without hub hero chrome and wires Events CTA', async () => {
+      const mock = createMockDeptOrgClient({
+        departmentInfo: SAMPLE_DEPT,
+        organizations: [SAMPLE_ORG_A, SAMPLE_SUB_ORG_A1],
+        memberships: [],
+        announcements: [],
+      });
+
+      const screen = await render(
+        createElement(HubUnderTest, {
+          profile: STUDENT_PROFILE,
+          busy: false,
+          errorMessage: null,
+          onSignOut: jest.fn(),
+          deptOrgClient: mock.client,
+          now: NOW,
+        })
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('tab-orgs')).toBeTruthy();
+      });
+
+      await fireEvent.press(screen.getByTestId('tab-orgs'));
+      expect(screen.getByTestId('header-notifications-bell')).toBeTruthy();
+
+      await fireEvent.press(screen.getByTestId(`org-row-${ORG_A_ID}`));
+      expect(screen.getByTestId('org-detail-header-surface')).toBeTruthy();
+      expect(screen.queryByTestId('header-notifications-bell')).toBeNull();
+      expect(screen.getByTestId('org-events-button')).toBeTruthy();
+      expect(screen.getByTestId(`org-suborg-row-${SUB_ORG_A1_ID}`)).toBeTruthy();
+
+      await fireEvent.press(
+        screen.getByTestId(`org-suborg-row-${SUB_ORG_A1_ID}`)
+      );
+      expect(screen.getByTestId('org-detail-header-surface')).toBeTruthy();
+      expect(screen.queryByTestId('header-notifications-bell')).toBeNull();
+      expect(screen.getByTestId('org-parent-link')).toBeTruthy();
+      expect(screen.getByTestId('org-events-button')).toBeTruthy();
+
+      await fireEvent.press(screen.getByTestId('org-events-button'));
+      await waitFor(() => {
+        expect(screen.getByTestId('header-notifications-bell')).toBeTruthy();
+      });
+    });
   });
 });
 

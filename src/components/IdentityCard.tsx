@@ -33,6 +33,7 @@ import {
 } from './AppIcons';
 import { Lanyard, type LanyardHandle } from './Lanyard';
 import { AnimatedPressable } from './MotionPrimitives';
+import { NotificationBellButton } from './NotificationBellButton';
 import {
   buildRefreshControl,
   CurvedHeroHeader,
@@ -68,6 +69,7 @@ export interface IdentityCardProps {
   onUpdateProfileName?: (fullName: string) => Promise<PublicProfileDto>;
   stats?: IdentityHubStats;
   onNavigateTab?: (tab: MobileHubRoute['tab']) => void;
+  onOpenNotifications?: () => void;
   onOpenSettings?: () => void;
   hideHeader?: boolean;
   refreshing?: boolean;
@@ -80,9 +82,15 @@ const FullNameInputSchema = SignupRequestSchema.shape.fullName;
 export function ProfileHeroContent({
   profile,
   onUpdateProfileName,
+  unreadAlertsCount = 0,
+  onOpenNotifications,
+  onOpenSettings,
 }: {
   profile: PublicProfileDto;
   onUpdateProfileName?: (fullName: string) => Promise<PublicProfileDto>;
+  unreadAlertsCount?: number;
+  onOpenNotifications?: () => void;
+  onOpenSettings?: () => void;
 }) {
   const { colors, isDark } = useAppPreferences();
   const accentColor = isDark ? colors.circuitBlue : colors.heroBlue;
@@ -138,7 +146,37 @@ export function ProfileHeroContent({
 
   return (
     <View style={styles.heroCenter}>
-      <Text style={styles.heroTopLabel}>Profile</Text>
+      <View style={styles.heroTopBarRow}>
+        <View style={styles.heroTopBarSpacer} />
+        <Text style={styles.heroTopLabel}>Profile</Text>
+        <View style={styles.heroTopBarActions}>
+          {onOpenNotifications ? (
+            <NotificationBellButton
+              unreadCount={unreadAlertsCount}
+              active={false}
+              variant="hero"
+              onPress={onOpenNotifications}
+              testID="header-notifications-bell"
+            />
+          ) : null}
+          {onOpenSettings ? (
+            <AnimatedPressable
+              style={({ pressed }) => [
+                styles.heroTopIconButton,
+                pressed && styles.heroNameRowPressed,
+              ]}
+              haptic="selection"
+              onPress={onOpenSettings}
+              accessibilityRole="button"
+              accessibilityLabel="Open settings"
+              accessibilityHint="Opens appearance, accessibility, and account security settings"
+              testID="header-settings-button"
+            >
+              <SettingsIcon size={18} color={CCS_CREST_COLORS.paperWhite} />
+            </AnimatedPressable>
+          ) : null}
+        </View>
+      </View>
       <View style={styles.avatarRing} accessibilityElementsHidden>
         <Text style={styles.avatarLetter}>{initial}</Text>
       </View>
@@ -270,8 +308,17 @@ export function ProfileHeroContent({
                 accessibilityState={{ disabled: nameBusy }}
                 testID="edit-name-save-button"
               >
-                <Text style={styles.editNameSaveText}>
-                  {nameBusy ? 'Saving...' : 'Save'}
+                <Text
+                  style={[
+                    styles.editNameSaveText,
+                    {
+                      color: isDark
+                        ? colors.auditoriumNavy
+                        : colors.paperWhite,
+                    },
+                  ]}
+                >
+                  {nameBusy ? 'Saving…' : 'Save'}
                 </Text>
               </AnimatedPressable>
             </View>
@@ -347,11 +394,11 @@ function FlatDigitalPassCard({
               <ShieldIcon size={24} color={accentColor} />
             </View>
             <Text style={[styles.flatBackTitle, { color: colors.inkPrimary }]}>
-              Verified Offline Pass
+              Personal Campus Pass
             </Text>
             <Text style={[styles.flatBackCopy, { color: colors.inkSecondary }]}>
-              This permanent QR carries an HMAC-signed opaque token with zero
-              raw Student ID or personal data inside the barcode.
+              Your QR code stays private—your student ID and personal details
+              are never stored inside the code.
             </Text>
             <View
               style={[
@@ -375,12 +422,12 @@ function FlatDigitalPassCard({
                 <Text
                   style={[styles.flatMetaMicro, { color: colors.inkMuted }]}
                 >
-                  MODE
+                  VIEW
                 </Text>
                 <Text
                   style={[styles.flatMetaValue, { color: colors.inkPrimary }]}
                 >
-                  2D Lightweight
+                  Standard Card
                 </Text>
               </View>
               <View style={styles.flatBackMetaCell}>
@@ -392,7 +439,7 @@ function FlatDigitalPassCard({
                 <Text
                   style={[styles.flatMetaValue, { color: colors.inkPrimary }]}
                 >
-                  RA 10173
+                  Protected
                 </Text>
               </View>
             </View>
@@ -420,6 +467,7 @@ export function IdentityCard({
   onUpdateProfileName,
   stats,
   onNavigateTab,
+  onOpenNotifications,
   onOpenSettings,
   hideHeader = false,
   refreshing = false,
@@ -562,9 +610,9 @@ export function IdentityCard({
   const initial = getProfileInitial(profile.fullName);
   const statItems = stats
     ? [
-        { value: stats.registeredEvents, label: 'Events' },
-        { value: stats.myOrgs, label: 'Orgs' },
-        { value: stats.unreadAlerts, label: 'Alerts' },
+        { value: stats.registeredEvents, label: 'Events', tone: 'success' as const },
+        { value: stats.myOrgs, label: 'Orgs', tone: 'info' as const },
+        { value: stats.unreadAlerts, label: 'Alerts', tone: 'warning' as const },
       ]
     : [
         { value: profile.role.toUpperCase(), label: 'Role' },
@@ -602,6 +650,9 @@ export function IdentityCard({
           <ProfileHeroContent
             profile={profile}
             onUpdateProfileName={onUpdateProfileName}
+            unreadAlertsCount={stats?.unreadAlerts ?? 0}
+            onOpenNotifications={onOpenNotifications}
+            onOpenSettings={onOpenSettings}
           />
         </CurvedHeroHeader>
       ) : null}
@@ -1098,10 +1149,11 @@ const styles = StyleSheet.create({
     backgroundColor: CCS_CREST_COLORS.crestCanvas,
   },
   scrollContent: {
-    paddingBottom: CCS_CREST_SPACING.xxxl,
+    paddingBottom: CCS_CREST_SIZES.floatingNavClearance,
   },
   scrollContentEmbedded: {
     paddingTop: CCS_CREST_SPACING.md,
+    paddingBottom: CCS_CREST_SIZES.floatingNavClearance,
   },
   visuallyHidden: {
     position: 'absolute',
@@ -1114,11 +1166,35 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
+  heroTopBarRow: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  heroTopBarSpacer: {
+    width: 96,
+  },
+  heroTopBarActions: {
+    width: 96,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: CCS_CREST_SPACING.sm,
+  },
+  heroTopIconButton: {
+    minWidth: CCS_CREST_SIZES.minTouchHeight,
+    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    borderRadius: CCS_CREST_RADII.pill,
+    backgroundColor: CCS_CREST_COLORS.heroFrostBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   heroTopLabel: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '700',
-    color: 'rgba(255, 255, 255, 0.9)',
-    marginBottom: 6,
+    color: 'rgba(255, 255, 255, 0.94)',
   },
   avatarRing: {
     width: 72,
@@ -1173,7 +1249,7 @@ const styles = StyleSheet.create({
   },
   editNameCard: {
     borderRadius: CCS_CREST_RADII.lg,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     padding: CCS_CREST_SPACING.lg,
     gap: CCS_CREST_SPACING.sm,
@@ -1254,7 +1330,7 @@ const styles = StyleSheet.create({
   passCard: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderRadius: CCS_CREST_RADII.xl,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     padding: CCS_CREST_SPACING.lg,
     gap: CCS_CREST_SPACING.md,
@@ -1304,7 +1380,7 @@ const styles = StyleSheet.create({
   flatPassCard: {
     width: '100%',
     borderRadius: CCS_CREST_RADII.lg,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     overflow: 'hidden',
@@ -1348,7 +1424,7 @@ const styles = StyleSheet.create({
   },
   flatPassRolePill: {
     backgroundColor: CCS_CREST_COLORS.heroFrostBg,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.heroFrostBorder,
     borderRadius: CCS_CREST_RADII.pill,
     paddingHorizontal: 10,
@@ -1383,7 +1459,7 @@ const styles = StyleSheet.create({
     padding: CCS_CREST_SPACING.md,
     borderRadius: CCS_CREST_RADII.md,
     backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
   },
   flatQrCaption: {
@@ -1507,7 +1583,7 @@ const styles = StyleSheet.create({
     gap: CCS_CREST_SPACING.md,
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderRadius: CCS_CREST_RADII.lg,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     padding: CCS_CREST_SPACING.md,
     minHeight: 62,
@@ -1548,7 +1624,7 @@ const styles = StyleSheet.create({
     gap: CCS_CREST_SPACING.sm,
     backgroundColor: CCS_CREST_COLORS.absentCrimsonSoft,
     borderColor: CCS_CREST_COLORS.absentCrimsonBorder,
-    borderWidth: 1,
+    borderWidth: 0,
     minHeight: CCS_CREST_SIZES.primaryButtonHeight,
     borderRadius: CCS_CREST_RADII.lg,
     justifyContent: 'center',
@@ -1580,7 +1656,7 @@ const styles = StyleSheet.create({
     height: 42,
     borderRadius: 21,
     backgroundColor: CCS_CREST_COLORS.heroFrostBg,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.heroFrostBorder,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1616,7 +1692,7 @@ const styles = StyleSheet.create({
   modalModeWrap: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderRadius: CCS_CREST_RADII.lg,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     padding: 6,
     ...CCS_CREST_SHADOWS.card,

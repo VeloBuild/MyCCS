@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -11,7 +12,10 @@ import type {
 } from '../../shared/forms';
 import { RefreshIcon } from './AppIcons';
 import {
-  CCS_CREST_COLORS,
+  type CcsCrestPalette,
+  useAppPreferences,
+} from '../theme/appPreferences';
+import {
   CCS_CREST_INTERACTION,
   CCS_CREST_RADII,
   CCS_CREST_SHADOWS,
@@ -38,7 +42,10 @@ function clampPercentage(percentage: number): number {
   return Math.min(100, Math.max(0, percentage));
 }
 
-function renderFieldMetricBody(field: EventEvaluationFieldMetric) {
+function renderFieldMetricBody(
+  field: EventEvaluationFieldMetric,
+  styles: ReturnType<typeof createStyles>
+) {
   switch (field.type) {
     case 'rating_1_5': {
       const sortedBuckets = [...field.distribution].sort(
@@ -69,7 +76,11 @@ function renderFieldMetricBody(field: EventEvaluationFieldMetric) {
                     <View
                       style={[
                         styles.barFill,
-                        styles.barFillGold,
+                        bucket.rating >= 4
+                          ? styles.barFillGreen
+                          : bucket.rating === 3
+                            ? styles.barFillBlue
+                            : styles.barFillGold,
                         { width: fillWidth },
                       ]}
                     />
@@ -108,7 +119,11 @@ function renderFieldMetricBody(field: EventEvaluationFieldMetric) {
                     <View
                       style={[
                         styles.barFill,
-                        styles.barFillBlue,
+                        bucket.percentage >= 50
+                          ? styles.barFillGreen
+                          : bucket.percentage >= 25
+                            ? styles.barFillBlue
+                            : styles.barFillGold,
                         { width: fillWidth },
                       ]}
                     />
@@ -167,6 +182,9 @@ export function EventEvaluationMetricsPanel({
   errorMessage,
   onRefresh,
 }: EventEvaluationMetricsPanelProps) {
+  const { colors, isDark } = useAppPreferences();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const accentIconColor = isDark ? colors.circuitBlue : colors.crestNavy;
   const hasForm = Boolean(metrics && metrics.formId);
 
   return (
@@ -222,7 +240,7 @@ export function EventEvaluationMetricsPanel({
               accessibilityState={{ disabled: loading }}
               testID="event-metrics-refresh"
             >
-              <RefreshIcon size={16} color={CCS_CREST_COLORS.crestNavy} />
+              <RefreshIcon size={16} color={accentIconColor} />
               <Text style={styles.refreshButtonText}>Refresh</Text>
             </Pressable>
           ) : null}
@@ -241,7 +259,7 @@ export function EventEvaluationMetricsPanel({
 
       {loading && !metrics ? (
         <View style={styles.stateCard}>
-          <ActivityIndicator size="small" color={CCS_CREST_COLORS.crestNavy} />
+          <ActivityIndicator size="small" color={accentIconColor} />
           <Text style={styles.stateText}>Loading evaluation metrics...</Text>
         </View>
       ) : !metrics || !metrics.formId ? (
@@ -268,7 +286,7 @@ export function EventEvaluationMetricsPanel({
               testID={`event-metric-field-${field.fieldId}`}
             >
               <Text style={styles.fieldLabel}>{field.label}</Text>
-              {renderFieldMetricBody(field)}
+              {renderFieldMetricBody(field, styles)}
             </View>
           ))}
         </View>
@@ -279,233 +297,247 @@ export function EventEvaluationMetricsPanel({
 
 const MIN_ACTION_HEIGHT = Math.max(CCS_CREST_SIZES.minTouchHeight, 48);
 
-const styles = StyleSheet.create({
-  container: {
-    width: '100%',
-    gap: CCS_CREST_SPACING.lg,
-  },
-  summaryCard: {
-    backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.crestRule,
-    borderRadius: CCS_CREST_RADII.lg,
-    padding: CCS_CREST_SPACING.lg,
-    ...CCS_CREST_SHADOWS.card,
-  },
-  summaryTopRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: CCS_CREST_SPACING.sm,
-  },
-  summaryTitleCol: {
-    flex: 1,
-    gap: CCS_CREST_SPACING.sm,
-  },
-  heading: {
-    ...CCS_CREST_TYPOGRAPHY.headline,
-    color: CCS_CREST_COLORS.inkPrimary,
-  },
-  badgesRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: CCS_CREST_SPACING.sm,
-  },
-  statusBadge: {
-    borderWidth: 1,
-    borderRadius: CCS_CREST_RADII.pill,
-    paddingHorizontal: CCS_CREST_SPACING.md,
-    paddingVertical: CCS_CREST_SPACING.xs,
-  },
-  statusBadgeActive: {
-    backgroundColor: CCS_CREST_COLORS.presentEmeraldSoft,
-    borderColor: CCS_CREST_COLORS.presentEmeraldBorder,
-  },
-  statusBadgePaused: {
-    backgroundColor: CCS_CREST_COLORS.laurelGoldSoft,
-    borderColor: CCS_CREST_COLORS.laurelGoldBorder,
-  },
-  statusBadgeText: {
-    ...CCS_CREST_TYPOGRAPHY.label,
-    fontWeight: '700',
-  },
-  statusBadgeTextActive: {
-    color: CCS_CREST_COLORS.presentEmerald,
-  },
-  statusBadgeTextPaused: {
-    color: CCS_CREST_COLORS.laurelGoldInk,
-  },
-  totalResponsesText: {
-    ...CCS_CREST_TYPOGRAPHY.title,
-    color: CCS_CREST_COLORS.crestNavy,
-    fontVariant: ['tabular-nums'],
-  },
-  refreshButton: {
-    minHeight: MIN_ACTION_HEIGHT,
-    minWidth: MIN_ACTION_HEIGHT,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: CCS_CREST_SPACING.xs,
-    paddingHorizontal: CCS_CREST_SPACING.md,
-    paddingVertical: CCS_CREST_SPACING.sm,
-    borderRadius: CCS_CREST_RADII.md,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.crestRuleStrong,
-    backgroundColor: CCS_CREST_COLORS.paperWhite,
-  },
-  refreshButtonText: {
-    ...CCS_CREST_TYPOGRAPHY.label,
-    color: CCS_CREST_COLORS.crestNavy,
-    fontWeight: '700',
-  },
-  errorBanner: {
-    backgroundColor: CCS_CREST_COLORS.absentCrimsonSoft,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.absentCrimsonBorder,
-    borderRadius: CCS_CREST_RADII.md,
-    padding: CCS_CREST_SPACING.md,
-  },
-  errorBannerText: {
-    ...CCS_CREST_TYPOGRAPHY.body,
-    color: CCS_CREST_COLORS.absentCrimson,
-    fontWeight: '600',
-  },
-  stateCard: {
-    backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.crestRule,
-    borderRadius: CCS_CREST_RADII.lg,
-    padding: CCS_CREST_SPACING.xl,
-    alignItems: 'center',
-    gap: CCS_CREST_SPACING.sm,
-  },
-  stateTitle: {
-    ...CCS_CREST_TYPOGRAPHY.title,
-    color: CCS_CREST_COLORS.inkPrimary,
-  },
-  stateText: {
-    ...CCS_CREST_TYPOGRAPHY.body,
-    color: CCS_CREST_COLORS.inkMuted,
-    textAlign: 'center',
-  },
-  fieldsStack: {
-    gap: CCS_CREST_SPACING.md,
-  },
-  fieldCard: {
-    backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.crestRule,
-    borderRadius: CCS_CREST_RADII.lg,
-    padding: CCS_CREST_SPACING.lg,
-    gap: CCS_CREST_SPACING.md,
-    ...CCS_CREST_SHADOWS.card,
-  },
-  fieldLabel: {
-    ...CCS_CREST_TYPOGRAPHY.title,
-    color: CCS_CREST_COLORS.inkPrimary,
-  },
-  metricBody: {
-    gap: CCS_CREST_SPACING.sm,
-  },
-  ratingSummaryRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: CCS_CREST_SPACING.sm,
-  },
-  averageRatingValue: {
-    ...CCS_CREST_TYPOGRAPHY.display,
-    color: CCS_CREST_COLORS.crestNavy,
-    fontVariant: ['tabular-nums'],
-  },
-  answeredCountText: {
-    ...CCS_CREST_TYPOGRAPHY.label,
-    color: CCS_CREST_COLORS.inkMuted,
-    fontVariant: ['tabular-nums'],
-  },
-  barsList: {
-    gap: CCS_CREST_SPACING.sm,
-  },
-  barRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: CCS_CREST_SPACING.sm,
-  },
-  ratingBarLabel: {
-    ...CCS_CREST_TYPOGRAPHY.label,
-    color: CCS_CREST_COLORS.inkPrimary,
-    minWidth: 36,
-    fontVariant: ['tabular-nums'],
-  },
-  optionMetricRow: {
-    gap: CCS_CREST_SPACING.xs,
-  },
-  optionMetricHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: CCS_CREST_SPACING.sm,
-  },
-  optionName: {
-    ...CCS_CREST_TYPOGRAPHY.body,
-    color: CCS_CREST_COLORS.inkPrimary,
-    flexShrink: 1,
-  },
-  barTrack: {
-    width: '100%',
-    height: 10,
-    borderRadius: CCS_CREST_RADII.pill,
-    backgroundColor: CCS_CREST_COLORS.slateWell,
-    overflow: 'hidden',
-  },
-  barTrackInline: {
-    flex: 1,
-    width: undefined,
-  },
-  barFill: {
-    height: '100%',
-    borderRadius: CCS_CREST_RADII.pill,
-  },
-  barFillGold: {
-    backgroundColor: CCS_CREST_COLORS.laurelGold,
-  },
-  barFillBlue: {
-    backgroundColor: CCS_CREST_COLORS.circuitBlue,
-  },
-  barCountText: {
-    ...CCS_CREST_TYPOGRAPHY.label,
-    color: CCS_CREST_COLORS.inkSecondary,
-    fontVariant: ['tabular-nums'],
-  },
-  truncationNote: {
-    ...CCS_CREST_TYPOGRAPHY.label,
-    color: CCS_CREST_COLORS.laurelGoldInk,
-  },
-  noResponsesText: {
-    ...CCS_CREST_TYPOGRAPHY.body,
-    color: CCS_CREST_COLORS.inkMuted,
-  },
-  textResponsesList: {
-    gap: CCS_CREST_SPACING.sm,
-  },
-  textResponseItem: {
-    backgroundColor: CCS_CREST_COLORS.slateWell,
-    borderRadius: CCS_CREST_RADII.md,
-    padding: CCS_CREST_SPACING.md,
-  },
-  textResponseBody: {
-    ...CCS_CREST_TYPOGRAPHY.body,
-    color: CCS_CREST_COLORS.inkPrimary,
-  },
-  pressed: {
-    opacity: CCS_CREST_INTERACTION.pressedOpacity,
-  },
-  disabledControl: {
-    opacity: CCS_CREST_INTERACTION.disabledOpacity,
-  },
-});
+function createStyles(colors: CcsCrestPalette, isDark: boolean) {
+  const cardBg = isDark ? colors.slateWell : colors.paperWhite;
+  const nestedBg = isDark ? colors.inputBg : colors.slateWell;
+  const accentInk = isDark ? colors.circuitBlue : colors.crestNavy;
+
+  return StyleSheet.create({
+    container: {
+      width: '100%',
+      gap: CCS_CREST_SPACING.lg,
+    },
+    summaryCard: {
+      backgroundColor: cardBg,
+      borderWidth: 0,
+      borderColor: colors.crestRule,
+      borderRadius: CCS_CREST_RADII.lg,
+      padding: CCS_CREST_SPACING.lg,
+      ...CCS_CREST_SHADOWS.card,
+    },
+    summaryTopRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      justifyContent: 'space-between',
+      flexWrap: 'wrap',
+      gap: CCS_CREST_SPACING.sm,
+    },
+    summaryTitleCol: {
+      flex: 1,
+      gap: CCS_CREST_SPACING.sm,
+    },
+    heading: {
+      ...CCS_CREST_TYPOGRAPHY.headline,
+      color: colors.inkPrimary,
+    },
+    badgesRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: CCS_CREST_SPACING.sm,
+    },
+    statusBadge: {
+      borderWidth: 0,
+      borderRadius: CCS_CREST_RADII.pill,
+      paddingHorizontal: CCS_CREST_SPACING.md,
+      paddingVertical: CCS_CREST_SPACING.xs,
+    },
+    statusBadgeActive: {
+      backgroundColor: colors.presentEmeraldSoft,
+      borderColor: colors.presentEmeraldBorder,
+    },
+    statusBadgePaused: {
+      backgroundColor: colors.laurelGoldSoft,
+      borderColor: colors.laurelGoldBorder,
+    },
+    statusBadgeText: {
+      ...CCS_CREST_TYPOGRAPHY.label,
+      fontWeight: '700',
+    },
+    statusBadgeTextActive: {
+      color: colors.presentEmerald,
+    },
+    statusBadgeTextPaused: {
+      color: colors.laurelGoldInk,
+    },
+    totalResponsesText: {
+      ...CCS_CREST_TYPOGRAPHY.title,
+      color: accentInk,
+      fontVariant: ['tabular-nums'],
+    },
+    refreshButton: {
+      minHeight: MIN_ACTION_HEIGHT,
+      minWidth: MIN_ACTION_HEIGHT,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: CCS_CREST_SPACING.xs,
+      paddingHorizontal: CCS_CREST_SPACING.md,
+      paddingVertical: CCS_CREST_SPACING.sm,
+      borderRadius: CCS_CREST_RADII.md,
+      borderWidth: 0,
+      borderColor: colors.crestRuleStrong,
+      backgroundColor: nestedBg,
+    },
+    refreshButtonText: {
+      ...CCS_CREST_TYPOGRAPHY.label,
+      color: accentInk,
+      fontWeight: '700',
+    },
+    errorBanner: {
+      backgroundColor: colors.absentCrimsonSoft,
+      borderWidth: 0,
+      borderColor: colors.absentCrimsonBorder,
+      borderRadius: CCS_CREST_RADII.md,
+      padding: CCS_CREST_SPACING.md,
+    },
+    errorBannerText: {
+      ...CCS_CREST_TYPOGRAPHY.body,
+      color: colors.absentCrimson,
+      fontWeight: '600',
+    },
+    stateCard: {
+      backgroundColor: cardBg,
+      borderWidth: 0,
+      borderColor: colors.crestRule,
+      borderRadius: CCS_CREST_RADII.lg,
+      padding: CCS_CREST_SPACING.xl,
+      alignItems: 'center',
+      gap: CCS_CREST_SPACING.sm,
+    },
+    stateTitle: {
+      ...CCS_CREST_TYPOGRAPHY.title,
+      color: colors.inkPrimary,
+    },
+    stateText: {
+      ...CCS_CREST_TYPOGRAPHY.body,
+      color: colors.inkMuted,
+      textAlign: 'center',
+    },
+    fieldsStack: {
+      gap: CCS_CREST_SPACING.md,
+    },
+    fieldCard: {
+      backgroundColor: cardBg,
+      borderWidth: 0,
+      borderColor: colors.crestRule,
+      borderRadius: CCS_CREST_RADII.lg,
+      padding: CCS_CREST_SPACING.lg,
+      gap: CCS_CREST_SPACING.md,
+      ...CCS_CREST_SHADOWS.card,
+    },
+    fieldLabel: {
+      ...CCS_CREST_TYPOGRAPHY.title,
+      color: colors.inkPrimary,
+    },
+    metricBody: {
+      gap: CCS_CREST_SPACING.sm,
+    },
+    ratingSummaryRow: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      justifyContent: 'space-between',
+      flexWrap: 'wrap',
+      gap: CCS_CREST_SPACING.sm,
+    },
+    averageRatingValue: {
+      ...CCS_CREST_TYPOGRAPHY.display,
+      fontSize: 40,
+      lineHeight: 46,
+      fontWeight: '800',
+      letterSpacing: -1,
+      color: accentInk,
+      fontVariant: ['tabular-nums'],
+    },
+    answeredCountText: {
+      ...CCS_CREST_TYPOGRAPHY.label,
+      color: colors.inkMuted,
+      fontVariant: ['tabular-nums'],
+    },
+    barsList: {
+      gap: CCS_CREST_SPACING.sm,
+    },
+    barRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: CCS_CREST_SPACING.sm,
+    },
+    ratingBarLabel: {
+      ...CCS_CREST_TYPOGRAPHY.label,
+      color: colors.inkPrimary,
+      minWidth: 36,
+      fontVariant: ['tabular-nums'],
+    },
+    optionMetricRow: {
+      gap: CCS_CREST_SPACING.xs,
+    },
+    optionMetricHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      flexWrap: 'wrap',
+      gap: CCS_CREST_SPACING.sm,
+    },
+    optionName: {
+      ...CCS_CREST_TYPOGRAPHY.body,
+      color: colors.inkPrimary,
+      flexShrink: 1,
+    },
+    barTrack: {
+      width: '100%',
+      height: 12,
+      borderRadius: CCS_CREST_RADII.pill,
+      backgroundColor: nestedBg,
+      overflow: 'hidden',
+    },
+    barTrackInline: {
+      flex: 1,
+      width: undefined,
+    },
+    barFill: {
+      height: '100%',
+      borderRadius: CCS_CREST_RADII.pill,
+    },
+    barFillGold: {
+      backgroundColor: colors.laurelGold,
+    },
+    barFillGreen: {
+      backgroundColor: colors.presentEmerald,
+    },
+    barFillBlue: {
+      backgroundColor: colors.circuitBlue,
+    },
+    barCountText: {
+      ...CCS_CREST_TYPOGRAPHY.label,
+      fontWeight: '700',
+      color: colors.inkSecondary,
+      fontVariant: ['tabular-nums'],
+    },
+    truncationNote: {
+      ...CCS_CREST_TYPOGRAPHY.label,
+      color: colors.laurelGoldInk,
+    },
+    noResponsesText: {
+      ...CCS_CREST_TYPOGRAPHY.body,
+      color: colors.inkMuted,
+    },
+    textResponsesList: {
+      gap: CCS_CREST_SPACING.sm,
+    },
+    textResponseItem: {
+      backgroundColor: nestedBg,
+      borderRadius: CCS_CREST_RADII.md,
+      padding: CCS_CREST_SPACING.md,
+    },
+    textResponseBody: {
+      ...CCS_CREST_TYPOGRAPHY.body,
+      color: colors.inkPrimary,
+    },
+    pressed: {
+      opacity: CCS_CREST_INTERACTION.pressedOpacity,
+    },
+    disabledControl: {
+      opacity: CCS_CREST_INTERACTION.disabledOpacity,
+    },
+  });
+}

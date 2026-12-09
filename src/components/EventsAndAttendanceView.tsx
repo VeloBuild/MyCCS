@@ -49,16 +49,20 @@ import { ConditionalFormBuilder } from './ConditionalFormBuilder';
 import { ConditionalFormRenderer } from './ConditionalFormRenderer';
 import { EventEvaluationMetricsPanel } from './EventEvaluationMetricsPanel';
 import { AnimatedPressable } from './MotionPrimitives';
+import { RollingCounter } from './RollingCounter';
+import { TimeScrubberSheet } from './TimeScrubber';
 import {
   buildRefreshControl,
   PeakSuccessBanner,
   SearchField,
   SegmentedControl,
+  SkeletonCard,
 } from './UiPrimitives';
 import {
   type CcsCrestPalette,
   useAppPreferences,
 } from '../theme/appPreferences';
+import { formatUserFacingError } from '../utils/userFacingError';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
@@ -445,6 +449,43 @@ function EventFormView({
     return new Date(Number.isFinite(ms) ? ms : Date.now());
   };
 
+  const timeMinutesFor = (field: EventDateField): number => {
+    const wall =
+      parseManilaWallClock(field === 'starts' ? startsAt : endsAt) ??
+      parseManilaWallClock(
+        field === 'starts' ? DEFAULT_EVENT_START_ISO : DEFAULT_EVENT_END_ISO
+      );
+    if (!wall) return 540;
+    return wall.hours * 60 + wall.minutes;
+  };
+
+  const handleTimeScrubberConfirm = (
+    field: EventDateField,
+    totalMinutes: number
+  ) => {
+    const base =
+      parseManilaWallClock(field === 'starts' ? startsAt : endsAt) ??
+      parseManilaWallClock(
+        field === 'starts' ? DEFAULT_EVENT_START_ISO : DEFAULT_EVENT_END_ISO
+      );
+    if (!base) {
+      setOpenPicker(null);
+      return;
+    }
+    const normalized = ((Math.round(totalMinutes) % 1440) + 1440) % 1440;
+    const nextIso = toManilaIso({
+      ...base,
+      hours: Math.floor(normalized / 60),
+      minutes: normalized % 60,
+    });
+    if (field === 'starts') {
+      setStartsAt(nextIso);
+    } else {
+      setEndsAt(nextIso);
+    }
+    setOpenPicker(null);
+  };
+
   const handlePickerChange = (
     field: EventDateField,
     part: EventDatePart,
@@ -510,7 +551,11 @@ function EventFormView({
     } catch (err) {
       if (organizationIdRef.current === targetOrgId) {
         setValidationError(
-          err instanceof Error ? err.message : 'Failed to upload flyer.'
+          formatUserFacingError(
+            err,
+            'We could not upload that flyer. Check the file path and try again.',
+            'events-flyer-upload'
+          )
         );
       }
     } finally {
@@ -611,7 +656,11 @@ function EventFormView({
       await onUpdateEvent(initialEvent.id, parsedUpdate.data);
     } catch (err) {
       setValidationError(
-        err instanceof Error ? err.message : 'Invalid event form input.'
+        formatUserFacingError(
+          err,
+          'Please review the highlighted event details and try again.',
+          'events-form-submit'
+        )
       );
     }
   };
@@ -941,11 +990,11 @@ function EventFormView({
             </View>
           </View>
 
-          {openPicker ? (
+          {openPicker?.part === 'date' ? (
             <View style={styles.pickerPanel}>
               <DateTimePicker
                 value={pickerValueFor(openPicker.field)}
-                mode={openPicker.part}
+                mode="date"
                 display={Platform.OS === 'ios' ? 'spinner' : 'default'}
                 is24Hour
                 accentColor={primaryActionBg}
@@ -953,12 +1002,26 @@ function EventFormView({
                 positiveButton={{ label: 'Set' }}
                 negativeButton={{ label: 'Cancel' }}
                 onValueChange={(_event, date) =>
-                  handlePickerChange(openPicker.field, openPicker.part, date)
+                  handlePickerChange(openPicker.field, 'date', date)
                 }
                 onDismiss={() => setOpenPicker(null)}
               />
             </View>
           ) : null}
+
+          <TimeScrubberSheet
+            visible={openPicker?.part === 'time'}
+            title={openPicker?.field === 'ends' ? 'End Time' : 'Start Time'}
+            subtitle="Philippine Time"
+            initialMinutes={timeMinutesFor(openPicker?.field ?? 'starts')}
+            step={15}
+            format="12h"
+            onConfirm={(minutes) =>
+              handleTimeScrubberConfirm(openPicker?.field ?? 'starts', minutes)
+            }
+            onDismiss={() => setOpenPicker(null)}
+            testID="event-form-time-sheet"
+          />
         </View>
 
         <View style={styles.fieldGroup}>
@@ -968,10 +1031,13 @@ function EventFormView({
           <TextInput
             style={[styles.input, inputThemeStyle]}
             value={capacity}
-            onChangeText={setCapacity}
+            onChangeText={(text) => setCapacity(text.replace(/\D+/g, ''))}
             keyboardType="number-pad"
-            placeholder="Leave blank for unlimited"
+            inputMode="numeric"
+            placeholder="Leave blank for unlimited slots"
             placeholderTextColor={colors.inkMuted}
+            accessibilityLabel="Event capacity"
+            accessibilityHint="Enter a whole number of slots, or leave blank for unlimited slots"
             testID="event-form-capacity-input"
           />
         </View>
@@ -1001,11 +1067,15 @@ function EventFormView({
                 <Text style={[styles.subLabel, { color: colors.inkSecondary }]}>
                   Grace (min)
                 </Text>
-                <TextInput
-                  style={[styles.input, inputThemeStyle]}
-                  value={onTimeGraceMins}
-                  onChangeText={setOnTimeGraceMins}
-                  keyboardType="number-pad"
+                <RollingCounter
+                  value={Number(onTimeGraceMins) || 0}
+                  min={0}
+                  max={720}
+                  step={1}
+                  fastStep={10}
+                  label="Grace minutes"
+                  disabled={mutating}
+                  onChange={(next) => setOnTimeGraceMins(String(next))}
                   testID="event-form-grace-input"
                 />
               </View>
@@ -1013,11 +1083,15 @@ function EventFormView({
                 <Text style={[styles.subLabel, { color: colors.inkSecondary }]}>
                   Late (min)
                 </Text>
-                <TextInput
-                  style={[styles.input, inputThemeStyle]}
-                  value={lateWindowMins}
-                  onChangeText={setLateWindowMins}
-                  keyboardType="number-pad"
+                <RollingCounter
+                  value={Number(lateWindowMins) || 0}
+                  min={0}
+                  max={720}
+                  step={1}
+                  fastStep={10}
+                  label="Late window minutes"
+                  disabled={mutating}
+                  onChange={(next) => setLateWindowMins(String(next))}
                   testID="event-form-late-input"
                 />
               </View>
@@ -1027,11 +1101,15 @@ function EventFormView({
                 <Text style={[styles.subLabel, { color: colors.inkSecondary }]}>
                   Cooldown (sec)
                 </Text>
-                <TextInput
-                  style={[styles.input, inputThemeStyle]}
-                  value={cooldownSecs}
-                  onChangeText={setCooldownSecs}
-                  keyboardType="number-pad"
+                <RollingCounter
+                  value={Number(cooldownSecs) || 1}
+                  min={1}
+                  max={86400}
+                  step={10}
+                  fastStep={60}
+                  label="Cooldown seconds"
+                  disabled={mutating}
+                  onChange={(next) => setCooldownSecs(String(next))}
                   testID="event-form-cooldown-input"
                 />
               </View>
@@ -1039,11 +1117,15 @@ function EventFormView({
                 <Text style={[styles.subLabel, { color: colors.inkSecondary }]}>
                   Auto-checkout (min)
                 </Text>
-                <TextInput
-                  style={[styles.input, inputThemeStyle]}
-                  value={autoCheckoutMins}
-                  onChangeText={setAutoCheckoutMins}
-                  keyboardType="number-pad"
+                <RollingCounter
+                  value={Number(autoCheckoutMins) || 1}
+                  min={1}
+                  max={1440}
+                  step={5}
+                  fastStep={30}
+                  label="Auto-checkout minutes"
+                  disabled={mutating}
+                  onChange={(next) => setAutoCheckoutMins(String(next))}
                   testID="event-form-autocheckout-input"
                 />
               </View>
@@ -1166,6 +1248,10 @@ export function EventsAndAttendanceView({
   const [modalityFilter, setModalityFilter] = useState<ModalityFilter>('all');
   const [registeredOnly, setRegisteredOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const hasActiveEventFilters =
+    modalityFilter !== 'all' ||
+    registeredOnly ||
+    searchQuery.trim().length > 0;
   const [linkError, setLinkError] = useState<string | null>(null);
   const [evalPanel, setEvalPanel] = useState<'none' | 'builder' | 'metrics'>(
     'none'
@@ -1327,9 +1413,11 @@ export function EventsAndAttendanceView({
         await Linking.openURL(event.meeting_url);
       } catch (err) {
         setLinkError(
-          err instanceof Error
-            ? err.message
-            : 'Unable to open online meeting link.'
+          formatUserFacingError(
+            err,
+            'We could not open that meeting link. Check that your browser or meeting app is installed and try again.',
+            'events-meeting-link'
+          )
         );
       }
     };
@@ -2140,7 +2228,7 @@ export function EventsAndAttendanceView({
       testID="events-list-view"
     >
       <View style={styles.innerColumn}>
-        <View style={[styles.filterCard, cardSurfaceStyle]}>
+        <View style={styles.filterGroup}>
           <SegmentedControl
             value={modalityFilter}
             onChange={setModalityFilter}
@@ -2174,6 +2262,7 @@ export function EventsAndAttendanceView({
                 pressed && styles.pressed,
               ]}
               onPress={() => setRegisteredOnly(false)}
+              hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
               accessibilityRole="button"
               accessibilityState={{ selected: !registeredOnly }}
             >
@@ -2207,6 +2296,7 @@ export function EventsAndAttendanceView({
                 pressed && styles.pressed,
               ]}
               onPress={() => setRegisteredOnly(true)}
+              hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
               accessibilityRole="button"
               accessibilityState={{ selected: registeredOnly }}
             >
@@ -2277,10 +2367,10 @@ export function EventsAndAttendanceView({
         ) : null}
 
         {loading && events.length === 0 ? (
-          <View style={[styles.emptyCard, cardSurfaceStyle]} testID="events-loading">
-            <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
-              Loading events...
-            </Text>
+          <View style={styles.eventCardsStack} testID="events-loading">
+            <SkeletonCard label="Loading events" />
+            <SkeletonCard label="Loading events" />
+            <SkeletonCard label="Loading events" />
           </View>
         ) : filteredEvents.length === 0 ? (
           <View style={[styles.emptyCard, cardSurfaceStyle]} testID="events-empty">
@@ -2294,12 +2384,41 @@ export function EventsAndAttendanceView({
               <EventsIcon size={22} color={accentColor} />
             </View>
             <Text style={[styles.emptyTitle, { color: colors.inkPrimary }]}>
-              No events match this filter
+              {hasActiveEventFilters
+                ? 'No events match your filters'
+                : 'No events yet'}
             </Text>
-            <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
-              Department and student organization events will appear here when
-              published.
+            <Text
+              style={[
+                styles.mutedText,
+                styles.emptyBodyCentered,
+                { color: colors.inkMuted },
+              ]}
+            >
+              {hasActiveEventFilters
+                ? 'Try a different search or show all events.'
+                : 'Nothing is scheduled right now. Pull down to refresh, or check back soon. Events from your organizations will show up here.'}
             </Text>
+            {hasActiveEventFilters ? (
+              <Pressable
+                onPress={() => {
+                  setModalityFilter('all');
+                  setRegisteredOnly(false);
+                  setSearchQuery('');
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Clear event filters"
+                testID="events-clear-filters"
+                style={({ pressed }) => [
+                  styles.emptyClearButton,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={[styles.emptyClearText, { color: accentColor }]}>
+                  Clear filters
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
         ) : (
           <View style={styles.eventCardsStack}>
@@ -2430,8 +2549,8 @@ export function EventsAndAttendanceView({
 const styles = StyleSheet.create({
   content: {
     paddingHorizontal: CCS_CREST_SPACING.xl,
-    paddingTop: CCS_CREST_SPACING.lg,
-    paddingBottom: CCS_CREST_SPACING.xxxl,
+    paddingTop: CCS_CREST_SPACING.md,
+    paddingBottom: CCS_CREST_SIZES.floatingNavClearance,
   },
   innerColumn: {
     width: '100%',
@@ -2439,24 +2558,18 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     gap: CCS_CREST_SPACING.md,
   },
-  filterCard: {
-    backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderRadius: CCS_CREST_RADII.xl,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.crestRule,
-    padding: CCS_CREST_SPACING.lg,
+  filterGroup: {
     gap: CCS_CREST_SPACING.md,
-    ...CCS_CREST_SHADOWS.card,
   },
   quickFilterRow: {
     flexDirection: 'row',
     gap: CCS_CREST_SPACING.sm,
   },
   quickChip: {
-    minHeight: 36,
-    paddingHorizontal: 14,
+    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    paddingHorizontal: 16,
     borderRadius: CCS_CREST_RADII.pill,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRuleStrong,
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     alignItems: 'center',
@@ -2484,7 +2597,7 @@ const styles = StyleSheet.create({
     gap: CCS_CREST_SPACING.md,
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderRadius: CCS_CREST_RADII.lg,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     padding: CCS_CREST_SPACING.md,
     ...CCS_CREST_SHADOWS.card,
@@ -2533,7 +2646,7 @@ const styles = StyleSheet.create({
     height: 42,
     borderRadius: 21,
     backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     alignItems: 'center',
     justifyContent: 'center',
@@ -2562,7 +2675,7 @@ const styles = StyleSheet.create({
     gap: CCS_CREST_SPACING.md,
     backgroundColor: CCS_CREST_COLORS.inputBg,
     borderRadius: CCS_CREST_RADII.md,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     padding: CCS_CREST_SPACING.md,
   },
@@ -2597,7 +2710,7 @@ const styles = StyleSheet.create({
   actionDockCard: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderRadius: CCS_CREST_RADII.xl,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     padding: CCS_CREST_SPACING.lg,
     ...CCS_CREST_SHADOWS.card,
@@ -2638,7 +2751,7 @@ const styles = StyleSheet.create({
     minHeight: 40,
     paddingHorizontal: CCS_CREST_SPACING.md,
     borderRadius: CCS_CREST_RADII.pill,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRuleStrong,
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     justifyContent: 'center',
@@ -2659,7 +2772,7 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderRadius: CCS_CREST_RADII.xl,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     padding: CCS_CREST_SPACING.lg,
     gap: CCS_CREST_SPACING.md,
@@ -2668,7 +2781,7 @@ const styles = StyleSheet.create({
   emptyCard: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderRadius: CCS_CREST_RADII.xl,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     paddingVertical: CCS_CREST_SPACING.xxxl,
     paddingHorizontal: CCS_CREST_SPACING.xl,
@@ -2771,7 +2884,7 @@ const styles = StyleSheet.create({
   infoBox: {
     backgroundColor: CCS_CREST_COLORS.inputBg,
     borderRadius: CCS_CREST_RADII.md,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     padding: CCS_CREST_SPACING.md,
     gap: CCS_CREST_SPACING.sm,
@@ -2805,7 +2918,7 @@ const styles = StyleSheet.create({
   secondaryButton: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderColor: CCS_CREST_COLORS.crestRuleStrong,
-    borderWidth: 1,
+    borderWidth: 0,
     borderRadius: CCS_CREST_RADII.md,
     minHeight: CCS_CREST_SIZES.inputHeight,
     paddingHorizontal: CCS_CREST_SPACING.lg,
@@ -2823,7 +2936,7 @@ const styles = StyleSheet.create({
   errorBanner: {
     backgroundColor: CCS_CREST_COLORS.absentCrimsonSoft,
     borderColor: CCS_CREST_COLORS.absentCrimsonBorder,
-    borderWidth: 1,
+    borderWidth: 0,
     borderRadius: CCS_CREST_RADII.md,
     padding: CCS_CREST_SPACING.md,
   },
@@ -2848,6 +2961,20 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: CCS_CREST_COLORS.inkMuted,
     lineHeight: 19,
+  },
+  emptyBodyCentered: {
+    textAlign: 'center',
+  },
+  emptyClearButton: {
+    marginTop: CCS_CREST_SPACING.sm,
+    minHeight: 48,
+    paddingHorizontal: CCS_CREST_SPACING.lg,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  emptyClearText: {
+    fontSize: 14,
+    fontWeight: '700',
   },
   recordRow: {
     paddingVertical: CCS_CREST_SPACING.sm,

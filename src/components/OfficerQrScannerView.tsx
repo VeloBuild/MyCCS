@@ -495,7 +495,7 @@ const styles = StyleSheet.create({
   },
   content: {
     padding: CCS_CREST_SPACING.xl,
-    paddingBottom: CCS_CREST_SPACING.xxl,
+    paddingBottom: CCS_CREST_SIZES.floatingNavClearance,
   },
   innerColumn: {
     width: '100%',
@@ -522,7 +522,7 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: CCS_CREST_COLORS.auditoriumElevated,
     borderRadius: CCS_CREST_RADII.xl,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.auditoriumBorder,
     padding: CCS_CREST_SPACING.lg,
     gap: CCS_CREST_SPACING.md,
@@ -576,7 +576,7 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
   statusPill: {
-    borderWidth: 1,
+    borderWidth: 0,
     borderRadius: CCS_CREST_RADII.pill,
     paddingHorizontal: 10,
     paddingVertical: 4,
@@ -668,7 +668,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     backgroundColor: CCS_CREST_COLORS.scannerGoldBg,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.scannerGoldBorder,
     borderRadius: CCS_CREST_RADII.pill,
     paddingHorizontal: CCS_CREST_SPACING.md,
@@ -693,7 +693,7 @@ const styles = StyleSheet.create({
   },
   summaryBox: {
     backgroundColor: CCS_CREST_COLORS.auditoriumNavy,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.auditoriumBorder,
     borderRadius: CCS_CREST_RADII.md,
     padding: CCS_CREST_SPACING.md,
@@ -715,7 +715,7 @@ const styles = StyleSheet.create({
   rejectedRow: {
     backgroundColor: CCS_CREST_COLORS.absentCrimsonSoft,
     borderColor: CCS_CREST_COLORS.absentCrimsonBorder,
-    borderWidth: 1,
+    borderWidth: 0,
     borderRadius: CCS_CREST_RADII.md,
     padding: CCS_CREST_SPACING.sm,
     gap: 2,
@@ -766,7 +766,7 @@ const styles = StyleSheet.create({
   secondaryButton: {
     backgroundColor: CCS_CREST_COLORS.auditoriumNavy,
     borderColor: CCS_CREST_COLORS.auditoriumBorder,
-    borderWidth: 1,
+    borderWidth: 0,
     borderRadius: CCS_CREST_RADII.md,
     minHeight: CCS_CREST_SIZES.minTouchHeight,
     paddingHorizontal: CCS_CREST_SPACING.lg,

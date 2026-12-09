@@ -111,7 +111,7 @@ function errorText(error: unknown, fallback: string): string | null {
   if (error === null || error === undefined) {
     return null;
   }
-  return error instanceof Error ? error.message : fallback;
+  return formatUserFacingError(error, fallback, 'keys-alerts');
 }
 
 export function useKeysAndAlerts({

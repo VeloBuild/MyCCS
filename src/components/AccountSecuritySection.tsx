@@ -65,9 +65,10 @@ export function AccountSecuritySection({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
-  const borderWidth = highContrast ? 1.5 : 1;
+  const borderWidth = highContrast ? 1.5 : 0;
   const primaryActionBg = isDark ? colors.circuitBlue : colors.crestNavy;
-  const primaryActionInk = '#FFFFFF';
+  // Dark primary (#60A5FA) needs dark onPrimary ink for >=4.5:1 contrast.
+  const primaryActionInk = isDark ? colors.auditoriumNavy : colors.paperWhite;
 
   const scaled = useMemo(
     () => ({
@@ -580,7 +581,7 @@ export function AccountSecuritySection({
       <Text
         style={[styles.footnote, { color: colors.inkMuted, fontSize: scaled.micro }]}
       >
-        Passkey sign-in requires a custom domain and native prebuild (planned for Phase 2).
+        Passkey sign-in is coming in a future update.
       </Text>
     </View>
   );

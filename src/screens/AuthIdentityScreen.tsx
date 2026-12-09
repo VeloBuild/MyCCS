@@ -28,7 +28,8 @@ import {
 import { BootLoadingView } from '../components/BootLoadingView';
 import { IdentityCard } from '../components/IdentityCard';
 import { AnimatedPressable } from '../components/MotionPrimitives';
-import { CurvedHeroHeader, SegmentedControl } from '../components/UiPrimitives';
+import { AsyncActionContent } from '../components/AsyncActionContent';
+import { SegmentedControl } from '../components/UiPrimitives';
 import { OtpVerificationScreen } from './OtpVerificationScreen';
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase';
 import {
@@ -61,6 +62,11 @@ import {
   CCS_CREST_SIZES,
   CCS_CREST_SPACING,
   CCS_CREST_TYPOGRAPHY,
+  M3_ELEVATION,
+  M3_SHAPE,
+  M3_SIZES,
+  M3_STATE_LAYERS,
+  M3_TYPOGRAPHY,
 } from '../theme/ccsCrest';
 
 type AuthStep = 'signup' | 'signin' | 'otp' | 'mfa';
@@ -84,7 +90,7 @@ export function AuthIdentityScreen({
   renderAuthenticated,
   onSessionRestoreSettled,
 }: AuthIdentityScreenProps) {
-  const { colors, isDark } = useAppPreferences();
+  const { colors, m3, isDark } = useAppPreferences();
   const [restorePending, setRestorePending] = useState(
     () => client !== undefined || isSupabaseConfigured()
   );
@@ -588,15 +594,25 @@ export function AuthIdentityScreen({
             contentContainerStyle={styles.scrollContent}
             keyboardShouldPersistTaps="handled"
           >
-            <CurvedHeroHeader>
+            <View style={styles.editorialHeader}>
               <View style={styles.heroBadgeRow}>
+                <View style={styles.heroTitleCol}>
+                  <Text style={[styles.heroTitle, { color: m3.onSurface }]}>
+                    Two-Factor Verification
+                  </Text>
+                  <Text
+                    style={[
+                      styles.heroSubtitle,
+                      { color: m3.onSurfaceVariant },
+                    ]}
+                  >
+                    {signedInEmail ??
+                      'Enter the 6-digit code from your authenticator app.'}
+                  </Text>
+                </View>
                 <CcsCrestMark size={44} />
               </View>
-              <Text style={styles.heroTitle}>Two-Factor Verification</Text>
-              <Text style={styles.heroSubtitle}>
-                {signedInEmail ?? 'Enter the 6-digit code from your authenticator app.'}
-              </Text>
-            </CurvedHeroHeader>
+            </View>
 
             <View style={styles.cardOverlapWrap} testID="mfa-challenge-form">
               <View
@@ -672,16 +688,20 @@ export function AuthIdentityScreen({
                   disabled={busy || mfaCode.length !== 6}
                   accessibilityRole="button"
                   accessibilityLabel="Verify authenticator code and sign in"
+                  accessibilityState={{
+                    disabled: busy || mfaCode.length !== 6,
+                    busy,
+                  }}
                   testID="verify-mfa-button"
                 >
-                  <Text
-                    style={[
-                      styles.primaryButtonText,
-                      isDark && { color: colors.crestCanvas },
-                    ]}
-                  >
-                    {busy ? 'Verifying…' : 'Verify & Sign In'}
-                  </Text>
+                  <AsyncActionContent
+                    status={busy ? 'pending' : errorMessage ? 'error' : 'idle'}
+                    idleLabel="Verify & Sign In"
+                    pendingLabel="Verifying…"
+                    color={
+                      isDark ? colors.crestCanvas : CCS_CREST_COLORS.paperWhite
+                    }
+                  />
                 </AnimatedPressable>
 
                 <Pressable
@@ -728,13 +748,24 @@ export function AuthIdentityScreen({
             contentContainerStyle={styles.scrollContent}
             keyboardShouldPersistTaps="handled"
           >
-            <CurvedHeroHeader>
+            <View style={styles.editorialHeader}>
               <View style={styles.heroBadgeRow}>
+                <View style={styles.heroTitleCol}>
+                  <Text style={[styles.heroTitle, { color: m3.onSurface }]}>
+                    Complete MyCCS Profile
+                  </Text>
+                  <Text
+                    style={[
+                      styles.heroSubtitle,
+                      { color: m3.onSurfaceVariant },
+                    ]}
+                  >
+                    {signedInEmail}
+                  </Text>
+                </View>
                 <CcsCrestMark size={44} />
               </View>
-              <Text style={styles.heroTitle}>Complete MyCCS Profile</Text>
-              <Text style={styles.heroSubtitle}>{signedInEmail}</Text>
-            </CurvedHeroHeader>
+            </View>
 
             <View style={styles.cardOverlapWrap} testID="complete-profile-form">
               <View
@@ -798,7 +829,7 @@ export function AuthIdentityScreen({
                     />
                   </View>
                   <Text style={[styles.helperText, { color: colors.inkMuted }]}>
-                    Encrypted at rest under RA 10173 and never shown to other users.
+                    Kept private and never shared with other students.
                   </Text>
                 </View>
 
@@ -833,17 +864,20 @@ export function AuthIdentityScreen({
                   onPress={handleCompleteProfile}
                   disabled={busy}
                   accessibilityRole="button"
-                  accessibilityState={{ disabled: busy }}
+                  accessibilityLabel={
+                    busy ? 'Provisioning' : 'Complete Profile & Provision QR'
+                  }
+                  accessibilityState={{ disabled: busy, busy }}
                   testID="complete-profile-button"
                 >
-                  <Text
-                    style={[
-                      styles.primaryButtonText,
-                      isDark && { color: colors.crestCanvas },
-                    ]}
-                  >
-                    {busy ? 'Provisioning...' : 'Complete Profile & Provision QR'}
-                  </Text>
+                  <AsyncActionContent
+                    status={busy ? 'pending' : errorMessage ? 'error' : 'idle'}
+                    idleLabel="Complete Profile & Provision QR"
+                    pendingLabel="Provisioning…"
+                    color={
+                      isDark ? colors.crestCanvas : CCS_CREST_COLORS.paperWhite
+                    }
+                  />
                 </AnimatedPressable>
 
                 <Pressable
@@ -913,8 +947,8 @@ export function AuthIdentityScreen({
 
   const heroSubtitle =
     step === 'signin'
-      ? 'Welcome back — sign in to access events, announcements, and your QR pass.'
-      : 'Use your @lpunetwork.edu.ph email to get your verified CCS pass.';
+      ? 'Sign in with your LPU email to view events, announcements, and your pass.'
+      : 'Create your account with your LPU email to get your digital CCS pass.';
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.crestCanvas }]}>
@@ -926,16 +960,36 @@ export function AuthIdentityScreen({
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
-          <CurvedHeroHeader>
+          <View style={styles.editorialHeader}>
             <View style={styles.heroBadgeRow}>
-              <CcsCrestMark size={44} />
-              <View style={styles.domainPill}>
-                <Text style={styles.domainPillText}>@lpunetwork.edu.ph</Text>
+              <View style={styles.heroTitleCol}>
+                <Text style={[styles.heroTitle, { color: m3.onSurface }]}>
+                  Welcome to MyCCS
+                </Text>
+                <Text
+                  style={[styles.heroSubtitle, { color: m3.onSurfaceVariant }]}
+                >
+                  {heroSubtitle}
+                </Text>
               </View>
+              <CcsCrestMark size={44} />
             </View>
-            <Text style={styles.heroTitle}>MyCCS Institutional Auth</Text>
-            <Text style={styles.heroSubtitle}>{heroSubtitle}</Text>
-          </CurvedHeroHeader>
+            <View
+              style={[
+                styles.domainPill,
+                {
+                  backgroundColor: m3.surfaceContainerLowest,
+                  borderColor: m3.outlineVariant,
+                },
+              ]}
+            >
+              <Text
+                style={[styles.domainPillText, { color: m3.onSurfaceVariant }]}
+              >
+                @lpunetwork.edu.ph
+              </Text>
+            </View>
+          </View>
 
           <View style={styles.cardOverlapWrap}>
             <View
@@ -1087,7 +1141,7 @@ export function AuthIdentityScreen({
                       />
                     </View>
                     <Text style={[styles.helperText, { color: colors.inkMuted }]}>
-                      Encrypted at rest (RA 10173). Never encoded in QR codes.
+                      Kept private and never shown on your QR pass.
                     </Text>
                   </View>
 
@@ -1101,17 +1155,22 @@ export function AuthIdentityScreen({
                     onPress={handleSignUp}
                     disabled={busy}
                     accessibilityRole="button"
-                    accessibilityState={{ disabled: busy }}
+                    accessibilityLabel={
+                      busy ? 'Sending code' : 'Send 6-Digit OTP'
+                    }
+                    accessibilityState={{ disabled: busy, busy }}
                     testID="signup-button"
                   >
-                    <Text
-                      style={[
-                        styles.primaryButtonText,
-                        isDark && { color: colors.crestCanvas },
-                      ]}
-                    >
-                      {busy ? 'Sending OTP...' : 'Send 6-Digit OTP'}
-                    </Text>
+                    <AsyncActionContent
+                      status={busy ? 'pending' : errorMessage ? 'error' : 'idle'}
+                      idleLabel="Send 6-Digit OTP"
+                      pendingLabel="Sending OTP…"
+                      color={
+                        isDark
+                          ? colors.crestCanvas
+                          : CCS_CREST_COLORS.paperWhite
+                      }
+                    />
                   </AnimatedPressable>
 
                   <View style={styles.dividerRow}>
@@ -1171,17 +1230,19 @@ export function AuthIdentityScreen({
                   onPress={handleSignIn}
                   disabled={busy}
                   accessibilityRole="button"
-                  accessibilityState={{ disabled: busy }}
+                  accessibilityLabel={busy ? 'Signing in' : 'Sign In'}
+                  accessibilityState={{ disabled: busy, busy }}
                   testID="signin-button"
                 >
-                  <Text
-                    style={[
-                      styles.primaryButtonText,
-                      isDark && { color: colors.crestCanvas },
-                    ]}
-                  >
-                    {busy ? 'Signing in...' : 'Sign In'}
-                  </Text>
+                  <AsyncActionContent
+                    status={busy ? 'pending' : errorMessage ? 'error' : 'idle'}
+                    idleLabel="Sign In"
+                    pendingLabel="Signing in…"
+                    errorLabel="Try again"
+                    color={
+                      isDark ? colors.crestCanvas : CCS_CREST_COLORS.paperWhite
+                    }
+                  />
                 </AnimatedPressable>
               ) : null}
 
@@ -1210,7 +1271,7 @@ export function AuthIdentityScreen({
             <View style={styles.privacyFooter}>
               <ShieldIcon size={14} color={colors.inkMuted} />
               <Text style={[styles.privacyFooterText, { color: colors.inkMuted }]}>
-                Protected under RA 10173 (Data Privacy Act of 2012).
+                Your personal information is kept private and secure.
               </Text>
             </View>
           </View>
@@ -1232,106 +1293,118 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     paddingBottom: CCS_CREST_SAFE_AREA.bottom + CCS_CREST_SPACING.xxxl,
   },
+  editorialHeader: {
+    width: '100%',
+    maxWidth: CCS_CREST_SIZES.maxContentWidth,
+    alignSelf: 'center',
+    paddingTop: CCS_CREST_SAFE_AREA.top + CCS_CREST_SPACING.xl,
+    paddingHorizontal: CCS_CREST_SPACING.xl,
+    paddingBottom: CCS_CREST_SPACING.lg,
+    gap: CCS_CREST_SPACING.md,
+  },
+  heroTitleCol: {
+    flex: 1,
+    gap: 4,
+    paddingRight: CCS_CREST_SPACING.md,
+  },
   heroBadgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: CCS_CREST_SPACING.lg,
   },
   domainPill: {
-    backgroundColor: CCS_CREST_COLORS.heroFrostBg,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.heroFrostBorder,
-    borderRadius: CCS_CREST_RADII.pill,
-    paddingHorizontal: CCS_CREST_SPACING.md,
-    paddingVertical: 5,
+    alignSelf: 'flex-start',
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    borderWidth: 0,
+    borderColor: CCS_CREST_COLORS.crestRule,
+    borderRadius: M3_SHAPE.full,
+    paddingHorizontal: CCS_CREST_SPACING.lg,
+    paddingVertical: 6,
   },
   domainPillText: {
-    color: CCS_CREST_COLORS.paperWhite,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.2,
+    color: CCS_CREST_COLORS.inkSecondary,
+    ...M3_TYPOGRAPHY.labelMedium,
   },
   heroTitle: {
-    ...CCS_CREST_TYPOGRAPHY.display,
-    color: CCS_CREST_COLORS.paperWhite,
-    marginBottom: 6,
+    ...M3_TYPOGRAPHY.headlineSmall,
+    color: CCS_CREST_COLORS.inkPrimary,
+    marginBottom: 2,
   },
   heroSubtitle: {
-    ...CCS_CREST_TYPOGRAPHY.body,
-    color: 'rgba(255, 255, 255, 0.86)',
-    lineHeight: 20,
+    ...M3_TYPOGRAPHY.bodyMedium,
+    color: CCS_CREST_COLORS.inkSecondary,
   },
   cardOverlapWrap: {
     width: '100%',
     maxWidth: CCS_CREST_SIZES.maxContentWidth,
     alignSelf: 'center',
     paddingHorizontal: CCS_CREST_SPACING.xl,
-    marginTop: -22,
     gap: CCS_CREST_SPACING.lg,
   },
   card: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderRadius: CCS_CREST_RADII.xl,
-    borderWidth: 1,
+    borderRadius: 24,
+    borderCurve: 'continuous',
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     padding: CCS_CREST_SPACING.xl,
     gap: CCS_CREST_SPACING.lg,
-    ...CCS_CREST_SHADOWS.floating,
+    ...M3_ELEVATION.level0,
   },
   fieldGroup: {
     gap: 6,
   },
   fieldLabel: {
-    ...CCS_CREST_TYPOGRAPHY.microLabel,
-    color: CCS_CREST_COLORS.inkMuted,
+    ...M3_TYPOGRAPHY.labelMedium,
+    color: CCS_CREST_COLORS.inkSecondary,
   },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: CCS_CREST_SPACING.sm,
-    backgroundColor: CCS_CREST_COLORS.inputBg,
+    gap: CCS_CREST_SPACING.md,
+    backgroundColor: CCS_CREST_COLORS.slateWell,
     borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.crestRuleStrong,
-    borderRadius: CCS_CREST_RADII.md,
-    paddingHorizontal: CCS_CREST_SPACING.md,
-    minHeight: CCS_CREST_SIZES.inputHeight,
+    borderColor: CCS_CREST_COLORS.crestRule,
+    borderRadius: M3_SHAPE.full,
+    paddingHorizontal: CCS_CREST_SPACING.xl,
+    minHeight: 54,
   },
   input: {
     flex: 1,
-    fontSize: 14,
+    ...M3_TYPOGRAPHY.bodyLarge,
+    fontSize: 15,
     color: CCS_CREST_COLORS.inkPrimary,
     paddingVertical: 10,
   },
   eyeButton: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 44,
+    height: 44,
+    borderRadius: M3_SHAPE.full,
     alignItems: 'center',
     justifyContent: 'center',
   },
   helperText: {
-    ...CCS_CREST_TYPOGRAPHY.label,
-    fontWeight: '400',
+    ...M3_TYPOGRAPHY.bodySmall,
     color: CCS_CREST_COLORS.inkMuted,
   },
   primaryButton: {
     backgroundColor: CCS_CREST_COLORS.heroBlue,
     minHeight: CCS_CREST_SIZES.primaryButtonHeight,
-    borderRadius: CCS_CREST_RADII.md,
-    paddingHorizontal: CCS_CREST_SPACING.lg,
+    borderRadius: M3_SHAPE.full,
+    paddingHorizontal: CCS_CREST_SPACING.xxl,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: CCS_CREST_SPACING.xs,
-    ...CCS_CREST_SHADOWS.primaryButton,
+    ...M3_ELEVATION.level0,
   },
   primaryButtonPressed: {
     backgroundColor: CCS_CREST_COLORS.heroBlueDeep,
   },
   buttonDisabled: {
-    opacity: CCS_CREST_INTERACTION.disabledOpacity,
+    opacity: M3_STATE_LAYERS.disabledContent,
   },
   primaryButtonText: {
+    ...M3_TYPOGRAPHY.labelLarge,
     fontSize: 15,
     fontWeight: '700',
     color: CCS_CREST_COLORS.paperWhite,
@@ -1347,33 +1420,31 @@ const styles = StyleSheet.create({
     backgroundColor: CCS_CREST_COLORS.crestRule,
   },
   dividerLabel: {
-    fontSize: 12,
-    fontWeight: '600',
+    ...M3_TYPOGRAPHY.labelMedium,
     color: CCS_CREST_COLORS.inkMuted,
   },
   secondaryButton: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRuleStrong,
     minHeight: CCS_CREST_SIZES.inputHeight,
-    borderRadius: CCS_CREST_RADII.md,
-    paddingHorizontal: CCS_CREST_SPACING.lg,
+    borderRadius: M3_SHAPE.full,
+    paddingHorizontal: CCS_CREST_SPACING.xxl,
     alignItems: 'center',
     justifyContent: 'center',
   },
   secondaryButtonPressed: {
-    opacity: CCS_CREST_INTERACTION.pressedOpacity,
+    opacity: 1 - M3_STATE_LAYERS.pressed,
   },
   secondaryButtonText: {
-    fontSize: 14,
-    fontWeight: '600',
+    ...M3_TYPOGRAPHY.labelLarge,
     color: CCS_CREST_COLORS.inkPrimary,
   },
   errorBanner: {
     backgroundColor: CCS_CREST_COLORS.absentCrimsonSoft,
     borderColor: CCS_CREST_COLORS.absentCrimsonBorder,
     borderWidth: 1,
-    borderRadius: CCS_CREST_RADII.md,
+    borderRadius: M3_SHAPE.medium,
     padding: CCS_CREST_SPACING.md,
   },
   error: {

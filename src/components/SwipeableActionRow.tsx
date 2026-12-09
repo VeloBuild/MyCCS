@@ -10,6 +10,7 @@ import {
   type AccessibilityActionInfo,
 } from 'react-native';
 import { useAppPreferences } from '../theme/appPreferences';
+import { triggerHaptic } from '../utils/haptics';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_RADII,
@@ -90,11 +91,13 @@ export function SwipeableActionRow({
   );
 
   const triggerArchive = useCallback(() => {
+    triggerHaptic('success');
     animateTo(0);
     onArchive?.();
   }, [animateTo, onArchive]);
 
   const triggerDelete = useCallback(() => {
+    triggerHaptic('medium');
     animateTo(0);
     onDelete?.();
   }, [animateTo, onDelete]);
@@ -129,22 +132,24 @@ export function SwipeableActionRow({
         onPanResponderRelease: (_, gestureState) => {
           const finalX = offsetRef.current + gestureState.dx;
 
-          if (hasArchive && finalX >= FULL_SWIPE_THRESHOLD) {
+          if (hasArchive && (finalX >= FULL_SWIPE_THRESHOLD || gestureState.vx >= 0.85)) {
             triggerArchive();
             return;
           }
 
-          if (hasDelete && finalX <= -FULL_SWIPE_THRESHOLD) {
+          if (hasDelete && (finalX <= -FULL_SWIPE_THRESHOLD || gestureState.vx <= -0.85)) {
             triggerDelete();
             return;
           }
 
           if (hasArchive && finalX >= REVEAL_THRESHOLD) {
+            triggerHaptic('light');
             animateTo(ACTION_PANEL_WIDTH);
             return;
           }
 
           if (hasDelete && finalX <= -REVEAL_THRESHOLD) {
+            triggerHaptic('light');
             animateTo(-ACTION_PANEL_WIDTH);
             return;
           }
@@ -203,6 +208,13 @@ export function SwipeableActionRow({
       accessible={false}
       accessibilityActions={accessibilityActions}
       onAccessibilityAction={handleAccessibilityAction}
+      accessibilityHint={
+        hasArchive && hasDelete
+          ? `Swipe right to ${archiveLabel.toLowerCase()} or left to ${deleteLabel.toLowerCase()}`
+          : hasArchive
+            ? `Swipe right to ${archiveLabel.toLowerCase()}`
+            : `Swipe left to ${deleteLabel.toLowerCase()}`
+      }
       style={styles.wrapper}
     >
       <View style={styles.swipeContainer}>
@@ -358,7 +370,7 @@ const styles = StyleSheet.create({
     minWidth: 84,
     paddingHorizontal: CCS_CREST_SPACING.md,
     borderRadius: CCS_CREST_RADII.sm,
-    borderWidth: 1,
+    borderWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
   },

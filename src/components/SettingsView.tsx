@@ -32,6 +32,8 @@ import {
   CCS_CREST_TYPOGRAPHY,
 } from '../theme/ccsCrest';
 import { AccountSecuritySection } from './AccountSecuritySection';
+import { ErrorShakeView, FadeSlideView } from './MotionPrimitives';
+import { SegmentedControl } from './UiPrimitives';
 import {
   BackIcon,
   BellIcon,
@@ -80,7 +82,7 @@ const PERMISSION_ITEMS = [
   {
     id: 'notifications',
     title: 'Push Notifications',
-    description: 'Delivers GMetrix key assignments and department alerts.',
+    description: 'Delivers Access Key assignments and department alerts.',
     status: 'System Managed',
   },
   {
@@ -144,12 +146,12 @@ export function SettingsView({
     [fontMultiplier]
   );
 
-  const borderWidth = highContrast ? 2 : 1;
+  const borderWidth = highContrast ? 2 : 0;
   const primaryActionBg = colors.circuitBlue;
   const primaryActionInk = isDark ? '#081426' : '#FFFFFF';
   const switchTrackColor = {
-    false: colors.crestRuleStrong,
-    true: colors.circuitBlue,
+    false: colors.inkMuted,
+    true: colors.presentEmerald,
   };
   const switchThumbColor = isDark ? '#F4F8FD' : '#FFFFFF';
 
@@ -339,39 +341,6 @@ export function SettingsView({
               Appearance
             </Text>
 
-            <View style={styles.toggleRow}>
-              <View style={styles.toggleCopy}>
-                <Text
-                  style={[
-                    styles.rowTitle,
-                    { color: colors.inkPrimary, fontSize: scaled.title },
-                  ]}
-                >
-                  Dark Mode
-                </Text>
-                <Text
-                  style={[
-                    styles.rowSubtitle,
-                    { color: colors.inkSecondary, fontSize: scaled.body },
-                  ]}
-                >
-                  Switch between ice-white crest and deep navy dark theme.
-                </Text>
-              </View>
-              <Switch
-                value={isDark}
-                onValueChange={(next) => setThemeMode(next ? 'dark' : 'light')}
-                accessibilityLabel="Toggle dark mode"
-                testID="settings-dark-mode-switch"
-                trackColor={switchTrackColor}
-                thumbColor={switchThumbColor}
-              />
-            </View>
-
-            <View
-              style={[styles.divider, { backgroundColor: colors.crestRule }]}
-            />
-
             <Text
               style={[
                 styles.controlLabel,
@@ -380,54 +349,15 @@ export function SettingsView({
             >
               Theme Mode
             </Text>
-            <View
-              style={styles.segmentedRow}
-              accessibilityRole="radiogroup"
-              accessibilityLabel="Theme mode selector"
-            >
-              {THEME_OPTIONS.map((option) => {
-                const selected = themeMode === option.value;
-                return (
-                  <Pressable
-                    key={option.value}
-                    onPress={() => setThemeMode(option.value)}
-                    accessibilityRole="radio"
-                    accessibilityState={{ selected }}
-                    accessibilityLabel={`Theme mode ${option.label}`}
-                    testID={`settings-theme-${option.value}`}
-                    style={({ pressed }) => [
-                      styles.segmentButton,
-                      {
-                        backgroundColor: selected
-                          ? colors.circuitTint
-                          : colors.slateWell,
-                        borderColor: selected
-                          ? colors.circuitBlue
-                          : colors.crestRule,
-                        borderWidth: selected ? Math.max(borderWidth, 1.5) : borderWidth,
-                        opacity: pressed
-                          ? CCS_CREST_INTERACTION.pressedOpacity
-                          : 1,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.segmentLabel,
-                        {
-                          color: selected
-                            ? colors.circuitBlue
-                            : colors.inkPrimary,
-                          fontSize: scaled.label,
-                        },
-                      ]}
-                    >
-                      {option.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <SegmentedControl
+              options={THEME_OPTIONS.map((option) => ({
+                id: option.value,
+                label: option.label,
+                testID: `settings-theme-${option.value}`,
+              }))}
+              value={themeMode}
+              onChange={setThemeMode}
+            />
           </View>
 
           {/* Accessibility Section */}
@@ -458,54 +388,15 @@ export function SettingsView({
             >
               Text Size
             </Text>
-            <View
-              style={styles.segmentedRow}
-              accessibilityRole="radiogroup"
-              accessibilityLabel="Text size selector"
-            >
-              {FONT_SCALE_OPTIONS.map((option) => {
-                const selected = fontScale === option.value;
-                return (
-                  <Pressable
-                    key={option.value}
-                    onPress={() => setFontScale(option.value)}
-                    accessibilityRole="radio"
-                    accessibilityState={{ selected }}
-                    accessibilityLabel={`Text size ${option.label}`}
-                    testID={`settings-font-${option.value}`}
-                    style={({ pressed }) => [
-                      styles.segmentButton,
-                      {
-                        backgroundColor: selected
-                          ? colors.circuitTint
-                          : colors.slateWell,
-                        borderColor: selected
-                          ? colors.circuitBlue
-                          : colors.crestRule,
-                        borderWidth: selected ? Math.max(borderWidth, 1.5) : borderWidth,
-                        opacity: pressed
-                          ? CCS_CREST_INTERACTION.pressedOpacity
-                          : 1,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.segmentLabel,
-                        {
-                          color: selected
-                            ? colors.circuitBlue
-                            : colors.inkPrimary,
-                          fontSize: scaled.label,
-                        },
-                      ]}
-                    >
-                      {option.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <SegmentedControl
+              options={FONT_SCALE_OPTIONS.map((option) => ({
+                id: option.value,
+                label: option.label,
+                testID: `settings-font-${option.value}`,
+              }))}
+              value={fontScale}
+              onChange={setFontScale}
+            />
 
             <View
               style={[styles.divider, { backgroundColor: colors.crestRule }]}
@@ -679,27 +570,29 @@ export function SettingsView({
             ) : null}
 
             {resetError ? (
-              <View
-                style={[
-                  styles.feedbackBox,
-                  {
-                    backgroundColor: colors.absentCrimsonSoft,
-                    borderColor: colors.absentCrimsonBorder,
-                    borderWidth,
-                  },
-                ]}
-                accessibilityLiveRegion="assertive"
-                testID="settings-reset-error"
-              >
-                <Text
+              <ErrorShakeView triggerKey={resetError}>
+                <View
                   style={[
-                    styles.feedbackText,
-                    { color: colors.absentCrimson, fontSize: scaled.label },
+                    styles.feedbackBox,
+                    {
+                      backgroundColor: colors.absentCrimsonSoft,
+                      borderColor: colors.absentCrimsonBorder,
+                      borderWidth,
+                    },
                   ]}
+                  accessibilityLiveRegion="assertive"
+                  testID="settings-reset-error"
                 >
-                  {resetError}
-                </Text>
-              </View>
+                  <Text
+                    style={[
+                      styles.feedbackText,
+                      { color: colors.absentCrimson, fontSize: scaled.label },
+                    ]}
+                  >
+                    {resetError}
+                  </Text>
+                </View>
+              </ErrorShakeView>
             ) : null}
 
             <View
@@ -738,7 +631,7 @@ export function SettingsView({
             </Pressable>
 
             {showChangePassword ? (
-              <View style={styles.passwordForm}>
+              <FadeSlideView style={styles.passwordForm}>
                 <View style={styles.fieldGroup}>
                   <Text
                     style={[
@@ -891,7 +784,7 @@ export function SettingsView({
                     {passwordLoading ? 'Updating Password…' : 'Update Password'}
                   </Text>
                 </Pressable>
-              </View>
+              </FadeSlideView>
             ) : null}
           </View>
 
@@ -1013,35 +906,19 @@ export function SettingsView({
               accessibilityLabel="Open system settings"
               testID="settings-open-system-settings-button"
               style={({ pressed }) => [
-                showChangePassword ? styles.outlinedButton : styles.primaryButton,
-                showChangePassword
-                  ? {
-                      backgroundColor: colors.circuitTint,
-                      borderColor: colors.circuitBlue,
-                      borderWidth,
-                      opacity: pressed
-                        ? CCS_CREST_INTERACTION.pressedOpacity
-                        : 1,
-                    }
-                  : {
-                      backgroundColor: primaryActionBg,
-                      opacity: pressed
-                        ? CCS_CREST_INTERACTION.pressedOpacity
-                        : 1,
-                    },
+                styles.outlinedButton,
+                {
+                  backgroundColor: colors.circuitTint,
+                  borderColor: colors.circuitBorder,
+                  borderWidth,
+                  opacity: pressed ? CCS_CREST_INTERACTION.pressedOpacity : 1,
+                },
               ]}
             >
               <Text
                 style={[
-                  showChangePassword
-                    ? styles.outlinedButtonText
-                    : styles.primaryButtonText,
-                  {
-                    color: showChangePassword
-                      ? colors.circuitBlue
-                      : primaryActionInk,
-                    fontSize: scaled.title,
-                  },
+                  styles.outlinedButtonText,
+                  { color: colors.circuitBlue, fontSize: scaled.title },
                 ]}
               >
                 Open System Settings
@@ -1096,12 +973,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: CCS_CREST_SPACING.lg,
   },
   backButton: {
-    minWidth: CCS_CREST_SIZES.minTouchHeight,
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
-    borderRadius: CCS_CREST_RADII.sm,
+    width: CCS_CREST_SIZES.minTouchHeight,
+    height: CCS_CREST_SIZES.minTouchHeight,
+    borderRadius: Math.round(CCS_CREST_SIZES.minTouchHeight / 2),
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: CCS_CREST_SPACING.sm,
   },
   headerTextWrap: {
     flex: 1,
@@ -1116,7 +993,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: CCS_CREST_SPACING.lg,
-    paddingBottom: CCS_CREST_SAFE_AREA.bottom + CCS_CREST_SPACING.xxxl,
+    paddingBottom: CCS_CREST_SAFE_AREA.bottom + CCS_CREST_SIZES.floatingNavClearance,
     alignItems: 'center',
   },
   contentColumn: {
@@ -1125,7 +1002,7 @@ const styles = StyleSheet.create({
     gap: CCS_CREST_SPACING.lg,
   },
   card: {
-    borderRadius: CCS_CREST_RADII.lg,
+    borderRadius: 24,
     padding: CCS_CREST_SPACING.lg,
     gap: CCS_CREST_SPACING.md,
     ...CCS_CREST_SHADOWS.card,

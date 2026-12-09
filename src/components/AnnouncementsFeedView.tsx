@@ -142,7 +142,13 @@ export function AnnouncementsFeedView({
     try {
       expiresAt = parseOptionalExpiryInput(expiresInput);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Invalid expiration.');
+      setFormError(
+        formatUserFacingError(
+          err,
+          'Enter a valid future expiration date or leave it blank.',
+          'announcements-expiry'
+        )
+      );
       return;
     }
 
@@ -197,12 +203,7 @@ export function AnnouncementsFeedView({
       testID="announcements-feed-view"
     >
       <View style={styles.innerColumn}>
-        <View
-          style={[
-            styles.filterCard,
-            { backgroundColor: colors.paperWhite, borderColor: colors.crestRule },
-          ]}
-        >
+        <View style={styles.filterGroup}>
           <SegmentedControl
             value={filter}
             onChange={setFilter}
@@ -545,8 +546,8 @@ export function AnnouncementsFeedView({
 const styles = StyleSheet.create({
   content: {
     paddingHorizontal: CCS_CREST_SPACING.xl,
-    paddingTop: CCS_CREST_SPACING.lg,
-    paddingBottom: CCS_CREST_SPACING.xxxl,
+    paddingTop: CCS_CREST_SPACING.md,
+    paddingBottom: CCS_CREST_SIZES.floatingNavClearance,
   },
   innerColumn: {
     width: '100%',
@@ -554,19 +555,13 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     gap: CCS_CREST_SPACING.lg,
   },
-  filterCard: {
-    backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderRadius: CCS_CREST_RADII.xl,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.crestRule,
-    padding: CCS_CREST_SPACING.lg,
+  filterGroup: {
     gap: CCS_CREST_SPACING.md,
-    ...CCS_CREST_SHADOWS.card,
   },
   composerCard: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderRadius: CCS_CREST_RADII.xl,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.circuitBorder,
     padding: CCS_CREST_SPACING.xl,
     gap: CCS_CREST_SPACING.md,
@@ -593,7 +588,7 @@ const styles = StyleSheet.create({
   announcementCard: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderRadius: CCS_CREST_RADII.lg,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     padding: CCS_CREST_SPACING.lg,
     gap: CCS_CREST_SPACING.sm,
@@ -602,7 +597,7 @@ const styles = StyleSheet.create({
   emptyCard: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderRadius: CCS_CREST_RADII.lg,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     paddingVertical: CCS_CREST_SPACING.xxxl,
     paddingHorizontal: CCS_CREST_SPACING.xl,
@@ -755,7 +750,7 @@ const styles = StyleSheet.create({
   secondaryButton: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderColor: CCS_CREST_COLORS.crestRuleStrong,
-    borderWidth: 1,
+    borderWidth: 0,
     borderRadius: CCS_CREST_RADII.md,
     minHeight: CCS_CREST_SIZES.inputHeight,
     paddingHorizontal: CCS_CREST_SPACING.lg,

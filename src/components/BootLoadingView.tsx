@@ -19,7 +19,7 @@ export function BootLoadingView() {
       accessibilityLiveRegion="polite"
       testID="boot-loading-view"
     >
-      <CcsCrestMark size={64} variant="solid" />
+      <CcsCrestMark size={64} />
       <ActivityIndicator
         style={styles.indicator}
         color={colors.crestNavy}

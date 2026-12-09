@@ -12,6 +12,12 @@ if (typeof globalThis.FormData === 'function') {
   }
 }
 
+// SafeAreaProvider renders nothing until native insets arrive; use the
+// library's official Jest mock so App-level renders get synchronous metrics.
+jest.mock('react-native-safe-area-context', () =>
+  jest.requireActual('react-native-safe-area-context/jest/mock').default
+);
+
 jest.mock('@react-native-async-storage/async-storage', () => {
   const store = new Map<string, string>();
   return {

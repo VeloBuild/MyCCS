@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -13,6 +13,10 @@ import {
   type FormField,
   type FormSchemaJson,
 } from '../../shared/forms';
+import {
+  type CcsCrestPalette,
+  useAppPreferences,
+} from '../theme/appPreferences';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
@@ -56,6 +60,9 @@ export function ConditionalFormRenderer({
   readOnly = false,
   onSubmit,
 }: ConditionalFormRendererProps) {
+  const { colors, isDark } = useAppPreferences();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const primaryInk = isDark ? '#081426' : CCS_CREST_COLORS.paperWhite;
   const [answers, setAnswers] = useState<Record<string, unknown>>(() => ({
     ...(initialAnswers ?? {}),
   }));
@@ -130,7 +137,7 @@ export function ConditionalFormRenderer({
             value={textValue}
             onChangeText={(text) => setFieldAnswer(field.id, text)}
             placeholder={field.placeholder ?? 'Enter your answer'}
-            placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+            placeholderTextColor={colors.inkMuted}
             maxLength={MAX_SHORT_TEXT_LENGTH}
             editable={!controlsDisabled}
             multiline
@@ -379,7 +386,7 @@ export function ConditionalFormRenderer({
             <View style={styles.submitLoadingRow}>
               <ActivityIndicator
                 size="small"
-                color={CCS_CREST_COLORS.paperWhite}
+                color={primaryInk}
               />
               <Text style={styles.submitButtonText}>Submitting...</Text>
             </View>
@@ -392,235 +399,241 @@ export function ConditionalFormRenderer({
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    width: '100%',
-    gap: CCS_CREST_SPACING.lg,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
-    gap: CCS_CREST_SPACING.sm,
-  },
-  title: {
-    ...CCS_CREST_TYPOGRAPHY.headline,
-    color: CCS_CREST_COLORS.inkPrimary,
-    flexShrink: 1,
-  },
-  readOnlyBadge: {
-    backgroundColor: CCS_CREST_COLORS.slateWell,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.crestRuleStrong,
-    borderRadius: CCS_CREST_RADII.pill,
-    paddingHorizontal: CCS_CREST_SPACING.md,
-    paddingVertical: CCS_CREST_SPACING.xs,
-  },
-  readOnlyBadgeText: {
-    ...CCS_CREST_TYPOGRAPHY.label,
-    color: CCS_CREST_COLORS.inkSecondary,
-  },
-  errorBanner: {
-    backgroundColor: CCS_CREST_COLORS.absentCrimsonSoft,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.absentCrimsonBorder,
-    borderRadius: CCS_CREST_RADII.md,
-    padding: CCS_CREST_SPACING.md,
-  },
-  errorBannerText: {
-    ...CCS_CREST_TYPOGRAPHY.body,
-    color: CCS_CREST_COLORS.absentCrimson,
-    fontWeight: '600',
-  },
-  actionBanner: {
-    backgroundColor: CCS_CREST_COLORS.presentEmeraldSoft,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.presentEmeraldBorder,
-    borderRadius: CCS_CREST_RADII.md,
-    padding: CCS_CREST_SPACING.md,
-  },
-  actionBannerText: {
-    ...CCS_CREST_TYPOGRAPHY.body,
-    color: CCS_CREST_COLORS.presentEmerald,
-    fontWeight: '600',
-  },
-  emptyCard: {
-    backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.crestRule,
-    borderRadius: CCS_CREST_RADII.lg,
-    padding: CCS_CREST_SPACING.xl,
-    alignItems: 'center',
-  },
-  emptyText: {
-    ...CCS_CREST_TYPOGRAPHY.body,
-    color: CCS_CREST_COLORS.inkMuted,
-  },
-  fieldsStack: {
-    gap: CCS_CREST_SPACING.md,
-  },
-  fieldCard: {
-    backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.crestRule,
-    borderRadius: CCS_CREST_RADII.lg,
-    padding: CCS_CREST_SPACING.lg,
-    gap: CCS_CREST_SPACING.md,
-    ...CCS_CREST_SHADOWS.card,
-  },
-  fieldCardError: {
-    borderColor: CCS_CREST_COLORS.absentCrimson,
-  },
-  labelRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-  },
-  fieldLabel: {
-    ...CCS_CREST_TYPOGRAPHY.title,
-    color: CCS_CREST_COLORS.inkPrimary,
-    flexShrink: 1,
-  },
-  requiredMark: {
-    color: CCS_CREST_COLORS.absentCrimson,
-    fontWeight: '700',
-  },
-  textInput: {
-    backgroundColor: CCS_CREST_COLORS.inputBg,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.crestRuleStrong,
-    borderRadius: CCS_CREST_RADII.md,
-    paddingHorizontal: CCS_CREST_SPACING.md,
-    paddingVertical: CCS_CREST_SPACING.md,
-    minHeight: CCS_CREST_SIZES.inputHeight,
-    ...CCS_CREST_TYPOGRAPHY.body,
-    color: CCS_CREST_COLORS.inkPrimary,
-  },
-  inputReadOnly: {
-    backgroundColor: CCS_CREST_COLORS.slateWell,
-    color: CCS_CREST_COLORS.inkSecondary,
-  },
-  optionsList: {
-    gap: CCS_CREST_SPACING.sm,
-  },
-  choiceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
-    paddingHorizontal: CCS_CREST_SPACING.md,
-    paddingVertical: CCS_CREST_SPACING.sm,
-    borderRadius: CCS_CREST_RADII.md,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.crestRule,
-    backgroundColor: CCS_CREST_COLORS.inputBg,
-    gap: CCS_CREST_SPACING.md,
-  },
-  choiceRowSelected: {
-    backgroundColor: CCS_CREST_COLORS.circuitTint,
-    borderColor: CCS_CREST_COLORS.circuitBlue,
-  },
-  radioOuter: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 2,
-    borderColor: CCS_CREST_COLORS.inkMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  radioOuterSelected: {
-    borderColor: CCS_CREST_COLORS.circuitBlue,
-  },
-  radioInner: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: CCS_CREST_COLORS.circuitBlue,
-  },
-  checkboxBox: {
-    width: 20,
-    height: 20,
-    borderRadius: 6,
-    borderWidth: 2,
-    borderColor: CCS_CREST_COLORS.inkMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: CCS_CREST_COLORS.paperWhite,
-  },
-  checkboxBoxChecked: {
-    borderColor: CCS_CREST_COLORS.circuitBlue,
-    backgroundColor: CCS_CREST_COLORS.circuitBlue,
-  },
-  checkboxMark: {
-    color: CCS_CREST_COLORS.paperWhite,
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  choiceLabel: {
-    ...CCS_CREST_TYPOGRAPHY.body,
-    color: CCS_CREST_COLORS.inkPrimary,
-    flex: 1,
-  },
-  choiceLabelSelected: {
-    color: CCS_CREST_COLORS.crestNavy,
-    fontWeight: '600',
-  },
-  ratingRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: CCS_CREST_SPACING.sm,
-  },
-  ratingButton: {
-    minWidth: 48,
-    minHeight: 48,
-    paddingHorizontal: CCS_CREST_SPACING.md,
-    paddingVertical: CCS_CREST_SPACING.sm,
-    borderRadius: CCS_CREST_RADII.md,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.crestRuleStrong,
-    backgroundColor: CCS_CREST_COLORS.inputBg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  ratingButtonSelected: {
-    backgroundColor: CCS_CREST_COLORS.crestNavy,
-    borderColor: CCS_CREST_COLORS.crestNavy,
-  },
-  ratingText: {
-    ...CCS_CREST_TYPOGRAPHY.title,
-    color: CCS_CREST_COLORS.inkPrimary,
-    fontVariant: ['tabular-nums'],
-  },
-  ratingTextSelected: {
-    color: CCS_CREST_COLORS.paperWhite,
-  },
-  fieldErrorText: {
-    ...CCS_CREST_TYPOGRAPHY.label,
-    color: CCS_CREST_COLORS.absentCrimson,
-  },
-  submitButton: {
-    minHeight: CCS_CREST_SIZES.primaryButtonHeight,
-    borderRadius: CCS_CREST_RADII.md,
-    backgroundColor: CCS_CREST_COLORS.crestNavy,
-    paddingHorizontal: CCS_CREST_SPACING.xl,
-    paddingVertical: CCS_CREST_SPACING.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...CCS_CREST_SHADOWS.primaryButton,
-  },
-  submitLoadingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: CCS_CREST_SPACING.sm,
-  },
-  submitButtonText: {
-    ...CCS_CREST_TYPOGRAPHY.title,
-    color: CCS_CREST_COLORS.paperWhite,
-  },
-  pressed: {
-    opacity: CCS_CREST_INTERACTION.pressedOpacity,
-  },
-  disabledControl: {
-    opacity: CCS_CREST_INTERACTION.disabledOpacity,
-  },
-});
+function createStyles(colors: CcsCrestPalette, isDark: boolean) {
+  const cardBg = isDark ? colors.slateWell : colors.paperWhite;
+  const primaryBg = isDark ? colors.circuitBlue : colors.crestNavy;
+  const primaryInk = isDark ? '#081426' : CCS_CREST_COLORS.paperWhite;
+
+  return StyleSheet.create({
+    container: {
+      width: '100%',
+      gap: CCS_CREST_SPACING.lg,
+    },
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      flexWrap: 'wrap',
+      gap: CCS_CREST_SPACING.sm,
+    },
+    title: {
+      ...CCS_CREST_TYPOGRAPHY.headline,
+      color: colors.inkPrimary,
+      flexShrink: 1,
+    },
+    readOnlyBadge: {
+      backgroundColor: colors.slateWell,
+      borderWidth: 0,
+      borderColor: colors.crestRuleStrong,
+      borderRadius: CCS_CREST_RADII.pill,
+      paddingHorizontal: CCS_CREST_SPACING.md,
+      paddingVertical: CCS_CREST_SPACING.xs,
+    },
+    readOnlyBadgeText: {
+      ...CCS_CREST_TYPOGRAPHY.label,
+      color: colors.inkSecondary,
+    },
+    errorBanner: {
+      backgroundColor: colors.absentCrimsonSoft,
+      borderWidth: 1,
+      borderColor: colors.absentCrimsonBorder,
+      borderRadius: CCS_CREST_RADII.md,
+      padding: CCS_CREST_SPACING.md,
+    },
+    errorBannerText: {
+      ...CCS_CREST_TYPOGRAPHY.body,
+      color: colors.absentCrimson,
+      fontWeight: '600',
+    },
+    actionBanner: {
+      backgroundColor: colors.presentEmeraldSoft,
+      borderWidth: 0,
+      borderColor: colors.presentEmeraldBorder,
+      borderRadius: CCS_CREST_RADII.md,
+      padding: CCS_CREST_SPACING.md,
+    },
+    actionBannerText: {
+      ...CCS_CREST_TYPOGRAPHY.body,
+      color: colors.presentEmerald,
+      fontWeight: '600',
+    },
+    emptyCard: {
+      backgroundColor: cardBg,
+      borderWidth: 0,
+      borderColor: colors.crestRule,
+      borderRadius: CCS_CREST_RADII.lg,
+      padding: CCS_CREST_SPACING.xl,
+      alignItems: 'center',
+    },
+    emptyText: {
+      ...CCS_CREST_TYPOGRAPHY.body,
+      color: colors.inkMuted,
+    },
+    fieldsStack: {
+      gap: CCS_CREST_SPACING.md,
+    },
+    fieldCard: {
+      backgroundColor: cardBg,
+      borderWidth: 1,
+      borderColor: colors.crestRule,
+      borderRadius: CCS_CREST_RADII.lg,
+      padding: CCS_CREST_SPACING.lg,
+      gap: CCS_CREST_SPACING.md,
+      ...CCS_CREST_SHADOWS.card,
+    },
+    fieldCardError: {
+      borderColor: colors.absentCrimson,
+    },
+    labelRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+    },
+    fieldLabel: {
+      ...CCS_CREST_TYPOGRAPHY.title,
+      color: colors.inkPrimary,
+      flexShrink: 1,
+    },
+    requiredMark: {
+      color: colors.absentCrimson,
+      fontWeight: '700',
+    },
+    textInput: {
+      backgroundColor: colors.inputBg,
+      borderWidth: 1,
+      borderColor: colors.crestRuleStrong,
+      borderRadius: CCS_CREST_RADII.md,
+      paddingHorizontal: CCS_CREST_SPACING.md,
+      paddingVertical: CCS_CREST_SPACING.md,
+      minHeight: CCS_CREST_SIZES.inputHeight,
+      ...CCS_CREST_TYPOGRAPHY.body,
+      color: colors.inkPrimary,
+    },
+    inputReadOnly: {
+      backgroundColor: colors.slateWell,
+      color: colors.inkSecondary,
+    },
+    optionsList: {
+      gap: CCS_CREST_SPACING.sm,
+    },
+    choiceRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      minHeight: CCS_CREST_SIZES.minTouchHeight,
+      paddingHorizontal: CCS_CREST_SPACING.md,
+      paddingVertical: CCS_CREST_SPACING.sm,
+      borderRadius: CCS_CREST_RADII.md,
+      borderWidth: 1,
+      borderColor: colors.crestRule,
+      backgroundColor: colors.inputBg,
+      gap: CCS_CREST_SPACING.md,
+    },
+    choiceRowSelected: {
+      backgroundColor: colors.circuitTint,
+      borderColor: colors.circuitBlue,
+    },
+    radioOuter: {
+      width: 20,
+      height: 20,
+      borderRadius: 10,
+      borderWidth: 2,
+      borderColor: colors.inkMuted,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    radioOuterSelected: {
+      borderColor: colors.circuitBlue,
+    },
+    radioInner: {
+      width: 10,
+      height: 10,
+      borderRadius: 5,
+      backgroundColor: colors.circuitBlue,
+    },
+    checkboxBox: {
+      width: 20,
+      height: 20,
+      borderRadius: 6,
+      borderWidth: 2,
+      borderColor: colors.inkMuted,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.inputBg,
+    },
+    checkboxBoxChecked: {
+      borderColor: colors.circuitBlue,
+      backgroundColor: colors.circuitBlue,
+    },
+    checkboxMark: {
+      color: primaryInk,
+      fontSize: 12,
+      fontWeight: '800',
+    },
+    choiceLabel: {
+      ...CCS_CREST_TYPOGRAPHY.body,
+      color: colors.inkPrimary,
+      flex: 1,
+    },
+    choiceLabelSelected: {
+      color: isDark ? colors.circuitBlue : colors.crestNavy,
+      fontWeight: '600',
+    },
+    ratingRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: CCS_CREST_SPACING.sm,
+    },
+    ratingButton: {
+      minWidth: 48,
+      minHeight: 48,
+      paddingHorizontal: CCS_CREST_SPACING.md,
+      paddingVertical: CCS_CREST_SPACING.sm,
+      borderRadius: CCS_CREST_RADII.md,
+      borderWidth: 0,
+      borderColor: colors.crestRuleStrong,
+      backgroundColor: colors.inputBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    ratingButtonSelected: {
+      backgroundColor: primaryBg,
+      borderColor: primaryBg,
+    },
+    ratingText: {
+      ...CCS_CREST_TYPOGRAPHY.title,
+      color: colors.inkPrimary,
+      fontVariant: ['tabular-nums'],
+    },
+    ratingTextSelected: {
+      color: primaryInk,
+    },
+    fieldErrorText: {
+      ...CCS_CREST_TYPOGRAPHY.label,
+      color: colors.absentCrimson,
+    },
+    submitButton: {
+      minHeight: CCS_CREST_SIZES.primaryButtonHeight,
+      borderRadius: CCS_CREST_RADII.md,
+      backgroundColor: primaryBg,
+      paddingHorizontal: CCS_CREST_SPACING.xl,
+      paddingVertical: CCS_CREST_SPACING.md,
+      alignItems: 'center',
+      justifyContent: 'center',
+      ...CCS_CREST_SHADOWS.primaryButton,
+    },
+    submitLoadingRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: CCS_CREST_SPACING.sm,
+    },
+    submitButtonText: {
+      ...CCS_CREST_TYPOGRAPHY.title,
+      color: primaryInk,
+    },
+    pressed: {
+      opacity: CCS_CREST_INTERACTION.pressedOpacity,
+    },
+    disabledControl: {
+      opacity: CCS_CREST_INTERACTION.disabledOpacity,
+    },
+  });
+}

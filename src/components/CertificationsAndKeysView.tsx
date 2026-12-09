@@ -16,9 +16,19 @@ import {
   type Notification,
   type NotificationType,
 } from '../../shared/gmetrix';
-import { BellIcon, CertsIcon, ChevronIcon, KeyIcon } from './AppIcons';
+import {
+  BellIcon,
+  CertsIcon,
+  ChevronIcon,
+  KeyIcon,
+  RefreshIcon,
+} from './AppIcons';
 import { AnimatedPressable } from './MotionPrimitives';
-import { buildRefreshControl, SegmentedControl } from './UiPrimitives';
+import {
+  buildRefreshControl,
+  SegmentedControl,
+  SkeletonCard,
+} from './UiPrimitives';
 import { useAppPreferences } from '../theme/appPreferences';
 import {
   CCS_CREST_COLORS,
@@ -143,6 +153,92 @@ export function CertificationsAndKeysView({
     (item) => item.read_at === null
   ).length;
 
+  /**
+   * Error state. With cached items on screen, show a compact banner above
+   * them; with nothing loaded, replace the empty state so the user is never
+   * told "nothing assigned" when the fetch actually failed.
+   */
+  const renderLoadError = ({
+    message,
+    testID,
+    title,
+    hasItems,
+  }: {
+    message: string;
+    testID: string;
+    title: string;
+    hasItems: boolean;
+  }) => {
+    const retryButton = onRefresh ? (
+      <Pressable
+        onPress={onRefresh}
+        disabled={refreshing}
+        accessibilityRole="button"
+        accessibilityLabel="Try loading again"
+        accessibilityState={{ disabled: refreshing, busy: refreshing }}
+        testID={`${testID}-retry`}
+        style={({ pressed }) => [
+          hasItems ? styles.errorRetryInline : styles.errorRetryButton,
+          !hasItems && {
+            borderColor: colors.absentCrimsonBorder,
+            backgroundColor: colors.paperWhite,
+          },
+          (pressed || refreshing) && styles.errorRetryPressed,
+        ]}
+      >
+        {refreshing ? (
+          <ActivityIndicator size="small" color={colors.absentCrimson} />
+        ) : (
+          <RefreshIcon size={16} color={colors.absentCrimson} />
+        )}
+        <Text style={[styles.errorRetryText, { color: colors.absentCrimson }]}>
+          {refreshing ? 'Retrying…' : 'Try again'}
+        </Text>
+      </Pressable>
+    ) : null;
+
+    if (hasItems) {
+      return (
+        <View
+          style={[styles.errorBanner, styles.errorBannerRow, errorBannerThemeStyle]}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+          testID={testID}
+        >
+          <Text
+            style={[
+              styles.errorBannerText,
+              styles.errorBannerTextFlex,
+              { color: colors.absentCrimson },
+            ]}
+          >
+            {`Showing saved data. ${message}`}
+          </Text>
+          {retryButton}
+        </View>
+      );
+    }
+
+    return (
+      <View
+        style={[styles.emptyCard, styles.errorCard, errorBannerThemeStyle]}
+        accessibilityRole="alert"
+        accessibilityLiveRegion="polite"
+        testID={testID}
+      >
+        <Text style={[styles.emptyTitle, { color: colors.inkPrimary }]}>
+          {title}
+        </Text>
+        <Text
+          style={[styles.mutedText, styles.centeredText, { color: colors.inkSecondary }]}
+        >
+          {message}
+        </Text>
+        {retryButton}
+      </View>
+    );
+  };
+
   const handleToggleReveal = (key: DecryptedCertificationKey) => {
     const nextRevealed = !revealedKeyIds[key.id];
     setRevealedKeyIds((current) => ({
@@ -164,30 +260,22 @@ export function CertificationsAndKeysView({
 
   const renderMyKeysSection = () => (
     <View style={styles.sectionStack} testID="keys-section-view-my_keys">
-      {keysError ? (
-        <View
-          style={[styles.errorBanner, errorBannerThemeStyle]}
-          accessibilityRole="alert"
-          accessibilityLiveRegion="polite"
-          testID="keys-error-banner"
-        >
-          <Text
-            style={[styles.errorBannerText, { color: colors.absentCrimson }]}
-          >
-            {keysError}
-          </Text>
-        </View>
-      ) : null}
+      {keysError
+        ? renderLoadError({
+            message: keysError,
+            testID: 'keys-error-banner',
+            title: "Couldn't load your access keys",
+            hasItems: keys.length > 0,
+          })
+        : null}
 
       <View style={styles.cardStack} testID="my-keys-list">
         {loading && keys.length === 0 ? (
-          <View style={[styles.emptyCard, cardSurfaceStyle]} testID="keys-loading">
-            <ActivityIndicator size="small" color={accentColor} />
-            <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
-              Loading your access keys...
-            </Text>
+          <View style={styles.cardStack} testID="keys-loading">
+            <SkeletonCard label="Loading your access keys" />
+            <SkeletonCard label="Loading your access keys" />
           </View>
-        ) : keys.length === 0 ? (
+        ) : keys.length === 0 && keysError ? null : keys.length === 0 ? (
           <View style={[styles.emptyCard, cardSurfaceStyle]} testID="keys-empty">
             <View
               style={[
@@ -390,20 +478,14 @@ export function CertificationsAndKeysView({
 
   const renderDirectorySection = () => (
     <View style={styles.sectionStack} testID="keys-section-view-directory">
-      {certificationsError ? (
-        <View
-          style={[styles.errorBanner, errorBannerThemeStyle]}
-          accessibilityRole="alert"
-          accessibilityLiveRegion="polite"
-          testID="certifications-error-banner"
-        >
-          <Text
-            style={[styles.errorBannerText, { color: colors.absentCrimson }]}
-          >
-            {certificationsError}
-          </Text>
-        </View>
-      ) : null}
+      {certificationsError
+        ? renderLoadError({
+            message: certificationsError,
+            testID: 'certifications-error-banner',
+            title: "Couldn't load the certification directory",
+            hasItems: certifications.length > 0,
+          })
+        : null}
 
       <View style={styles.cardStack} testID="certifications-directory-list">
         {isCertificationsLoading && certifications.length === 0 ? (
@@ -416,7 +498,7 @@ export function CertificationsAndKeysView({
               Loading certification directory...
             </Text>
           </View>
-        ) : certifications.length === 0 ? (
+        ) : certifications.length === 0 && certificationsError ? null : certifications.length === 0 ? (
           <View
             style={[styles.emptyCard, cardSurfaceStyle]}
             testID="certifications-empty"
@@ -539,20 +621,14 @@ export function CertificationsAndKeysView({
 
   const renderNotificationsSection = () => (
     <View style={styles.sectionStack} testID="keys-section-view-notifications">
-      {notificationsError ? (
-        <View
-          style={[styles.errorBanner, errorBannerThemeStyle]}
-          accessibilityRole="alert"
-          accessibilityLiveRegion="polite"
-          testID="notifications-error-banner"
-        >
-          <Text
-            style={[styles.errorBannerText, { color: colors.absentCrimson }]}
-          >
-            {notificationsError}
-          </Text>
-        </View>
-      ) : null}
+      {notificationsError
+        ? renderLoadError({
+            message: notificationsError,
+            testID: 'notifications-error-banner',
+            title: "Couldn't load your alerts",
+            hasItems: notifications.length > 0,
+          })
+        : null}
 
       <View style={styles.cardStack} testID="notifications-list">
         {isNotificationsLoading && notifications.length === 0 ? (
@@ -565,7 +641,7 @@ export function CertificationsAndKeysView({
               Loading alerts...
             </Text>
           </View>
-        ) : notifications.length === 0 ? (
+        ) : notifications.length === 0 && notificationsError ? null : notifications.length === 0 ? (
           <View
             style={[styles.emptyCard, cardSurfaceStyle]}
             testID="notifications-empty"
@@ -708,7 +784,7 @@ export function CertificationsAndKeysView({
       testID="certifications-and-keys-view"
     >
       <View style={styles.innerColumn}>
-        <View style={[styles.switcherCard, cardSurfaceStyle]}>
+        <View style={styles.switcherGroup}>
           <SegmentedControl
             value={section}
             onChange={onSelectSection}
@@ -736,8 +812,8 @@ export function CertificationsAndKeysView({
 const styles = StyleSheet.create({
   content: {
     paddingHorizontal: CCS_CREST_SPACING.xl,
-    paddingTop: CCS_CREST_SPACING.lg,
-    paddingBottom: CCS_CREST_SPACING.xxxl,
+    paddingTop: CCS_CREST_SPACING.md,
+    paddingBottom: CCS_CREST_SIZES.floatingNavClearance,
   },
   innerColumn: {
     width: '100%',
@@ -745,13 +821,8 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     gap: CCS_CREST_SPACING.lg,
   },
-  switcherCard: {
-    backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderRadius: CCS_CREST_RADII.xl,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.crestRule,
-    padding: CCS_CREST_SPACING.md,
-    ...CCS_CREST_SHADOWS.card,
+  switcherGroup: {
+    width: '100%',
   },
   sectionStack: {
     gap: CCS_CREST_SPACING.md,
@@ -769,7 +840,7 @@ const styles = StyleSheet.create({
     paddingTop: CCS_CREST_SPACING.xs,
   },
   providerDividerPill: {
-    borderWidth: 1,
+    borderWidth: 0,
     borderRadius: CCS_CREST_RADII.pill,
     paddingHorizontal: CCS_CREST_SPACING.md,
     paddingVertical: 4,
@@ -793,7 +864,7 @@ const styles = StyleSheet.create({
   itemCard: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderRadius: CCS_CREST_RADII.xl,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     padding: CCS_CREST_SPACING.lg,
     gap: CCS_CREST_SPACING.sm,
@@ -805,7 +876,7 @@ const styles = StyleSheet.create({
   emptyCard: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderRadius: CCS_CREST_RADII.xl,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     paddingVertical: CCS_CREST_SPACING.xxxl,
     paddingHorizontal: CCS_CREST_SPACING.xl,
@@ -863,6 +934,45 @@ const styles = StyleSheet.create({
     color: CCS_CREST_COLORS.absentCrimson,
     fontSize: 13,
     fontWeight: '600',
+  },
+  errorBannerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: CCS_CREST_SPACING.sm,
+  },
+  errorBannerTextFlex: {
+    flex: 1,
+  },
+  errorCard: {
+    gap: CCS_CREST_SPACING.sm,
+  },
+  centeredText: {
+    textAlign: 'center',
+  },
+  errorRetryButton: {
+    marginTop: CCS_CREST_SPACING.sm,
+    minHeight: 48,
+    paddingHorizontal: CCS_CREST_SPACING.xl,
+    borderRadius: CCS_CREST_RADII.pill,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: CCS_CREST_SPACING.sm,
+  },
+  errorRetryInline: {
+    minHeight: 48,
+    paddingHorizontal: CCS_CREST_SPACING.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  errorRetryPressed: {
+    opacity: 0.72,
+  },
+  errorRetryText: {
+    fontSize: 14,
+    fontWeight: '700',
   },
   emptyTitle: {
     fontSize: 15,
@@ -948,7 +1058,7 @@ const styles = StyleSheet.create({
   keyWell: {
     backgroundColor: CCS_CREST_COLORS.inputBg,
     borderColor: CCS_CREST_COLORS.crestRule,
-    borderWidth: 1,
+    borderWidth: 0,
     borderRadius: CCS_CREST_RADII.md,
     paddingHorizontal: CCS_CREST_SPACING.md,
     paddingVertical: CCS_CREST_SPACING.md,
@@ -1023,7 +1133,7 @@ const styles = StyleSheet.create({
   secondaryButton: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderColor: CCS_CREST_COLORS.crestRuleStrong,
-    borderWidth: 1,
+    borderWidth: 0,
     borderRadius: CCS_CREST_RADII.md,
     minHeight: 44,
     paddingHorizontal: CCS_CREST_SPACING.lg,

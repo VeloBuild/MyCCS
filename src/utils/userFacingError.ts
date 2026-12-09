@@ -29,16 +29,26 @@ function extractZodIssueMessage(raw: string): string | null {
 }
 
 const HTTP_STATUS_REGEX =
-  /(?:\(\s*(?:4\d{2}|5\d{2})\s*\)|\b(?:http|status(?:\s+code)?)\s*[:=]?\s*(?:4\d{2}|5\d{2})\b)/i;
+  /(?:\(\s*(?:4\d{2}|5\d{2})\s*\)|\b(?:http|status(?:\s+code)?)\s*[:=]?\s*(?:4\d{2}|5\d{2})\b|\b(?:400|401|403|404|408|409|422|429|500|502|503|504)\s+(?:bad request|unauthorized|forbidden|not found|timeout|conflict|unprocessable|too many requests|internal server error|bad gateway|service unavailable|gateway timeout)\b|edge function returned a non-2xx status code)/i;
 
 const POSTGRES_OR_INTERNAL_CODE_REGEX =
-  /\b(?:PGRST\d+|22P02|23505|23503|42501|42P01|ECONNREFUSED|ETIMEDOUT|ENOTFOUND)\b|row-level security|violates .* constraint|syntax error at or near|permission denied for (?:table|relation|function)/i;
+  /\b(?:PGRST\d+|22P02|23505|23503|42501|42P01|SQLITE_[A-Z_]+|ECONNREFUSED|ETIMEDOUT|ENOTFOUND)\b|row-level security|violates .* constraint|syntax error at or near|permission denied for (?:table|relation|function)|null value in column|invalid input syntax for|relation "[^"]+" does not exist|column "[^"]+" does not exist/i;
 
 const JS_RUNTIME_PREFIX_REGEX =
   /^(?:TypeError|RangeError|SyntaxError|ReferenceError|AbortError|FetchError)\s*:\s*/i;
 
+const STACK_TRACE_REGEX = /\n\s+at\s+\S+/;
+
 const NETWORK_ERROR_REGEX =
-  /network request failed|failed to fetch|load failed|the internet connection appears to be offline|request timed?\s*out/i;
+  /network request failed|failed to fetch|\bload failed\b|the internet connection appears to be offline|request timed?\s*out/i;
+
+function logRawErrorForTelemetry(err: unknown, context?: string): void {
+  if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'test') {
+    return;
+  }
+  const tag = context ? `[MyCCS:${context}]` : '[MyCCS:Error]';
+  console.warn(tag, err);
+}
 
 function mapStatusToHumanMessage(raw: string): string | null {
   if (/\b404\b/.test(raw)) {
@@ -53,7 +63,7 @@ function mapStatusToHumanMessage(raw: string): string | null {
   if (/\b429\b|rate limit/i.test(raw)) {
     return 'Too many attempts right now. Please wait a moment and try again.';
   }
-  if (/\b5\d{2}\b/.test(raw)) {
+  if (/\b5\d{2}\b|non-2xx/i.test(raw)) {
     return 'We ran into a temporary server issue. Please try again in a moment.';
   }
   if (/\b4\d{2}\b/.test(raw)) {
@@ -63,13 +73,15 @@ function mapStatusToHumanMessage(raw: string): string | null {
 }
 
 /**
- * Converts unknown runtime, Zod, network, PostgREST, or HTTP errors into
- * human-centered, actionable copy without leaking raw JSON, regexes, or
- * technical status/error codes to the UI.
+ * Converts unknown runtime, Zod, network, PostgREST, SQLite, or HTTP errors into
+ * human-centered, actionable copy without leaking raw JSON, stack traces, regexes,
+ * or technical status/error codes to the UI. Raw technical details are logged to
+ * console/telemetry only.
  */
 export function formatUserFacingError(
   err: unknown,
-  fallback = 'Something went wrong. Please try again.'
+  fallback = 'Something went wrong. Please try again.',
+  context?: string
 ): string {
   if (err instanceof ZodError) {
     const first = err.issues[0]?.message?.trim();
@@ -85,6 +97,7 @@ export function formatUserFacingError(
 
   const trimmed = raw.trim();
   if (trimmed.length === 0) {
+    logRawErrorForTelemetry(err, context);
     return fallback;
   }
 
@@ -93,15 +106,23 @@ export function formatUserFacingError(
     return zodJsonMessage;
   }
 
+  if (STACK_TRACE_REGEX.test(trimmed)) {
+    logRawErrorForTelemetry(err, context);
+    return fallback;
+  }
+
   if (NETWORK_ERROR_REGEX.test(trimmed)) {
+    logRawErrorForTelemetry(err, context);
     return 'Unable to connect right now. Check your internet connection and try again.';
   }
 
   if (HTTP_STATUS_REGEX.test(trimmed)) {
+    logRawErrorForTelemetry(err, context);
     return mapStatusToHumanMessage(trimmed) ?? fallback;
   }
 
   if (POSTGRES_OR_INTERNAL_CODE_REGEX.test(trimmed)) {
+    logRawErrorForTelemetry(err, context);
     if (/23505|duplicate key/i.test(trimmed)) {
       return 'This record already exists. Please check your details and try again.';
     }
@@ -112,10 +133,12 @@ export function formatUserFacingError(
   }
 
   if (JS_RUNTIME_PREFIX_REGEX.test(trimmed)) {
+    logRawErrorForTelemetry(err, context);
     return fallback;
   }
 
   if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    logRawErrorForTelemetry(err, context);
     try {
       const parsed = JSON.parse(trimmed) as { message?: unknown; error?: unknown };
       const nested =
@@ -125,7 +148,7 @@ export function formatUserFacingError(
             ? parsed.error
             : '';
       if (nested.trim().length > 0) {
-        return formatUserFacingError(nested, fallback);
+        return formatUserFacingError(nested, fallback, context);
       }
       return fallback;
     } catch {

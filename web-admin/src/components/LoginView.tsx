@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { BrandMark } from './BrandMark';
 
 interface LoginViewProps {
   notice?: string;
@@ -40,8 +41,10 @@ export function LoginView({
     <main className="auth-layout">
       <section className="card auth-card" aria-labelledby="login-heading">
         <div className="brand-header">
-          <span className="brand-badge">LPU · CCS</span>
-          <h1 id="login-heading">MyCCS Web Admin</h1>
+          <div className="brand-mark-row">
+            <BrandMark size={36} />
+            <h1 id="login-heading">MyCCS Web Admin</h1>
+          </div>
           <p className="subtitle">
             {mfaChallenge
               ? `Enter the 6-digit authenticator code for ${mfaChallenge.email || 'your admin account'}.`
@@ -56,8 +59,13 @@ export function LoginView({
 
         {notice ? (
           <div
-            className={noticeTone === 'info' ? 'alert alert-info' : 'alert alert-error'}
+            className={
+              noticeTone === 'info'
+                ? 'alert alert-info t-toast is-open'
+                : 'alert alert-error t-toast is-open t-input is-error is-shaking'
+            }
             role={noticeTone === 'info' ? 'status' : 'alert'}
+            aria-live="polite"
           >
             {notice}
           </div>

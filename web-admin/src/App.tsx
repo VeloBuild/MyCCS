@@ -8,6 +8,7 @@ import {
 } from '@shared/web-admin';
 import { AccessDeniedView } from './components/AccessDeniedView';
 import { AdminDashboardShell } from './components/AdminDashboardShell';
+import { BrandMark } from './components/BrandMark';
 import { LoginView } from './components/LoginView';
 import {
   getWebAdminSupabaseClient,
@@ -342,8 +343,10 @@ export function App() {
       <main className="auth-layout">
         <section className="card auth-card" aria-busy="true" aria-live="polite">
           <div className="brand-header">
-            <span className="brand-badge">LPU · CCS</span>
-            <h1>MyCCS Web Admin</h1>
+            <div className="brand-mark-row">
+              <BrandMark size={36} />
+              <h1>MyCCS Web Admin</h1>
+            </div>
             <p className="subtitle">Checking your institutional admin session…</p>
           </div>
         </section>
