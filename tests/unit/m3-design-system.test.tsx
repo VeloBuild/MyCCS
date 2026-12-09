@@ -26,6 +26,11 @@ import {
   SegmentedControl,
   StatStripCard,
 } from '../../src/components/UiPrimitives';
+import {
+  BadgePopView,
+  ErrorShakeView,
+  FadeSlideView,
+} from '../../src/components/MotionPrimitives';
 
 describe('Material Design 3 (M3) design system adoption', () => {
   it('preserves CCS Crest light, dark, and high-contrast color themes in M3 color roles', () => {
@@ -155,5 +160,70 @@ describe('Material Design 3 (M3) design system adoption', () => {
     expect(onSegmentChange).toHaveBeenCalledWith('mine');
     expect(getByTestId('stat-events')).toBeTruthy();
     expect(getByTestId('m3-search')).toBeTruthy();
+  });
+
+  it('exercises remaining M3Button/M3Card/M3Chip/SearchField variants and MotionPrimitives branches', async () => {
+    const onClear = jest.fn();
+    const { getByTestId, rerender } = await render(
+      <AppPreferencesProvider
+        initialPreferences={{ themeMode: 'light', reduceMotion: false }}
+      >
+        <M3Button label="Outlined" variant="outlined" onPress={() => {}} testID="btn-out" />
+        <M3Button label="Text" variant="text" onPress={() => {}} testID="btn-txt" />
+        <M3Button label="Elevated" variant="elevated" loading onPress={() => {}} testID="btn-err" />
+        <M3Card variant="elevated" testID="card-el">
+          <Text>Elevated</Text>
+        </M3Card>
+        <M3Card variant="filled" testID="card-fill">
+          <Text>Filled</Text>
+        </M3Card>
+        <M3Chip label="Inactive" selected={false} disabled testID="chip-off" />
+        <SearchField
+          value="abc"
+          onChangeText={onClear}
+          placeholder="Search"
+          testID="search-clearable"
+        />
+        <FadeSlideView>
+          <Text>FadeSlide</Text>
+        </FadeSlideView>
+        <BadgePopView pulseKey={1} testID="badge-pop">
+          <Text>1</Text>
+        </BadgePopView>
+        <ErrorShakeView triggerKey="err-1">
+          <Text>ErrorShake</Text>
+        </ErrorShakeView>
+      </AppPreferencesProvider>
+    );
+
+    expect(getByTestId('btn-err').props.accessibilityState).toEqual({
+      disabled: true,
+      busy: true,
+    });
+    expect(getByTestId('card-el')).toBeTruthy();
+    expect(getByTestId('card-fill')).toBeTruthy();
+    expect(getByTestId('chip-off')).toBeTruthy();
+    expect(getByTestId('badge-pop')).toBeTruthy();
+
+    await rerender(
+      <AppPreferencesProvider
+        initialPreferences={{ themeMode: 'dark', reduceMotion: true }}
+      >
+        <FadeSlideView>
+          <Text>FadeSlideReduced</Text>
+        </FadeSlideView>
+        <BadgePopView pulseKey={2} testID="badge-pop">
+          <Text>2</Text>
+        </BadgePopView>
+        <ErrorShakeView triggerKey="err-2">
+          <Text>ErrorShakeReduced</Text>
+        </ErrorShakeView>
+        <ErrorShakeView triggerKey={null}>
+          <Text>ErrorShakeIdle</Text>
+        </ErrorShakeView>
+      </AppPreferencesProvider>
+    );
+
+    expect(getByTestId('badge-pop')).toBeTruthy();
   });
 });
