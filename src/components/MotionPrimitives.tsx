@@ -172,3 +172,51 @@ const deckStyles = StyleSheet.create({
     gap: CCS_CREST_SPACING.sm,
   },
 });
+
+export interface LaunchFadeViewProps {
+  children: ReactNode;
+  revealed: boolean;
+  reduceMotion: boolean;
+  duration?: number;
+  style?: StyleProp<ViewStyle>;
+}
+
+/**
+ * Fades the app root in once `revealed` turns true (launch gate passed).
+ * With `reduceMotion` the swap is immediate.
+ */
+export function LaunchFadeView({
+  children,
+  revealed,
+  reduceMotion,
+  duration = 200,
+  style,
+}: LaunchFadeViewProps) {
+  const opacity = useRef(new Animated.Value(revealed && reduceMotion ? 1 : 0)).current;
+
+  useEffect(() => {
+    if (!revealed) {
+      return undefined;
+    }
+    if (reduceMotion) {
+      opacity.setValue(1);
+      return undefined;
+    }
+    const animation = Animated.timing(opacity, {
+      toValue: 1,
+      duration,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [revealed, reduceMotion, duration, opacity]);
+
+  return <Animated.View style={[launchFadeStyles.fill, style, { opacity }]}>{children}</Animated.View>;
+}
+
+const launchFadeStyles = StyleSheet.create({
+  fill: {
+    flex: 1,
+  },
+});

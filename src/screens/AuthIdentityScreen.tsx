@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import {
   AppState,
   KeyboardAvoidingView,
@@ -25,6 +25,7 @@ import {
   ShieldIcon,
   UserIcon,
 } from '../components/AppIcons';
+import { BootLoadingView } from '../components/BootLoadingView';
 import { IdentityCard } from '../components/IdentityCard';
 import { AnimatedPressable } from '../components/MotionPrimitives';
 import { CurvedHeroHeader, SegmentedControl } from '../components/UiPrimitives';
@@ -75,13 +76,19 @@ export interface AuthenticatedRenderContext {
 export interface AuthIdentityScreenProps {
   client?: AuthSupabaseClient;
   renderAuthenticated?: (context: AuthenticatedRenderContext) => ReactElement;
+  onSessionRestoreSettled?: () => void;
 }
 
 export function AuthIdentityScreen({
   client,
   renderAuthenticated,
+  onSessionRestoreSettled,
 }: AuthIdentityScreenProps) {
   const { colors, isDark } = useAppPreferences();
+  const [restorePending, setRestorePending] = useState(
+    () => client !== undefined || isSupabaseConfigured()
+  );
+  const onSessionRestoreSettledRef = useRef(onSessionRestoreSettled);
   const [step, setStep] = useState<AuthStep>('signup');
   const [otpOrigin, setOtpOrigin] = useState<'signup' | 'recovery'>('signup');
   const [email, setEmail] = useState('');
@@ -110,7 +117,17 @@ export function AuthIdentityScreen({
   };
 
   useEffect(() => {
+    onSessionRestoreSettledRef.current = onSessionRestoreSettled;
+  }, [onSessionRestoreSettled]);
+
+  useEffect(() => {
+    const settleRestore = () => {
+      setRestorePending(false);
+      onSessionRestoreSettledRef.current?.();
+    };
+
     if (!client && !isSupabaseConfigured()) {
+      settleRestore();
       return;
     }
 
@@ -124,14 +141,17 @@ export function AuthIdentityScreen({
           return;
         }
         if (restored.sessionRevoked) {
+          settleRestore();
           setErrorMessage(SESSION_REVOKED_MESSAGE);
           setStep('signin');
           return;
         }
         if (!restored.session) {
+          settleRestore();
           return;
         }
         if (restored.mfaRequired && restored.mfaFactorId) {
+          settleRestore();
           setPendingMfaFactorId(restored.mfaFactorId);
           setSignedInEmail(
             restored.session.user?.email ?? 'Verified institutional session'
@@ -139,6 +159,7 @@ export function AuthIdentityScreen({
           setStep('mfa');
           return;
         }
+        settleRestore();
         setProfile(restored.profile);
         setSignedInEmail(
           restored.profile?.email ??
@@ -147,6 +168,7 @@ export function AuthIdentityScreen({
         );
       } catch (err) {
         if (active) {
+          settleRestore();
           setErrorMessage(
             formatUserFacingError(
               err,
@@ -549,6 +571,10 @@ export function AuthIdentityScreen({
         onUpdateProfileName={handleUpdateFullName}
       />
     );
+  }
+
+  if (restorePending) {
+    return <BootLoadingView />;
   }
 
   if (step === 'mfa' && pendingMfaFactorId) {
