@@ -1,5 +1,5 @@
-import { createElement } from 'react';
-import { Animated, Text } from 'react-native';
+import { createElement, type ReactNode } from 'react';
+import { Animated, Text, View } from 'react-native';
 import { render, renderHook, waitFor } from '@testing-library/react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import { BootGate } from '../../src/components/BootGate';
@@ -18,6 +18,21 @@ jest.mock('expo-splash-screen', () => ({
   preventAutoHideAsync: jest.fn(() => Promise.resolve(true)),
   hideAsync: jest.fn(() => Promise.resolve()),
 }));
+
+const mockAnimatedSplash = jest.fn(
+  ({ children }: { children?: ReactNode; isLoaded: boolean }) =>
+    createElement(View, { testID: 'animated-splash' }, children)
+);
+
+jest.mock('react-native-animated-splash-screen', () => ({
+  __esModule: true,
+  default: (props: { children?: ReactNode; isLoaded: boolean }) => mockAnimatedSplash(props),
+}));
+
+function lastAnimatedSplashProps(): { isLoaded: boolean } | undefined {
+  const calls = mockAnimatedSplash.mock.calls;
+  return calls.length > 0 ? calls[calls.length - 1][0] : undefined;
+}
 
 type Gates = { prefsHydrated: boolean; cacheRestored: boolean; sessionSettled: boolean };
 
@@ -217,43 +232,60 @@ describe('LaunchFadeView (spec-10 reduce-motion-aware launch transition)', () =>
   });
 });
 
-describe('BootGate (native splash hide)', () => {
+describe('BootGate (animated splash and native hide)', () => {
   beforeEach(() => {
     jest.mocked(SplashScreen.hideAsync).mockClear();
+    mockAnimatedSplash.mockClear();
   });
 
-  it('hides the splash exactly once, only after every gate settles', async () => {
-    const tree = (cacheRestored: boolean, sessionSettled: boolean) =>
-      createElement(
-        AppPreferencesProvider,
-        null,
-        createElement(
-          BootGate,
-          {
-            cacheRestored,
-            sessionSettled,
-            children: createElement(Text, null, 'app root'),
-          }
-        )
-      );
+  const tree = (
+    gates: { cacheRestored: boolean; sessionSettled: boolean },
+    reduceMotion: boolean
+  ) =>
+    createElement(AppPreferencesProvider, {
+      initialPreferences: { reduceMotion },
+      children: createElement(BootGate, {
+        ...gates,
+        children: createElement(Text, null, 'app root'),
+      }),
+    });
 
-    const view = await render(tree(false, false));
+  it('animated: hides the native splash once the library is mounted, then reveals when gates settle', async () => {
+    const view = await render(tree({ cacheRestored: false, sessionSettled: false }, false));
+
+    await waitFor(() => {
+      expect(lastAnimatedSplashProps()?.isLoaded).toBe(false);
+    });
+    await waitFor(() => {
+      expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
+    });
+
+    await view.rerender(tree({ cacheRestored: true, sessionSettled: false }, false));
+    expect(lastAnimatedSplashProps()?.isLoaded).toBe(false);
+
+    await view.rerender(tree({ cacheRestored: true, sessionSettled: true }, false));
+    await waitFor(() => {
+      expect(lastAnimatedSplashProps()?.isLoaded).toBe(true);
+    });
+    expect(view.getByText('app root')).toBeTruthy();
+
+    await view.rerender(tree({ cacheRestored: true, sessionSettled: true }, false));
+    expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('reduced motion: skips the library and hides the native splash only once the gates settle', async () => {
+    const view = await render(tree({ cacheRestored: false, sessionSettled: false }, true));
+
     await waitFor(() => {
       expect(view.getByText('app root')).toBeTruthy();
     });
+    expect(mockAnimatedSplash).not.toHaveBeenCalled();
     expect(SplashScreen.hideAsync).not.toHaveBeenCalled();
 
-    await view.rerender(tree(true, false));
-    expect(SplashScreen.hideAsync).not.toHaveBeenCalled();
-
-    await view.rerender(tree(true, true));
+    await view.rerender(tree({ cacheRestored: true, sessionSettled: true }, true));
     await waitFor(() => {
       expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
     });
-
-    await view.rerender(tree(true, true));
-    await waitFor(() => {
-      expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
-    });
+    expect(mockAnimatedSplash).not.toHaveBeenCalled();
   });
 });

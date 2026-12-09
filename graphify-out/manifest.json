@@ -66,9 +66,9 @@
     "semantic_hash": ""
   },
   "package.json": {
-    "mtime": 1796797534.2640164,
-    "seen": 1796798586.4468107,
-    "ast_hash": "8f58a593287b03256cde5d75e4d5a2c1",
+    "mtime": 1796800042.1157596,
+    "seen": 1796800435.2230227,
+    "ast_hash": "b8be7c8c0e5a7e4b8677c96ece5486fa",
     "semantic_hash": ""
   },
   "scripts/branch-protection-body.json": {
@@ -84,9 +84,9 @@
     "semantic_hash": ""
   },
   "tests/unit/App.test.tsx": {
-    "mtime": 1796797417.5036175,
-    "seen": 1796798586.4469876,
-    "ast_hash": "b828245c0b99ee847d5119e95482e8f1",
+    "mtime": 1796800205.151608,
+    "seen": 1796800435.2483082,
+    "ast_hash": "d3cac35c0fe6d51b21fa182bfa91727e",
     "semantic_hash": ""
   },
   "tsconfig.json": {
@@ -438,9 +438,9 @@
     "semantic_hash": ""
   },
   "tests/unit/auth-identity.test.ts": {
-    "mtime": 1796797845.4662204,
-    "seen": 1796798586.4469912,
-    "ast_hash": "97c4713ff36d64560dc1966bbe0c1fc9",
+    "mtime": 1796800372.4596794,
+    "seen": 1796800435.2483165,
+    "ast_hash": "641a5291d57faec71e1e0287c0d3aee1",
     "semantic_hash": ""
   },
   "src/components/IdentityCard.tsx": {
@@ -1848,9 +1848,9 @@
     "semantic_hash": ""
   },
   "src/components/BootGate.tsx": {
-    "mtime": 1796797775.2710428,
-    "seen": 1796798586.4468586,
-    "ast_hash": "22172f525dcc23f6adf6150367ce6f78",
+    "mtime": 1796800074.0266316,
+    "seen": 1796800435.2304127,
+    "ast_hash": "781a454d679652a7484d1a4752e2bf69",
     "semantic_hash": ""
   },
   "src/components/BootLoadingView.tsx": {
@@ -1866,9 +1866,9 @@
     "semantic_hash": ""
   },
   "tests/unit/app-splash-loading.test.tsx": {
-    "mtime": 1796798489.2076628,
-    "seen": 1796798586.4469893,
-    "ast_hash": "97392f94f57d1d533e192b8853d85a60",
+    "mtime": 1796800246.067827,
+    "seen": 1796800435.2483132,
+    "ast_hash": "f96d6cc1a4767a5e55ca365b602893ff",
     "semantic_hash": ""
   },
   "openspec/changes/add-app-splash-loading/.openspec.yaml": {
@@ -1896,9 +1896,21 @@
     "semantic_hash": ""
   },
   "openspec/changes/add-app-splash-loading/tasks.md": {
-    "mtime": 1796797418.9080567,
-    "seen": 1796798586.4471302,
-    "ast_hash": "76fcd8b988212ec2bd25460e03d5c07c",
+    "mtime": 1796798602.358656,
+    "seen": 1796800435.271896,
+    "ast_hash": "ba8c62ff1c687408dcf59851395d8db4",
+    "semantic_hash": ""
+  },
+  "src/types/assets.d.ts": {
+    "mtime": 1796800099.7202923,
+    "seen": 1796800435.2415268,
+    "ast_hash": "6daf0ae586a08a6949a8f9b73c10aed8",
+    "semantic_hash": ""
+  },
+  "src/types/react-native-animated-splash-screen.d.ts": {
+    "mtime": 1796800051.6902046,
+    "seen": 1796800435.241531,
+    "ast_hash": "3a482aa17399ef13a1236324c9e0569a",
     "semantic_hash": ""
   }
 }

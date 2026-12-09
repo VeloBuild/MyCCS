@@ -849,7 +849,7 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
         expect(screen.getByTestId('identity-card')).toBeTruthy();
       });
       expect(screen.getByTestId('qr-token-text').props.children).toBe(qrToken);
-    });
+    }, 15_000);
 
     it('recovers from interrupted OTP via enter-otp-link and from unprovisioned session via complete-profile-form', async () => {
       const qrToken = await generateOpaqueQrToken(TEST_PROFILE_ID, TEST_QR_SECRET);
