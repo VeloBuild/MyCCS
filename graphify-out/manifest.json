@@ -1848,9 +1848,9 @@
     "semantic_hash": ""
   },
   "src/components/BootGate.tsx": {
-    "mtime": 1796801728.5799687,
-    "seen": 1796801889.8566983,
-    "ast_hash": "2bea0015f2f5b11230683ef9e29657d1",
+    "mtime": 1796812659.9237132,
+    "seen": 1796812752.661443,
+    "ast_hash": "ebe65184f76617a28f58c577fcfb02ba",
     "semantic_hash": ""
   },
   "src/components/BootLoadingView.tsx": {
@@ -1866,9 +1866,9 @@
     "semantic_hash": ""
   },
   "tests/unit/app-splash-loading.test.tsx": {
-    "mtime": 1796801790.8841877,
-    "seen": 1796801889.878438,
-    "ast_hash": "ad630916800ee0a25f251d85b679fefa",
+    "mtime": 1796812681.115216,
+    "seen": 1796812752.6792467,
+    "ast_hash": "ccf1da9d976ba206225ba930bb757aee",
     "semantic_hash": ""
   },
   "openspec/changes/add-app-splash-loading/.openspec.yaml": {

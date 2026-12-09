@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { StyleSheet, useColorScheme, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import AnimatedSplash from 'react-native-animated-splash-screen';
 import splashLogo from '../../assets/splash/splash-icon.png';
@@ -26,8 +26,8 @@ type LaunchMode = 'animated' | 'reduced';
 
 interface LaunchPlan {
   mode: LaunchMode;
-  /** OS appearance at launch; the native splash uses the same signal, so the handoff matches. */
-  systemDark: boolean;
+  /** Stored theme at launch (resolved against the OS when set to system). */
+  dark: boolean;
 }
 
 /**
@@ -37,27 +37,27 @@ interface LaunchPlan {
  *   (reversed variant in dark mode) on the matching canvas, hides the native splash once
  *   that library is mounted, and plays its scale+fade reveal when the boot gates settle
  *   (or the boot timeout fires). The reveal length is fixed by the library at 1000 ms.
- * - reduced motion: skips the library and swaps the app in immediately at ready.
+ * - reduced motion: skips the library and swaps the app in immediately at ready. This is
+ *   also used when the boot timeout fires before preferences hydrate, since motion
+ *   preferences are then unknown.
  *
- * The launch plan is chosen once after preferences hydrate and never changes afterwards,
- * so the app tree is not remounted and the splash does not swap variants mid-launch.
+ * The launch plan is chosen once and never changes afterwards, so the app tree is not
+ * remounted and the splash does not swap variants mid-launch.
  * Must render inside AppPreferencesProvider.
  */
 export function BootGate({ cacheRestored, sessionSettled, children }: BootGateProps) {
-  const { isHydrated, reduceMotion } = useAppPreferences();
-  const systemDark = useColorScheme() === 'dark';
+  const { isHydrated, reduceMotion, isDark } = useAppPreferences();
   const { ready } = useBootGate({
     prefsHydrated: isHydrated,
     cacheRestored,
     sessionSettled,
   });
 
-  // Before hydration the plan is unknown; if the boot timeout fires first, fall back to animated.
   let candidate: LaunchPlan | null = null;
   if (isHydrated) {
-    candidate = { mode: reduceMotion ? 'reduced' : 'animated', systemDark };
+    candidate = { mode: reduceMotion ? 'reduced' : 'animated', dark: isDark };
   } else if (ready) {
-    candidate = { mode: 'animated', systemDark };
+    candidate = { mode: 'reduced', dark: false };
   }
 
   const [frozenPlan, setFrozenPlan] = useState<LaunchPlan | null>(null);
@@ -65,12 +65,23 @@ export function BootGate({ cacheRestored, sessionSettled, children }: BootGatePr
 
   // Only the first non-null candidate is frozen; later changes are ignored.
   const candidateMode = candidate?.mode ?? null;
-  const candidateSystemDark = candidate?.systemDark ?? false;
+  const candidateDark = candidate?.dark ?? false;
   useEffect(() => {
     if (frozenPlan === null && candidateMode !== null) {
-      setFrozenPlan({ mode: candidateMode, systemDark: candidateSystemDark });
+      setFrozenPlan({ mode: candidateMode, dark: candidateDark });
     }
-  }, [frozenPlan, candidateMode, candidateSystemDark]);
+  }, [frozenPlan, candidateMode, candidateDark]);
+
+  // The library only animates on a false-to-true change of isLoaded. If it mounted with
+  // isLoaded already true, its reveal would never start and the children would stay hidden.
+  // So it always mounts with isLoaded false and flips to `ready` after its first commit.
+  const [libraryMounted, setLibraryMounted] = useState(false);
+  const planMode = plan?.mode ?? null;
+  useEffect(() => {
+    if (planMode === 'animated') {
+      setLibraryMounted(true);
+    }
+  }, [planMode]);
 
   const splashHiddenRef = useRef(false);
   useEffect(() => {
@@ -100,9 +111,9 @@ export function BootGate({ cacheRestored, sessionSettled, children }: BootGatePr
 
   return (
     <AnimatedSplash
-      isLoaded={ready}
-      logoImage={plan.systemDark ? splashLogoReversed : splashLogo}
-      backgroundColor={plan.systemDark ? SPLASH_BACKGROUND_DARK : SPLASH_BACKGROUND_LIGHT}
+      isLoaded={ready && libraryMounted}
+      logoImage={plan.dark ? splashLogoReversed : splashLogo}
+      backgroundColor={plan.dark ? SPLASH_BACKGROUND_DARK : SPLASH_BACKGROUND_LIGHT}
       logoWidth={SPLASH_LOGO_SIZE}
       logoHeight={SPLASH_LOGO_SIZE}
       preload

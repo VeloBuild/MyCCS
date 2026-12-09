@@ -1,7 +1,8 @@
 import { createElement, type ReactNode } from 'react';
 import { Animated, Text, useColorScheme, View } from 'react-native';
-import { render, renderHook, waitFor } from '@testing-library/react-native';
+import { act, render, renderHook, waitFor } from '@testing-library/react-native';
 import * as SplashScreen from 'expo-splash-screen';
+import * as SecureStore from 'expo-secure-store';
 import splashLogo from '../../assets/splash/splash-icon.png';
 import splashLogoReversed from '../../assets/splash/splash-icon-reversed.png';
 import {
@@ -351,4 +352,97 @@ describe('BootGate splash variant (matches the native splash by OS appearance)',
     expect(props?.logoImage).toBe(splashLogoReversed);
     expect(props?.backgroundColor).toBe(SPLASH_BACKGROUND_DARK);
   });
+});
+
+describe('BootGate launch timing and stored theme', () => {
+  const gateChildren = () =>
+    createElement(BootGate, {
+      cacheRestored: true,
+      sessionSettled: true,
+      children: createElement(Text, null, 'app root'),
+    });
+
+  beforeEach(() => {
+    jest.mocked(SplashScreen.hideAsync).mockClear();
+    mockAnimatedSplash.mockClear();
+    jest.mocked(useColorScheme).mockReturnValue('light');
+  });
+
+  afterEach(() => {
+    jest.mocked(SecureStore.getItemAsync).mockResolvedValue(null);
+  });
+
+  it('stored light theme wins over a dark OS appearance', async () => {
+    jest.mocked(useColorScheme).mockReturnValue('dark');
+    await render(
+      createElement(AppPreferencesProvider, {
+        initialPreferences: { themeMode: 'light', reduceMotion: false },
+        children: gateChildren(),
+      })
+    );
+
+    await waitFor(() => {
+      expect(lastAnimatedSplashProps()).toBeDefined();
+    });
+    expect(lastAnimatedSplashProps()?.logoImage).toBe(splashLogo);
+    expect(lastAnimatedSplashProps()?.backgroundColor).toBe(SPLASH_BACKGROUND_LIGHT);
+  });
+
+  it('stored dark theme wins over a light OS appearance', async () => {
+    jest.mocked(useColorScheme).mockReturnValue('light');
+    await render(
+      createElement(AppPreferencesProvider, {
+        initialPreferences: { themeMode: 'dark', reduceMotion: false },
+        children: gateChildren(),
+      })
+    );
+
+    await waitFor(() => {
+      expect(lastAnimatedSplashProps()).toBeDefined();
+    });
+    expect(lastAnimatedSplashProps()?.logoImage).toBe(splashLogoReversed);
+    expect(lastAnimatedSplashProps()?.backgroundColor).toBe(SPLASH_BACKGROUND_DARK);
+  });
+
+  it('delayed preference hydration: the library mounts with isLoaded false, then reveals', async () => {
+    let resolveStore: (value: string | null) => void = () => undefined;
+    jest.mocked(SecureStore.getItemAsync).mockImplementation(
+      () =>
+        new Promise<string | null>((resolve) => {
+          resolveStore = resolve;
+        })
+    );
+
+    const view = await render(createElement(AppPreferencesProvider, { children: gateChildren() }));
+    expect(mockAnimatedSplash).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveStore(null);
+    });
+
+    await waitFor(() => {
+      expect(lastAnimatedSplashProps()?.isLoaded).toBe(true);
+    });
+    const loadedFlags = mockAnimatedSplash.mock.calls.map((call) => call[0].isLoaded);
+    expect(loadedFlags[0]).toBe(false);
+    expect(loadedFlags).toContain(true);
+    expect(view.getByText('app root')).toBeTruthy();
+  });
+
+  it('boot timeout before preferences hydrate: swaps in immediately without the library', async () => {
+    jest.mocked(SecureStore.getItemAsync).mockImplementation(
+      () => new Promise<string | null>(() => undefined)
+    );
+
+    const view = await render(createElement(AppPreferencesProvider, { children: gateChildren() }));
+
+    await waitFor(
+      () => {
+        expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
+      },
+      { timeout: 6000 }
+    );
+    expect(mockAnimatedSplash).not.toHaveBeenCalled();
+    expect(view.getByText('app root')).toBeTruthy();
+  }, 10_000);
 });
