@@ -15,6 +15,10 @@ import type {
 } from '../../shared/forms';
 import { RefreshIcon } from './AppIcons';
 import {
+  type CcsCrestPalette,
+  useAppPreferences,
+} from '../theme/appPreferences';
+import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
   CCS_CREST_RADII,
@@ -52,29 +56,33 @@ const FILTER_OPTIONS: ReadonlyArray<{
   { id: 'rejected', label: 'Rejected' },
 ];
 
-const STATUS_META: Record<
-  ApplicationStatus,
-  { label: string; bg: string; border: string; text: string }
-> = {
-  pending: {
+function resolveStatusMeta(
+  status: ApplicationStatus,
+  colors: CcsCrestPalette
+): { label: string; bg: string; border: string; text: string } {
+  if (status === 'approved') {
+    return {
+      label: 'Approved',
+      bg: colors.presentEmeraldSoft,
+      border: colors.presentEmeraldBorder,
+      text: colors.presentEmerald,
+    };
+  }
+  if (status === 'rejected') {
+    return {
+      label: 'Rejected',
+      bg: colors.absentCrimsonSoft,
+      border: colors.absentCrimsonBorder,
+      text: colors.absentCrimson,
+    };
+  }
+  return {
     label: 'Pending',
-    bg: CCS_CREST_COLORS.laurelGoldSoft,
-    border: CCS_CREST_COLORS.laurelGoldBorder,
-    text: CCS_CREST_COLORS.laurelGoldInk,
-  },
-  approved: {
-    label: 'Approved',
-    bg: CCS_CREST_COLORS.presentEmeraldSoft,
-    border: CCS_CREST_COLORS.presentEmeraldBorder,
-    text: CCS_CREST_COLORS.presentEmerald,
-  },
-  rejected: {
-    label: 'Rejected',
-    bg: CCS_CREST_COLORS.absentCrimsonSoft,
-    border: CCS_CREST_COLORS.absentCrimsonBorder,
-    text: CCS_CREST_COLORS.absentCrimson,
-  },
-};
+    bg: colors.laurelGoldSoft,
+    border: colors.laurelGoldBorder,
+    text: colors.laurelGoldInk,
+  };
+}
 
 function formatAnswerValue(value: FormAnswerValue): string {
   if (Array.isArray(value)) {
@@ -144,6 +152,12 @@ export function OrgMembershipApplicationsPanel({
   onRefresh,
   onLoadApplications,
 }: OrgMembershipApplicationsPanelProps) {
+  const { colors, isDark } = useAppPreferences();
+  const activeChipBg = isDark ? colors.circuitBlue : colors.crestNavy;
+  const activeChipInk = isDark ? '#081426' : CCS_CREST_COLORS.paperWhite;
+  const approveInk = isDark ? '#081426' : CCS_CREST_COLORS.paperWhite;
+  const surfaceBg = isDark ? colors.slateWell : colors.paperWhite;
+  const nestedBg = isDark ? colors.inputBg : colors.slateWell;
   const [filter, setFilter] = useState<ApplicationFilter>(() =>
     !onLoadApplications &&
     applications.length > 0 &&
@@ -236,14 +250,22 @@ export function OrgMembershipApplicationsPanel({
     <View style={styles.container} testID="org-applications-panel">
       <View style={styles.headerRow}>
         <View style={styles.headerCopy}>
-          <Text style={styles.heading}>Membership Applications</Text>
-          <Text style={styles.subHeading}>{subHeadingText}</Text>
+          <Text style={[styles.heading, { color: colors.inkPrimary }]}>
+            Membership Applications
+          </Text>
+          <Text style={[styles.subHeading, { color: colors.inkMuted }]}>
+            {subHeadingText}
+          </Text>
         </View>
 
         {onRefresh || onLoadApplications ? (
           <Pressable
             style={({ pressed }) => [
               styles.refreshButton,
+              {
+                backgroundColor: surfaceBg,
+                borderColor: colors.crestRuleStrong,
+              },
               pressed && !loading && styles.pressed,
               loading && styles.disabledControl,
             ]}
@@ -254,8 +276,12 @@ export function OrgMembershipApplicationsPanel({
             accessibilityState={{ disabled: loading }}
             testID="org-applications-refresh"
           >
-            <RefreshIcon size={16} color={CCS_CREST_COLORS.crestNavy} />
-            <Text style={styles.refreshButtonText}>Refresh</Text>
+            <RefreshIcon size={16} color={colors.inkPrimary} />
+            <Text
+              style={[styles.refreshButtonText, { color: colors.inkPrimary }]}
+            >
+              Refresh
+            </Text>
           </Pressable>
         ) : null}
       </View>
@@ -273,7 +299,10 @@ export function OrgMembershipApplicationsPanel({
               key={option.id}
               style={({ pressed }) => [
                 styles.filterChip,
-                selected && styles.filterChipSelected,
+                {
+                  backgroundColor: selected ? activeChipBg : surfaceBg,
+                  borderColor: selected ? activeChipBg : colors.crestRuleStrong,
+                },
                 pressed && styles.pressed,
               ]}
               onPress={() => handleSelectFilter(option.id)}
@@ -289,6 +318,7 @@ export function OrgMembershipApplicationsPanel({
               <Text
                 style={[
                   styles.filterChipText,
+                  { color: selected ? activeChipInk : colors.inkSecondary },
                   selected && styles.filterChipTextSelected,
                 ]}
               >
@@ -301,53 +331,111 @@ export function OrgMembershipApplicationsPanel({
 
       {errorMessage ? (
         <View
-          style={styles.errorBanner}
+          style={[
+            styles.errorBanner,
+            {
+              backgroundColor: colors.absentCrimsonSoft,
+              borderColor: colors.absentCrimsonBorder,
+            },
+          ]}
           accessibilityRole="alert"
           accessibilityLiveRegion="polite"
         >
-          <Text style={styles.errorBannerText}>{errorMessage}</Text>
+          <Text
+            style={[styles.errorBannerText, { color: colors.absentCrimson }]}
+          >
+            {errorMessage}
+          </Text>
         </View>
       ) : null}
 
       {actionMessage ? (
         <View
-          style={styles.actionBanner}
+          style={[
+            styles.actionBanner,
+            {
+              backgroundColor: colors.presentEmeraldSoft,
+              borderColor: colors.presentEmeraldBorder,
+            },
+          ]}
           accessibilityRole="alert"
           accessibilityLiveRegion="polite"
         >
-          <Text style={styles.actionBannerText}>{actionMessage}</Text>
+          <Text
+            style={[styles.actionBannerText, { color: colors.presentEmerald }]}
+          >
+            {actionMessage}
+          </Text>
         </View>
       ) : null}
 
       {loading && applications.length === 0 ? (
-        <View style={styles.stateCard}>
-          <ActivityIndicator size="small" color={CCS_CREST_COLORS.crestNavy} />
-          <Text style={styles.stateText}>
+        <View
+          style={[
+            styles.stateCard,
+            {
+              backgroundColor: surfaceBg,
+              borderColor: colors.crestRule,
+            },
+          ]}
+        >
+          <ActivityIndicator
+            size="small"
+            color={isDark ? colors.circuitBlue : colors.crestNavy}
+          />
+          <Text style={[styles.stateText, { color: colors.inkMuted }]}>
             Loading membership applications...
           </Text>
         </View>
       ) : filteredApplications.length === 0 ? (
-        <View style={styles.stateCard}>
-          <Text style={styles.stateTitle}>Nothing to review</Text>
-          <Text style={styles.stateText}>{emptyMessage}</Text>
+        <View
+          style={[
+            styles.stateCard,
+            {
+              backgroundColor: surfaceBg,
+              borderColor: colors.crestRule,
+            },
+          ]}
+        >
+          <Text style={[styles.stateTitle, { color: colors.inkPrimary }]}>
+            Nothing to review
+          </Text>
+          <Text style={[styles.stateText, { color: colors.inkMuted }]}>
+            {emptyMessage}
+          </Text>
         </View>
       ) : (
         <View style={styles.cardsStack}>
           {filteredApplications.map((app) => {
-            const statusMeta = STATUS_META[app.status];
+            const statusMeta = resolveStatusMeta(app.status, colors);
             const displayAnswers = buildDisplayAnswers(app.answersJson, form);
             const appliedAt = app.submittedAt ?? app.createdAt;
 
             return (
               <View
                 key={app.membershipId}
-                style={styles.appCard}
+                style={[
+                  styles.appCard,
+                  {
+                    backgroundColor: surfaceBg,
+                    borderColor: colors.crestRule,
+                  },
+                ]}
                 testID={`application-card-${app.membershipId}`}
               >
                 <View style={styles.appHeader}>
                   <View style={styles.applicantInfo}>
-                    <Text style={styles.applicantName}>{app.displayName}</Text>
-                    <Text style={styles.appliedAtText}>
+                    <Text
+                      style={[
+                        styles.applicantName,
+                        { color: colors.inkPrimary },
+                      ]}
+                    >
+                      {app.displayName}
+                    </Text>
+                    <Text
+                      style={[styles.appliedAtText, { color: colors.inkMuted }]}
+                    >
                       {`Submitted ${formatManilaDateTime(appliedAt)}`}
                     </Text>
                   </View>
@@ -372,16 +460,34 @@ export function OrgMembershipApplicationsPanel({
                   </View>
                 </View>
 
-                <View style={styles.answersSection}>
+                <View
+                  style={[styles.answersSection, { backgroundColor: nestedBg }]}
+                >
                   {displayAnswers.length === 0 ? (
-                    <Text style={styles.noAnswersText}>
+                    <Text
+                      style={[styles.noAnswersText, { color: colors.inkMuted }]}
+                    >
                       No form answers submitted.
                     </Text>
                   ) : (
                     displayAnswers.map((entry) => (
                       <View key={entry.fieldId} style={styles.answerRow}>
-                        <Text style={styles.answerLabel}>{entry.label}</Text>
-                        <Text style={styles.answerValue}>{entry.value}</Text>
+                        <Text
+                          style={[
+                            styles.answerLabel,
+                            { color: colors.inkSecondary },
+                          ]}
+                        >
+                          {entry.label}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.answerValue,
+                            { color: colors.inkPrimary },
+                          ]}
+                        >
+                          {entry.value}
+                        </Text>
                       </View>
                     ))
                   )}
@@ -392,6 +498,7 @@ export function OrgMembershipApplicationsPanel({
                     <Pressable
                       style={({ pressed }) => [
                         styles.approveButton,
+                        { backgroundColor: colors.presentEmerald },
                         pressed && !mutating && styles.pressed,
                         mutating && styles.disabledControl,
                       ]}
@@ -404,12 +511,23 @@ export function OrgMembershipApplicationsPanel({
                       accessibilityState={{ disabled: mutating }}
                       testID={`approve-application-${app.membershipId}`}
                     >
-                      <Text style={styles.approveButtonText}>Approve</Text>
+                      <Text
+                        style={[
+                          styles.approveButtonText,
+                          { color: approveInk },
+                        ]}
+                      >
+                        Approve
+                      </Text>
                     </Pressable>
 
                     <Pressable
                       style={({ pressed }) => [
                         styles.rejectButton,
+                        {
+                          backgroundColor: colors.absentCrimsonSoft,
+                          borderColor: colors.absentCrimsonBorder,
+                        },
                         pressed && !mutating && styles.pressed,
                         mutating && styles.disabledControl,
                       ]}
@@ -422,7 +540,14 @@ export function OrgMembershipApplicationsPanel({
                       accessibilityState={{ disabled: mutating }}
                       testID={`reject-application-${app.membershipId}`}
                     >
-                      <Text style={styles.rejectButtonText}>Reject</Text>
+                      <Text
+                        style={[
+                          styles.rejectButtonText,
+                          { color: colors.absentCrimson },
+                        ]}
+                      >
+                        Reject
+                      </Text>
                     </Pressable>
                   </View>
                 ) : null}
@@ -471,7 +596,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: CCS_CREST_SPACING.md,
     paddingVertical: CCS_CREST_SPACING.sm,
     borderRadius: CCS_CREST_RADII.md,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRuleStrong,
     backgroundColor: CCS_CREST_COLORS.paperWhite,
   },
@@ -490,7 +615,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: CCS_CREST_SPACING.md,
     paddingVertical: CCS_CREST_SPACING.sm,
     borderRadius: CCS_CREST_RADII.pill,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRuleStrong,
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     alignItems: 'center',
@@ -522,7 +647,7 @@ const styles = StyleSheet.create({
   },
   actionBanner: {
     backgroundColor: CCS_CREST_COLORS.presentEmeraldSoft,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.presentEmeraldBorder,
     borderRadius: CCS_CREST_RADII.md,
     padding: CCS_CREST_SPACING.md,
@@ -534,7 +659,7 @@ const styles = StyleSheet.create({
   },
   stateCard: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     borderRadius: CCS_CREST_RADII.lg,
     padding: CCS_CREST_SPACING.xl,
@@ -555,7 +680,7 @@ const styles = StyleSheet.create({
   },
   appCard: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     borderRadius: CCS_CREST_RADII.lg,
     padding: CCS_CREST_SPACING.lg,
@@ -582,7 +707,7 @@ const styles = StyleSheet.create({
     color: CCS_CREST_COLORS.inkMuted,
   },
   statusBadge: {
-    borderWidth: 1,
+    borderWidth: 0,
     borderRadius: CCS_CREST_RADII.pill,
     paddingHorizontal: CCS_CREST_SPACING.md,
     paddingVertical: CCS_CREST_SPACING.xs,
@@ -637,7 +762,7 @@ const styles = StyleSheet.create({
     minWidth: 120,
     minHeight: MIN_ACTION_HEIGHT,
     borderRadius: CCS_CREST_RADII.md,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.absentCrimson,
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     paddingHorizontal: CCS_CREST_SPACING.lg,

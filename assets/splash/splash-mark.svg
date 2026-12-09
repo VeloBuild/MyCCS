@@ -1,8 +1,4 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
-  <title id="title">MyCCS splash mark (CCS placeholder)</title>
-  <g id="symbol">
-    <path id="letter-c1" fill="#0B2E59" d="M 97 113 A 23 23 0 0 0 51 113 V 143 A 23 23 0 0 0 97 143 H 83 A 9 9 0 0 1 65 143 V 113 A 9 9 0 0 1 83 113 Z"/>
-    <path id="letter-c2" fill="#0052CC" d="M 151 113 A 23 23 0 0 0 105 113 V 143 A 23 23 0 0 0 151 143 H 137 A 9 9 0 0 1 119 143 V 113 A 9 9 0 0 1 137 113 Z"/>
-    <path id="letter-s" fill="#0B2E59" d="M 205 112.5 A 22.5 22.5 0 0 0 182.5 90 H 181.5 A 22.5 22.5 0 0 0 181.5 135 H 182.5 A 8.5 8.5 0 0 1 182.5 152 H 181.5 A 8.5 8.5 0 0 1 173 143.5 H 159 A 22.5 22.5 0 0 0 181.5 166 H 182.5 A 22.5 22.5 0 0 0 182.5 121 H 181.5 A 8.5 8.5 0 0 1 181.5 104 H 182.5 A 8.5 8.5 0 0 1 191 112.5 Z"/>
-  </g>
+  <title id="title">MyCCS splash mark</title>
+  <g fill="#0B2E59" transform="translate(48.640 48.640) scale(0.6200)"><path d="M50 28H98A22 22 0 0 1 120 50V64H86A10 10 0 0 0 86 84H120V98A22 22 0 0 1 98 120H50A22 22 0 0 1 28 98V50A22 22 0 0 1 50 28Z"/><path d="M158 28H206A22 22 0 0 1 228 50V64H194A10 10 0 0 0 194 84H228V98A22 22 0 0 1 206 120H158A22 22 0 0 1 136 98V50A22 22 0 0 1 158 28Z"/><path d="M50 136H109.67A20 20 0 0 0 146.33 136H206A22 22 0 0 1 227.9 156H114A8 8 0 0 0 114 172H228V206A22 22 0 0 1 206 228H50A22 22 0 0 1 28.1 208H142A8 8 0 0 0 142 192H28V158A22 22 0 0 1 50 136Z"/><circle cx="128" cy="128" r="12"/></g>
 </svg>

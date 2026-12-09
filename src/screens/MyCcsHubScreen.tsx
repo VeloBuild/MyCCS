@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
   StyleSheet,
   Text,
   View,
@@ -18,8 +19,7 @@ import {
   SettingsIcon,
   ShieldIcon,
 } from '../components/AppIcons';
-import { AnimatedPressable } from '../components/MotionPrimitives';
-import { MorphingCurvedHeroHeader } from '../components/UiPrimitives';
+import { AnimatedPressable, ErrorShakeView } from '../components/MotionPrimitives';
 import type {
   Announcement,
   AnnouncementCreateInput,
@@ -44,7 +44,8 @@ import { AnnouncementsFeedView } from '../components/AnnouncementsFeedView';
 import { CertificationsAndKeysView } from '../components/CertificationsAndKeysView';
 import { DepartmentAboutView } from '../components/DepartmentAboutView';
 import { EventsAndAttendanceView } from '../components/EventsAndAttendanceView';
-import { IdentityCard, ProfileHeroContent } from '../components/IdentityCard';
+import { FloatingBottomNav } from '../components/FloatingBottomNav';
+import { IdentityCard } from '../components/IdentityCard';
 import { NotificationBellButton } from '../components/NotificationBellButton';
 import { NotificationsScreen } from '../components/NotificationsScreen';
 import { OfficerQrScannerView } from '../components/OfficerQrScannerView';
@@ -63,6 +64,7 @@ import {
 } from '../services/announcementActions';
 import type { AuthSupabaseClient } from '../services/auth';
 import { useAppPreferences } from '../theme/appPreferences';
+import { useSafeInsets } from '../theme/safeArea';
 import { formatUserFacingError } from '../utils/userFacingError';
 import {
   getClientSupabaseConfig,
@@ -103,6 +105,11 @@ import {
   CCS_CREST_SIZES,
   CCS_CREST_SPACING,
   CCS_CREST_TYPOGRAPHY,
+  M3_ELEVATION,
+  M3_SHAPE,
+  M3_SIZES,
+  M3_STATE_LAYERS,
+  M3_TYPOGRAPHY,
 } from '../theme/ccsCrest';
 
 export interface MyCcsHubScreenProps {
@@ -159,17 +166,17 @@ function getInitial(fullName: string): string {
 function renderTabIcon(tabId: HubTabId, color: string) {
   switch (tabId) {
     case 'feed':
-      return <HomeIcon size={20} color={color} />;
+      return <HomeIcon size={22} color={color} />;
     case 'department':
-      return <ShieldIcon size={20} color={color} />;
+      return <ShieldIcon size={22} color={color} />;
     case 'orgs':
-      return <OrgsIcon size={20} color={color} />;
+      return <OrgsIcon size={22} color={color} />;
     case 'events':
-      return <EventsIcon size={20} color={color} />;
+      return <EventsIcon size={22} color={color} />;
     case 'keys':
-      return <CertsIcon size={20} color={color} />;
+      return <CertsIcon size={22} color={color} />;
     case 'identity':
-      return <PersonIcon size={20} color={color} />;
+      return <PersonIcon size={22} color={color} />;
   }
 }
 
@@ -376,15 +383,9 @@ export function MyCcsHubScreen({
   const [overlayView, setOverlayView] = useState<
     'none' | 'notifications' | 'settings'
   >('none');
-  const [identityCollapsed, setIdentityCollapsed] = useState(false);
-
-  useEffect(() => {
-    if (route.tab !== 'identity') {
-      setIdentityCollapsed(false);
-    }
-  }, [route.tab]);
 
   const { colors, isDark, reduceMotion } = useAppPreferences();
+  const safeInsets = useSafeInsets();
   const { activeToast, triggerUndoableAction, undo, dismiss } =
     useUndoableActions();
 
@@ -816,7 +817,11 @@ export function MyCcsHubScreen({
     } catch (err) {
       if (mountedRef.current && hubScopeKeyRef.current === capturedScopeKey) {
         setHubError(
-          err instanceof Error ? err.message : 'Failed to load MyCCS hub data.'
+          formatUserFacingError(
+            err,
+            'We could not refresh your feed right now. Pull down to try again.',
+            'hub-refresh'
+          )
         );
       }
     } finally {
@@ -1623,6 +1628,79 @@ export function MyCcsHubScreen({
     }
   };
 
+  /**
+   * Android system back (button and predictive gesture) walks the same
+   * hierarchy as the on-screen back affordances: overlay -> sub-view ->
+   * parent view -> Home tab, and only leaves the app from Home.
+   */
+  const handleSystemBackRef = useRef<() => boolean>(() => false);
+  handleSystemBackRef.current = () => {
+    if (overlayView !== 'none') {
+      setOverlayView('none');
+      return true;
+    }
+    switch (route.tab) {
+      case 'feed':
+        return false;
+      case 'department':
+        setRoute(
+          route.mode === 'edit'
+            ? { tab: 'department', mode: 'view' }
+            : { tab: 'orgs', view: { kind: 'directory' } }
+        );
+        return true;
+      case 'orgs':
+        if (route.view.kind === 'detail') {
+          setRoute(
+            route.view.panel !== 'posts'
+              ? {
+                  tab: 'orgs',
+                  view: {
+                    kind: 'detail',
+                    orgId: route.view.orgId,
+                    panel: 'posts',
+                  },
+                }
+              : { tab: 'orgs', view: { kind: 'directory' } }
+          );
+          return true;
+        }
+        setRoute({ tab: 'feed' });
+        return true;
+      case 'events':
+        switch (route.view.kind) {
+          case 'scanner':
+          case 'edit':
+            setRoute({
+              tab: 'events',
+              view: { kind: 'detail', eventId: route.view.eventId },
+            });
+            return true;
+          case 'detail':
+          case 'create':
+            setRoute({ tab: 'events', view: { kind: 'list' } });
+            return true;
+          case 'list':
+            setRoute({ tab: 'feed' });
+            return true;
+        }
+        return true;
+      case 'keys':
+      case 'identity':
+        setRoute({ tab: 'feed' });
+        return true;
+    }
+    return false;
+  };
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener(
+      'hardwareBackPress',
+      () => handleSystemBackRef.current()
+    );
+    return () => subscription.remove();
+  }, []);
+
   const renderBody = () => {
     if (overlayView === 'notifications') {
       return (
@@ -1676,9 +1754,8 @@ export function MyCcsHubScreen({
             unreadAlerts: unreadAlertsCount,
           }}
           onNavigateTab={(tab) => handleSelectTab(tab)}
+          onOpenNotifications={() => setOverlayView('notifications')}
           onOpenSettings={() => setOverlayView('settings')}
-          hideHeader
-          onCollapseChange={setIdentityCollapsed}
         />
       );
     }
@@ -1750,9 +1827,11 @@ export function MyCcsHubScreen({
               canFetchOrgPosts;
             const orgPostsError =
               selectedOrg.id === activeOrgId && orgPostsQuery.error
-                ? orgPostsQuery.error instanceof Error
-                  ? orgPostsQuery.error.message
-                  : 'Failed to load organization announcements.'
+                ? formatUserFacingError(
+                    orgPostsQuery.error,
+                    'We could not load organization announcements. Pull down to refresh.',
+                    'org-posts'
+                  )
                 : null;
             return (
               <OrgDetailView
@@ -1790,6 +1869,9 @@ export function MyCcsHubScreen({
                     tab: 'orgs',
                     view: { kind: 'detail', orgId, panel: 'posts' },
                   })
+                }
+                onOpenEvents={() =>
+                  setRoute({ tab: 'events', view: { kind: 'list' } })
                 }
                 onChangePanel={(panel) =>
                   setRoute({
@@ -1968,12 +2050,24 @@ export function MyCcsHubScreen({
         : getHeaderTitle(route);
 
   const isOverlayOpen = overlayView !== 'none';
+  const isOrgDetail =
+    !isOverlayOpen &&
+    route.tab === 'orgs' &&
+    route.view.kind === 'detail' &&
+    Boolean(findOrganizationById(organizations, route.view.orgId));
   const statusBarStyle =
-    isScannerDarkMode || !isOverlayOpen || isDark ? 'light' : 'dark';
+    isScannerDarkMode ||
+    isOrgDetail ||
+    (route.tab === 'identity' && !isOverlayOpen) ||
+    isDark
+      ? 'light'
+      : 'dark';
   const hubQueryErrorMessage = hubSnapshotQuery.error
-    ? hubSnapshotQuery.error instanceof Error
-      ? hubSnapshotQuery.error.message
-      : 'Failed to load MyCCS hub data.'
+    ? formatUserFacingError(
+        hubSnapshotQuery.error,
+        'We could not load your MyCCS feed right now. Pull down to refresh.',
+        'hub-snapshot'
+      )
     : null;
   const effectiveHubError = hubError ?? hubQueryErrorMessage;
 
@@ -1982,8 +2076,9 @@ export function MyCcsHubScreen({
       style={[
         styles.screen,
         { backgroundColor: colors.crestCanvas },
-        isScannerDarkMode && styles.screenDark,
-        isOverlayOpen && { paddingTop: CCS_CREST_SAFE_AREA.top },
+        isScannerDarkMode && [styles.screenDark, { paddingTop: safeInsets.top }],
+        isOverlayOpen && { paddingTop: safeInsets.top },
+        { paddingLeft: safeInsets.left, paddingRight: safeInsets.right },
       ]}
       testID="myccs-hub-screen"
     >
@@ -1991,7 +2086,7 @@ export function MyCcsHubScreen({
       {isScannerDarkMode ? (
         <View style={styles.topBarDark}>
           <View style={styles.brandRow}>
-            <CcsCrestMark size={34} />
+            <CcsCrestMark size={34} tone="onDark" />
             <View>
               <Text style={styles.brandTitleDark}>MyCCS</Text>
               <Text style={styles.sectionSubtitleDark}>
@@ -2000,110 +2095,93 @@ export function MyCcsHubScreen({
             </View>
           </View>
         </View>
-      ) : isOverlayOpen ? null : (
-        <MorphingCurvedHeroHeader
-          expanded={route.tab === 'identity' && !identityCollapsed}
-          compactContent={
-            route.tab === 'identity' ? (
-              <View style={styles.heroHeaderRow}>
-                <View style={styles.heroTitleCol}>
-                  <Text
-                    style={styles.heroHeadline}
-                    numberOfLines={1}
-                    testID="profile-compact-name"
-                  >
-                    {profile.fullName}
-                  </Text>
-                </View>
+      ) : isOverlayOpen || isOrgDetail || route.tab === 'identity' ? null : (
+        <View
+          style={[
+            styles.editorialTopBar,
+            { paddingTop: safeInsets.top + CCS_CREST_SPACING.md },
+          ]}
+        >
+          <View style={styles.heroHeaderRow}>
+            <View style={styles.heroTitleCol}>
+              <Text
+                style={[
+                  styles.editorialSubtitle,
+                  { color: colors.inkSecondary },
+                ]}
+                numberOfLines={1}
+              >
+                {`Hello, ${firstName}`}
+              </Text>
+              <Text
+                style={[styles.editorialGreeting, { color: colors.inkPrimary }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+                accessibilityRole="header"
+              >
+                {activeHeaderTitle}
+              </Text>
+            </View>
 
-                <View style={styles.heroActions}>
-                  <NotificationBellButton
-                    unreadCount={unreadAlertsCount}
-                    active={false}
-                    variant="hero"
-                    onPress={() => setOverlayView('notifications')}
-                    testID="header-notifications-bell"
-                  />
-                  <AnimatedPressable
-                    style={({ pressed }) => [
-                      styles.heroIconButton,
-                      pressed && styles.buttonPressed,
-                    ]}
-                    onPress={() => setOverlayView('settings')}
-                    accessibilityRole="button"
-                    accessibilityLabel="Open settings"
-                    testID="header-settings-button"
-                  >
-                    <SettingsIcon
-                      size={18}
-                      color={CCS_CREST_COLORS.paperWhite}
-                    />
-                  </AnimatedPressable>
-                </View>
-              </View>
-            ) : (
-              <View style={styles.heroHeaderRow}>
-                <View style={styles.heroTitleCol}>
-                  <Text style={styles.heroGreeting}>{`Hi, ${firstName}`}</Text>
-                  <Text style={styles.heroHeadline}>{activeHeaderTitle}</Text>
-                </View>
-
-                <View style={styles.heroActions}>
-                  <NotificationBellButton
-                    unreadCount={unreadAlertsCount}
-                    active={false}
-                    variant="hero"
-                    onPress={() => setOverlayView('notifications')}
-                    testID="header-notifications-bell"
-                  />
-                  <AnimatedPressable
-                    style={({ pressed }) => [
-                      styles.heroIconButton,
-                      pressed && styles.buttonPressed,
-                    ]}
-                    onPress={() => setOverlayView('settings')}
-                    accessibilityRole="button"
-                    accessibilityLabel="Open settings"
-                    testID="header-settings-button"
-                  >
-                    <SettingsIcon
-                      size={18}
-                      color={CCS_CREST_COLORS.paperWhite}
-                    />
-                  </AnimatedPressable>
-                  <AnimatedPressable
-                    style={({ pressed }) => [
-                      styles.heroAvatarButton,
-                      pressed && styles.buttonPressed,
-                    ]}
-                    onPress={() => handleSelectTab('identity')}
-                    accessibilityRole="button"
-                    accessibilityLabel="Open profile and QR pass"
-                  >
-                    <Text style={styles.heroAvatarText}>{userInitial}</Text>
-                  </AnimatedPressable>
-                </View>
-              </View>
-            )
-          }
-          expandedContent={
-            <ProfileHeroContent
-              profile={profile}
-              onUpdateProfileName={onUpdateProfileName}
-            />
-          }
-        />
+            <View style={styles.heroActions}>
+              <NotificationBellButton
+                unreadCount={unreadAlertsCount}
+                active={false}
+                variant="surface"
+                onPress={() => setOverlayView('notifications')}
+                testID="header-notifications-bell"
+              />
+              <AnimatedPressable
+                style={({ pressed }) => [
+                  styles.surfaceCircleButton,
+                  {
+                    backgroundColor: colors.paperWhite,
+                    borderColor: colors.crestRule,
+                  },
+                  pressed && styles.buttonPressed,
+                ]}
+                haptic="selection"
+                onPress={() => setOverlayView('settings')}
+                accessibilityRole="button"
+                accessibilityLabel="Open settings"
+                accessibilityHint="Opens appearance, accessibility, and account security settings"
+                testID="header-settings-button"
+              >
+                <SettingsIcon size={18} color={colors.inkPrimary} />
+              </AnimatedPressable>
+              <AnimatedPressable
+                style={({ pressed }) => [
+                  styles.surfaceAvatarButton,
+                  { backgroundColor: colors.crestNavy },
+                  pressed && styles.buttonPressed,
+                ]}
+                haptic="selection"
+                onPress={() => handleSelectTab('identity')}
+                accessibilityRole="button"
+                accessibilityLabel="Open profile and QR pass"
+                accessibilityHint="Opens your digital student ID and attendance QR pass"
+              >
+                <Text style={styles.heroAvatarText}>{userInitial}</Text>
+              </AnimatedPressable>
+            </View>
+          </View>
+        </View>
       )}
 
       {effectiveHubError && route.tab !== 'identity' ? (
-        <View
-          style={styles.errorBanner}
-          accessibilityRole="alert"
-          accessibilityLiveRegion="polite"
-          testID="hub-error-banner"
-        >
-          <Text style={styles.errorBannerText}>{effectiveHubError}</Text>
-        </View>
+        <ErrorShakeView triggerKey={effectiveHubError}>
+          <View
+            style={styles.errorBanner}
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            testID="hub-error-banner"
+          >
+            <Text style={styles.errorBannerText} selectable>
+              {effectiveHubError}
+            </Text>
+          </View>
+        </ErrorShakeView>
       ) : null}
 
       <View style={styles.body}>{renderBody()}</View>
@@ -2112,95 +2190,51 @@ export function MyCcsHubScreen({
         toast={activeToast}
         onUndo={undo}
         onDismiss={dismiss}
-        bottomOffset={CCS_CREST_SIZES.bottomNavHeight + CCS_CREST_SAFE_AREA.bottom + 12}
+        bottomOffset={M3_SIZES.navBarHeight + safeInsets.bottom + 12}
         isDark={effectiveDarkChrome}
       />
 
-      <View
-        style={[
-          styles.bottomNav,
-          effectiveDarkChrome && styles.bottomNavDark,
-          isDark &&
-            !isScannerDarkMode && {
-              backgroundColor: colors.paperWhite,
-              borderTopColor: colors.crestRule,
-            },
-        ]}
-        accessibilityRole="tablist"
-        testID="hub-bottom-nav"
-      >
-        {TAB_ITEMS.map((item) => {
-          const isActive =
-            overlayView === 'none' &&
-            (route.tab === item.id ||
-              (item.id === 'orgs' && route.tab === 'department'));
-          const unreadSuffix =
-            item.id === 'keys' && unreadAlertsCount > 0
-              ? `, ${unreadAlertsCount} unread alerts`
-              : '';
-          const iconColor = isActive
-            ? effectiveDarkChrome
-              ? CCS_CREST_COLORS.scannerBeam
-              : CCS_CREST_COLORS.circuitBlue
-            : effectiveDarkChrome
-              ? CCS_CREST_COLORS.darkInkMuted
-              : CCS_CREST_COLORS.inkMuted;
-          return (
-            <AnimatedPressable
-              key={item.id}
-              containerStyle={styles.tabSlot}
-              scaleTo={0.94}
-              style={({ pressed }) => [
-                styles.tabButton,
-                pressed && styles.tabButtonPressed,
-              ]}
-              onPress={() => handleSelectTab(item.id)}
-              accessibilityRole="tab"
-              accessibilityLabel={`${item.label}${unreadSuffix}`}
-              accessibilityState={{ selected: isActive }}
-              testID={`tab-${item.id}`}
-            >
-              <View
-                style={[
-                  styles.tabIconPill,
-                  {
-                    backgroundColor: isActive
-                      ? effectiveDarkChrome
-                        ? 'rgba(56, 189, 248, 0.16)'
-                        : CCS_CREST_COLORS.circuitTint
-                      : 'transparent',
-                  },
-                ]}
-              >
-                {renderTabIcon(item.id, iconColor)}
-                {item.id === 'keys' && unreadAlertsCount > 0 ? (
-                  <View
-                    style={styles.tabUnreadBadge}
-                    testID="tab-keys-unread-badge"
-                  >
-                    <Text style={styles.tabUnreadBadgeText}>
-                      {unreadAlertsCount}
-                    </Text>
-                  </View>
-                ) : null}
-              </View>
-              <Text
-                style={[
-                  styles.tabLabel,
-                  effectiveDarkChrome && styles.tabLabelDark,
-                  isActive &&
-                    (effectiveDarkChrome
-                      ? styles.tabLabelActiveDark
-                      : styles.tabLabelActive),
-                ]}
-                numberOfLines={1}
-              >
-                {item.label}
-              </Text>
-            </AnimatedPressable>
-          );
-        })}
-      </View>
+      <FloatingBottomNav
+        items={TAB_ITEMS}
+        activeId={
+          overlayView !== 'none'
+            ? null
+            : route.tab === 'department'
+              ? 'orgs'
+              : route.tab
+        }
+        onSelect={handleSelectTab}
+        renderIcon={renderTabIcon}
+        bottomInset={safeInsets.bottom}
+        barBackgroundColor={
+          effectiveDarkChrome
+            ? CCS_CREST_COLORS.auditoriumElevated
+            : colors.paperWhite
+        }
+        barBorderColor={
+          effectiveDarkChrome
+            ? CCS_CREST_COLORS.auditoriumBorder
+            : colors.crestRule
+        }
+        activeContentColor={
+          effectiveDarkChrome
+            ? CCS_CREST_COLORS.auditoriumNavy
+            : CCS_CREST_COLORS.paperWhite
+        }
+        activeHighlightColor={
+          effectiveDarkChrome
+            ? CCS_CREST_COLORS.paperWhite
+            : colors.crestNavy
+        }
+        inactiveContentColor={
+          effectiveDarkChrome
+            ? 'rgba(255, 255, 255, 0.84)'
+            : colors.inkSecondary
+        }
+        reduceMotion={reduceMotion}
+        unreadBadgeTabId="keys"
+        unreadCount={unreadAlertsCount}
+      />
     </View>
   );
 }
@@ -2213,6 +2247,43 @@ const styles = StyleSheet.create({
   screenDark: {
     backgroundColor: CCS_CREST_COLORS.auditoriumNavy,
     paddingTop: CCS_CREST_SAFE_AREA.top,
+  },
+  editorialTopBar: {
+    width: '100%',
+    maxWidth: CCS_CREST_SIZES.maxContentWidth,
+    alignSelf: 'center',
+    paddingTop: CCS_CREST_SAFE_AREA.top + CCS_CREST_SPACING.md,
+    paddingHorizontal: CCS_CREST_SPACING.xl,
+    paddingBottom: CCS_CREST_SPACING.md,
+  },
+  editorialGreeting: {
+    ...M3_TYPOGRAPHY.headlineSmall,
+    fontSize: 26,
+    lineHeight: 32,
+    fontWeight: '800',
+    letterSpacing: -0.5,
+  },
+  editorialSubtitle: {
+    ...M3_TYPOGRAPHY.bodyMedium,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+    letterSpacing: 0.2,
+  },
+  surfaceCircleButton: {
+    minWidth: CCS_CREST_SIZES.minTouchHeight,
+    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    borderRadius: M3_SHAPE.full,
+    borderWidth: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  surfaceAvatarButton: {
+    minWidth: CCS_CREST_SIZES.minTouchHeight,
+    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    borderRadius: M3_SHAPE.full,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   heroHeaderRow: {
     flexDirection: 'row',
@@ -2243,7 +2314,7 @@ const styles = StyleSheet.create({
   heroRefreshButton: {
     backgroundColor: CCS_CREST_COLORS.heroFrostBg,
     borderColor: CCS_CREST_COLORS.heroFrostBorder,
-    borderWidth: 1,
+    borderWidth: 0,
     borderRadius: CCS_CREST_RADII.pill,
     minHeight: 40,
     paddingHorizontal: CCS_CREST_SPACING.md,
@@ -2259,22 +2330,17 @@ const styles = StyleSheet.create({
     minHeight: CCS_CREST_SIZES.minTouchHeight,
     borderRadius: CCS_CREST_RADII.pill,
     backgroundColor: CCS_CREST_COLORS.heroFrostBg,
-    borderWidth: 1.25,
-    borderColor: CCS_CREST_COLORS.heroFrostBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   heroIconButtonActive: {
     backgroundColor: 'rgba(255, 255, 255, 0.28)',
-    borderColor: CCS_CREST_COLORS.paperWhite,
   },
   heroAvatarButton: {
     minWidth: CCS_CREST_SIZES.minTouchHeight,
     minHeight: CCS_CREST_SIZES.minTouchHeight,
     borderRadius: CCS_CREST_RADII.pill,
     backgroundColor: CCS_CREST_COLORS.heroFrostBg,
-    borderWidth: 1.25,
-    borderColor: CCS_CREST_COLORS.heroFrostBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2316,7 +2382,7 @@ const styles = StyleSheet.create({
   refreshButtonDark: {
     backgroundColor: CCS_CREST_COLORS.auditoriumElevated,
     borderColor: CCS_CREST_COLORS.auditoriumBorder,
-    borderWidth: 1,
+    borderWidth: 0,
     borderRadius: CCS_CREST_RADII.pill,
     minHeight: 40,
     paddingHorizontal: CCS_CREST_SPACING.md,
@@ -2336,7 +2402,7 @@ const styles = StyleSheet.create({
   errorBanner: {
     backgroundColor: CCS_CREST_COLORS.absentCrimsonSoft,
     borderColor: CCS_CREST_COLORS.absentCrimsonBorder,
-    borderWidth: 1,
+    borderWidth: 0,
     borderRadius: CCS_CREST_RADII.md,
     marginHorizontal: CCS_CREST_SPACING.xl,
     marginTop: CCS_CREST_SPACING.md,
@@ -2362,76 +2428,5 @@ const styles = StyleSheet.create({
     color: CCS_CREST_COLORS.inkSecondary,
     fontSize: 14,
     fontWeight: '600',
-  },
-  bottomNav: {
-    minHeight: CCS_CREST_SIZES.bottomNavHeight + CCS_CREST_SAFE_AREA.bottom,
-    backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderTopWidth: 1,
-    borderTopColor: CCS_CREST_COLORS.crestRule,
-    flexDirection: 'row',
-    paddingHorizontal: 10,
-    paddingTop: 8,
-    paddingBottom: CCS_CREST_SAFE_AREA.bottom + 6,
-    ...CCS_CREST_SHADOWS.bottomNav,
-  },
-  bottomNavDark: {
-    backgroundColor: CCS_CREST_COLORS.auditoriumNavy,
-    borderTopColor: CCS_CREST_COLORS.auditoriumBorder,
-  },
-  tabSlot: {
-    flex: 1,
-  },
-  tabButton: {
-    flex: 1,
-    minHeight: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-  },
-  tabButtonPressed: {
-    opacity: CCS_CREST_INTERACTION.pressedOpacity,
-  },
-  tabIconPill: {
-    position: 'relative',
-    width: 52,
-    height: 32,
-    borderRadius: 16,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tabLabel: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: CCS_CREST_COLORS.inkMuted,
-  },
-  tabLabelDark: {
-    color: CCS_CREST_COLORS.darkInkMuted,
-  },
-  tabLabelActive: {
-    color: CCS_CREST_COLORS.circuitBlue,
-    fontWeight: '700',
-  },
-  tabLabelActiveDark: {
-    color: CCS_CREST_COLORS.scannerBeam,
-    fontWeight: '700',
-  },
-  tabUnreadBadge: {
-    position: 'absolute',
-    top: -2,
-    right: 2,
-    backgroundColor: CCS_CREST_COLORS.absentCrimson,
-    borderRadius: CCS_CREST_RADII.pill,
-    minWidth: 16,
-    height: 16,
-    paddingHorizontal: 4,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tabUnreadBadgeText: {
-    color: CCS_CREST_COLORS.paperWhite,
-    fontSize: 9.5,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
   },
 });

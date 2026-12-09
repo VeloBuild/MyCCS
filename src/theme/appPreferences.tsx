@@ -17,6 +17,151 @@ export type FontScaleOption = 'default' | 'large' | 'extra_large';
 
 export type CcsCrestPalette = Record<keyof typeof CCS_CREST_COLORS, string>;
 
+/**
+ * Google Material Design 3 (M3) semantic color roles derived strictly from
+ * the preserved CCS Crest color themes (Light, Dark, and High Contrast).
+ */
+export interface M3ColorScheme {
+  primary: string;
+  onPrimary: string;
+  primaryContainer: string;
+  onPrimaryContainer: string;
+  secondary: string;
+  onSecondary: string;
+  secondaryContainer: string;
+  onSecondaryContainer: string;
+  tertiary: string;
+  onTertiary: string;
+  tertiaryContainer: string;
+  onTertiaryContainer: string;
+  error: string;
+  onError: string;
+  errorContainer: string;
+  onErrorContainer: string;
+  surface: string;
+  onSurface: string;
+  surfaceVariant: string;
+  onSurfaceVariant: string;
+  surfaceContainerLowest: string;
+  surfaceContainerLow: string;
+  surfaceContainer: string;
+  surfaceContainerHigh: string;
+  surfaceContainerHighest: string;
+  outline: string;
+  outlineVariant: string;
+  inverseSurface: string;
+  inverseOnSurface: string;
+  inversePrimary: string;
+  scrim: string;
+  shadow: string;
+  // Semantic status extensions (ISO-strict CCS Crest hues)
+  success: string;
+  onSuccess: string;
+  successContainer: string;
+  onSuccessContainer: string;
+  warning: string;
+  onWarning: string;
+  warningContainer: string;
+  onWarningContainer: string;
+}
+
+/**
+ * Maps a resolved CCS Crest palette (light, dark, or high contrast) onto
+ * official Material Design 3 semantic color roles without altering any brand hex.
+ */
+export function getM3ColorScheme(
+  palette: CcsCrestPalette,
+  isDark: boolean
+): M3ColorScheme {
+  if (isDark) {
+    return {
+      primary: palette.circuitBlue,
+      onPrimary: palette.auditoriumNavy,
+      primaryContainer: palette.crestNavy,
+      onPrimaryContainer: palette.darkInk,
+      secondary: palette.shieldCyan,
+      onSecondary: palette.auditoriumNavy,
+      secondaryContainer: palette.circuitTint,
+      onSecondaryContainer: palette.darkInk,
+      tertiary: palette.laurelGold,
+      onTertiary: palette.auditoriumNavy,
+      tertiaryContainer: palette.laurelGoldSoft,
+      onTertiaryContainer: palette.laurelGoldInk,
+      error: palette.absentCrimson,
+      onError: palette.auditoriumNavy,
+      errorContainer: palette.absentCrimsonSoft,
+      onErrorContainer: palette.absentCrimson,
+      surface: palette.crestCanvas,
+      onSurface: palette.inkPrimary,
+      surfaceVariant: palette.slateWell,
+      onSurfaceVariant: palette.inkSecondary,
+      surfaceContainerLowest: palette.auditoriumNavy,
+      surfaceContainerLow: palette.inputBg,
+      surfaceContainer: palette.paperWhite,
+      surfaceContainerHigh: palette.slateWell,
+      surfaceContainerHighest: palette.studioBlue,
+      outline: palette.crestRuleStrong,
+      outlineVariant: palette.crestRule,
+      inverseSurface: CCS_CREST_COLORS.crestCanvas,
+      inverseOnSurface: CCS_CREST_COLORS.inkPrimary,
+      inversePrimary: CCS_CREST_COLORS.circuitBlue,
+      scrim: 'rgba(5, 14, 28, 0.64)',
+      shadow: '#050E1C',
+      success: palette.presentEmerald,
+      onSuccess: palette.auditoriumNavy,
+      successContainer: palette.presentEmeraldSoft,
+      onSuccessContainer: palette.presentEmerald,
+      warning: palette.laurelGold,
+      onWarning: palette.auditoriumNavy,
+      warningContainer: palette.laurelGoldSoft,
+      onWarningContainer: palette.laurelGoldInk,
+    };
+  }
+
+  return {
+    primary: palette.crestNavy,
+    onPrimary: palette.paperWhite,
+    primaryContainer: palette.circuitTint,
+    onPrimaryContainer: palette.crestNavy,
+    secondary: palette.circuitBlue,
+    onSecondary: palette.paperWhite,
+    secondaryContainer: palette.circuitTint,
+    onSecondaryContainer: palette.crestNavy,
+    tertiary: palette.laurelGold,
+    onTertiary: palette.inkPrimary,
+    tertiaryContainer: palette.laurelGoldSoft,
+    onTertiaryContainer: palette.laurelGoldInk,
+    error: palette.absentCrimson,
+    onError: palette.paperWhite,
+    errorContainer: palette.absentCrimsonSoft,
+    onErrorContainer: palette.absentCrimson,
+    surface: palette.crestCanvas,
+    onSurface: palette.inkPrimary,
+    surfaceVariant: palette.slateWell,
+    onSurfaceVariant: palette.inkSecondary,
+    surfaceContainerLowest: palette.paperWhite,
+    surfaceContainerLow: palette.inputBg,
+    surfaceContainer: palette.crestCanvas,
+    surfaceContainerHigh: palette.slateWell,
+    surfaceContainerHighest: palette.studioBlue,
+    outline: palette.crestRuleStrong,
+    outlineVariant: palette.crestRule,
+    inverseSurface: palette.crestNavy,
+    inverseOnSurface: palette.paperWhite,
+    inversePrimary: palette.laurelGoldWeave,
+    scrim: 'rgba(11, 25, 44, 0.42)',
+    shadow: '#0B2E59',
+    success: palette.presentEmerald,
+    onSuccess: palette.paperWhite,
+    successContainer: palette.presentEmeraldSoft,
+    onSuccessContainer: palette.presentEmerald,
+    warning: palette.laurelGoldInk,
+    onWarning: palette.paperWhite,
+    warningContainer: palette.laurelGoldSoft,
+    onWarningContainer: palette.laurelGoldInk,
+  };
+}
+
 export const FONT_SCALE_MULTIPLIER: Record<FontScaleOption, number> = {
   default: 1,
   large: 1.15,
@@ -220,12 +365,15 @@ export interface AppPreferencesContextValue {
   highContrast: boolean;
   reduceMotion: boolean;
   colors: CcsCrestPalette;
+  m3: M3ColorScheme;
   isHydrated: boolean;
   setThemeMode: (mode: ThemePreference) => void;
   setFontScale: (scale: FontScaleOption) => void;
   setHighContrast: (enabled: boolean) => void;
   setReduceMotion: (enabled: boolean) => void;
 }
+
+const DEFAULT_LIGHT_COLORS = getThemeColors(false, false);
 
 const DEFAULT_CONTEXT_VALUE: AppPreferencesContextValue = {
   themeMode: DEFAULT_PREFERENCES.themeMode,
@@ -234,7 +382,8 @@ const DEFAULT_CONTEXT_VALUE: AppPreferencesContextValue = {
   fontMultiplier: FONT_SCALE_MULTIPLIER.default,
   highContrast: DEFAULT_PREFERENCES.highContrast,
   reduceMotion: DEFAULT_PREFERENCES.reduceMotion,
-  colors: getThemeColors(false, false),
+  colors: DEFAULT_LIGHT_COLORS,
+  m3: getM3ColorScheme(DEFAULT_LIGHT_COLORS, false),
   isHydrated: true,
   setThemeMode: () => {},
   setFontScale: () => {},
@@ -374,6 +523,8 @@ export function AppPreferencesProvider({
     [isDark, prefs.highContrast]
   );
 
+  const m3 = useMemo(() => getM3ColorScheme(colors, isDark), [colors, isDark]);
+
   const fontMultiplier = FONT_SCALE_MULTIPLIER[prefs.fontScale];
 
   const value = useMemo<AppPreferencesContextValue>(
@@ -385,6 +536,7 @@ export function AppPreferencesProvider({
       highContrast: prefs.highContrast,
       reduceMotion: prefs.reduceMotion,
       colors,
+      m3,
       isHydrated,
       setThemeMode,
       setFontScale,
@@ -399,6 +551,7 @@ export function AppPreferencesProvider({
       prefs.highContrast,
       prefs.reduceMotion,
       colors,
+      m3,
       isHydrated,
       setThemeMode,
       setFontScale,

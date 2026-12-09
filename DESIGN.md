@@ -69,12 +69,14 @@ typography:
     lineHeight: 1.35
     letterSpacing: "0.04em"
 rounded:
-  sm: "10px"
-  md: "14px"
-  lg: "20px"
-  xl: "24px"
+  none: "0px"
+  xs: "4px"
+  sm: "8px"
+  md: "12px"
+  lg: "16px"
+  xl: "28px"
   hero: "28px"
-  pill: "999px"
+  pill: "9999px"
 spacing:
   xs: "4px"
   sm: "8px"
@@ -86,30 +88,36 @@ components:
   button-primary:
     backgroundColor: "{colors.hero-blue}"
     textColor: "{colors.paper-white}"
-    rounded: "{rounded.md}"
-    padding: "0 16px"
-    height: "52px"
+    rounded: "{rounded.pill}"
+    padding: "0 24px"
+    height: "48px"
   button-primary-hover:
     backgroundColor: "{colors.hero-blue-deep}"
     textColor: "{colors.paper-white}"
   button-secondary:
-    backgroundColor: "{colors.paper-white}"
-    textColor: "{colors.ink-primary}"
-    rounded: "{rounded.md}"
-    padding: "0 16px"
-    height: "50px"
+    backgroundColor: "transparent"
+    textColor: "{colors.hero-blue}"
+    rounded: "{rounded.pill}"
+    padding: "0 24px"
+    height: "48px"
   button-dark:
     backgroundColor: "{colors.auditorium-navy}"
     textColor: "{colors.dark-ink}"
-    rounded: "{rounded.md}"
-    padding: "0 16px"
+    rounded: "{rounded.pill}"
+    padding: "0 24px"
     height: "48px"
   input-field:
     backgroundColor: "#F8FAFE"
     textColor: "{colors.ink-primary}"
     rounded: "{rounded.md}"
-    padding: "10px 12px"
-    height: "50px"
+    padding: "10px 16px"
+    height: "56px"
+  search-bar:
+    backgroundColor: "{colors.slate-well}"
+    textColor: "{colors.ink-primary}"
+    rounded: "{rounded.pill}"
+    padding: "0 16px"
+    height: "56px"
   passbook-sheet:
     backgroundColor: "{colors.paper-white}"
     textColor: "{colors.ink-primary}"
@@ -118,17 +126,24 @@ components:
   bottom-nav:
     backgroundColor: "{colors.paper-white}"
     textColor: "{colors.ink-muted}"
-    height: "68px"
-    padding: "8px 6px 6px"
+    height: "80px"
+    padding: "12px 8px 8px"
 ---
 
 # Design System: MyCCS
 
 ## Overview
 
-**Creative North Star: "CCS Crest & Elevated Campus Pass"** *(Official CCS Crest Palette + UX Laws)*
+**Creative North Star: "Flat Minimalist · Material Design 3 (M3) × CCS Crest"** *(Zero Drop Shadows + Solid Tonal Surfaces + Preserved CCS Crest Color Themes & Self-Hosted Fonts)*
 
-MyCCS pairs the official College of Information Technology and Computer Science (CCS) crest palette—Deep Crest Navy (`#0B2E59`), Circuit Royal Blue (`#0052CC`), Shield Cyan (`#0EA5E9`), and Laurel Gold (`#D4A500`)—over an ice-white daylight canvas (`#F6F9FD`) and soft-shadowed `#FFFFFF` elevated cards (`20–24px` radii), switching into glare-free Auditorium Navy (`#0B2545`) for offline QR door scanning. Profile ID Pass defaults to a lightweight 2D Digital Card with optional 3D Lanyard and full-screen presentation mode.
+MyCCS pairs **Flat Minimalist** visual discipline—zero drop shadows on resting surfaces, zero decorative gradients or background blobs, borderless tonal search bars and pill chips, generous whitespace, and crisp `1px` hairline dividers—with **Google Material Design 3 (M3)** token architecture while **preserving** the official CCS crest color themes (Light, Dark, High-Contrast, and Auditorium Navy `#0B2545`) and the self-hosted `Public Sans` + `JetBrains Mono` typography stack.
+
+### Material Design 3 (M3) × Flat Minimalist Token Mapping
+- **Color Roles (`getM3ColorScheme` / `--md-sys-color-*`):** `primary` (`#0B2E59` light / `#60A5FA` dark), `primaryContainer` (`#EBF3FF` / `#15335C`), `secondary` (`#0052CC` / `#38BDF8`), `secondaryContainer` (`#EBF3FF` / `#132C4F`), `tertiary` (`#D4A500` / `#FACC15`), `error` (`#B42318` / `#F87171`), and the 5-step flat tonal surface hierarchy (`surfaceContainerLowest` → `surfaceContainerHighest`).
+- **Shape Scale (`M3_SHAPE` / `--md-sys-shape-corner-*`):** `none` (`0`), `extraSmall` (`4dp`), `small` (`8dp`), `medium` (`12dp`), `large` (`16dp`), `extraLarge` (`28dp`), `full` (`9999dp`).
+- **Type Scale (`M3_TYPOGRAPHY`):** Full 15-role M3 scale (`displayLarge`..`labelSmall`) powered by self-hosted `Public Sans`, plus `dataMono` (`JetBrains Mono`) strictly for verifiable OTPs, QR tokens, keys, and clock offsets.
+- **Flat Elevation & State Layers (`M3_ELEVATION`, `M3_STATE_LAYERS`):** Levels `0`–`2` carry **zero drop shadow** (cards, buttons, segmented controls, nav bars, headers rely purely on tonal surface contrast + `1px` hairline rules); levels `3`–`5` reserve ultra-subtle shadows strictly for transient overlays; state layers (`hover: 0.08`, `focus/pressed: 0.10`, `dragged: 0.16`, `disabledContainer: 0.12`, `disabledContent: 0.38`).
+- **Motion (`M3_MOTION`):** Official M3 cubic-bezier curves (`standard`, `standardDecelerate`, `standardAccelerate`, `emphasized`, `emphasizedDecelerate`, `emphasizedAccelerate`) and duration scale (`short1: 50ms`..`long2: 500ms`).
 
 ### UX Laws Embedded Across Every Surface
 - **Jakob's Law:** Familiar mobile patterns — curved hero greetings with top-right profile avatar, icon-prefixed inputs with password visibility toggles, search fields on list screens, circular back buttons, 6-box standalone OTP verification (`Check your email`), right chevrons on navigable rows, and a bottom soft-rose Sign Out button.
@@ -209,25 +224,31 @@ Flat by default (`1px solid #DCE5F2` rules and tonal contrast). Shadows appear s
 ### Named Rules
 **The Flat Ledger Rule.** Standard lists, forms, announcements, and metric sheets carry zero drop shadow and zero nested cards—separate rows with `1px solid #DCE5F2` horizontal rules inside one container.
 
-## Shapes
+## Shapes (Flat Minimalist · Material Design 3 Scale)
 
-- **Buttons:** Full pill (`999px`, `44px` height)
-- **Inputs & choice tiles:** Rounded `12px` (`rounded.md`)
-- **Ruled sheets:** Rounded `18px` (`rounded.lg`)
-- **Stacked color-block hero decks:** Rounded `20px` (`rounded.deck`)
-- **Status badges & checkboxes:** Rounded `8px` (`rounded.sm`)
+- **Common Buttons, Search Bar, Segmented Controls, Filter Chips, Active Nav Indicator:** `M3_SHAPE.full` (`9999dp` full pill, borderless tonal fills)
+- **Hero Containers, Modal Sheets, Auth Card:** `M3_SHAPE.extraLarge` (`28dp`, solid flat fill, zero decorative blobs)
+- **Cards, Stat Strips, Banners, FABs:** `M3_SHAPE.large` (`16dp`) or `M3_SHAPE.medium` (`12dp`, flat tonal or `1px` hairline)
+- **Outlined Text Fields & Choice Tiles:** `M3_SHAPE.medium` (`12dp`)
+- **Snackbars & Status Badges:** `M3_SHAPE.medium` (`12dp`) / `M3_SHAPE.small` (`8dp`)
+- **Checkboxes & Compact Menus:** `M3_SHAPE.extraSmall` (`4dp`)
 
-## Components
+## Components (Material Design 3 Anatomy)
 
-### Buttons
-- **Shape:** Full pill (`999px`), `44px` minimum height.
-- **Primary:** Deep Crest Navy (`#0B2E59`) with white text, shifting to Circuit Royal Blue (`#0052CC`) on hover.
-- **Secondary:** Paper White (`#FFFFFF`) with `#0B192C` text and `1px solid #C2D1E5` border.
-- **Focus:** `2px solid #0052CC` outline with `2px` offset.
+### Buttons (`M3Button`)
+- **Variants:** `filled`, `tonal`, `outlined`, `text`, `elevated`.
+- **Shape:** Full pill (`9999dp`), `48dp` minimum touch height (`>=44pt` iOS / `>=48dp` Android).
+- **Filled:** `primary` (`#0B2E59` light / `#60A5FA` dark) with `onPrimary` text.
+- **Tonal:** `secondaryContainer` (`#EBF3FF` / `#132C4F`) with `onSecondaryContainer` text.
+- **Outlined:** Transparent fill with `1px solid outline` (`#C2D1E5` / `#335382`) and `primary` text.
+- **Focus:** `2px solid secondary` (`#0052CC`) outline with `2px` offset.
 
-### Navigation
-- **Category Tabs:** Horizontal underline tabs with `2.5px` Circuit Royal Blue (`#0052CC`) active indicator and `#0B2E59` active label.
-- **Bottom Tab Bar:** Fixed `64px` height, 5 equal columns, `1.8px`-stroke inline SVGs, active Circuit Royal Blue (`#0052CC`) icon + centered `26×3px` top bar.
+### Navigation (M3 Navigation Bar & Primary Tabs)
+- **Primary Tabs (Web Admin):** `48px` height with `3px` rounded-top `secondary` (`#0052CC`) active indicator pill and `primary` active label.
+- **M3 Bottom Navigation Bar (Mobile):** `80dp` height (+ safe area), 5 equal destinations, `64×32dp` full-pill active indicator (`secondaryContainer`), `22–24dp` icons, `M3_TYPOGRAPHY.labelMedium` (`12sp`).
+- **M3 Search Bar (`SearchField`):** `56dp` full-pill container in `surfaceContainerHigh`.
+- **M3 Snackbar (`UndoToast`):** `inverseSurface` container (`8dp` radius, level-3 elevation) with `inverseOnSurface` body text and `inversePrimary` / Laurel Gold action label.
+- **M3 Drag Handle (`IosSheetGrabber`):** Centered `32×4dp` pill in `onSurfaceVariant` at `40%` opacity.
 
 ### Stacked Crest Deck & Lanyard QR Badge
 - **Stacked Crest Deck:** Deep Crest Navy → Circuit Royal Blue card (`20px` radius) with offset Shield Cyan (`#0EA5E9`) and Laurel Gold (`#D4A500`) peek layers behind the top edge.

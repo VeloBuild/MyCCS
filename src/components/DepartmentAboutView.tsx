@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -21,10 +22,17 @@ import {
   formatManilaDate,
   normalizeDepartmentContacts,
 } from '../../shared/dept-org';
-import { BackIcon, MailIcon, MapPinIcon, ShieldIcon } from './AppIcons';
+import {
+  BackIcon,
+  ChevronIcon,
+  MailIcon,
+  MapPinIcon,
+  ShieldIcon,
+} from './AppIcons';
 import { AnimatedPressable } from './MotionPrimitives';
-import { buildRefreshControl } from './UiPrimitives';
+import { buildRefreshControl, MarkdownText } from './UiPrimitives';
 import { useAppPreferences } from '../theme/appPreferences';
+import { formatUserFacingError } from '../utils/userFacingError';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
@@ -264,7 +272,11 @@ function DepartmentEditForm({
         leadershipEntries = parseLeadershipLines(leadershipText);
       } catch (err) {
         setValidationError(
-          err instanceof Error ? err.message : 'Invalid leadership entries.'
+          formatUserFacingError(
+            err,
+            'Enter each leader as "Name | Role" on its own line.',
+            'department-leadership'
+          )
         );
         return;
       }
@@ -300,9 +312,11 @@ function DepartmentEditForm({
       } catch (err) {
         if (mountedRef.current) {
           setValidationError(
-            err instanceof Error
-              ? err.message
-              : 'Failed to create department info.'
+            formatUserFacingError(
+              err,
+              'We could not create the department page right now. Please check your details and try again.',
+              'department-create'
+            )
           );
         }
       } finally {
@@ -324,7 +338,11 @@ function DepartmentEditForm({
         parsedLeadership = parseLeadershipLines(leadershipText);
       } catch (err) {
         setValidationError(
-          err instanceof Error ? err.message : 'Invalid leadership entries.'
+          formatUserFacingError(
+            err,
+            'Enter each leader as "Name | Role" on its own line.',
+            'department-leadership'
+          )
         );
         return;
       }
@@ -387,7 +405,11 @@ function DepartmentEditForm({
     } catch (err) {
       if (mountedRef.current) {
         setValidationError(
-          err instanceof Error ? err.message : 'Failed to save department info.'
+          formatUserFacingError(
+            err,
+            'We could not save your department updates right now. Please try again.',
+            'department-save'
+          )
         );
       }
     } finally {
@@ -694,12 +716,12 @@ export function DepartmentAboutView({
             </View>
           </View>
 
-          <Text
-            style={[styles.bodyText, { color: colors.inkSecondary }]}
+          <MarkdownText
+            source={departmentInfo.about_markdown}
+            bodyStyle={[styles.bodyText, { color: colors.inkSecondary }]}
+            headingStyle={[styles.sectionHeading, { color: colors.inkPrimary }]}
             testID="department-about-body"
-          >
-            {departmentInfo.about_markdown}
-          </Text>
+          />
 
           {canEdit ? (
             <Pressable
@@ -804,24 +826,18 @@ export function DepartmentAboutView({
           ) : (
             <View style={styles.contactGrid}>
               {contacts.map((contact, index) => {
-                const isEmail = contact.label.toLowerCase().includes('email');
-                return (
-                  <View
-                    key={`${contact.label}-${index}`}
-                    style={[
-                      styles.contactTile,
-                      {
-                        backgroundColor: colors.inputBg,
-                        borderColor: colors.crestRule,
-                      },
-                    ]}
-                  >
+                const isEmail =
+                  contact.label.toLowerCase().includes('email') &&
+                  contact.value.includes('@');
+                const tileBody = (
+                  <>
                     <View
                       style={[
                         styles.contactIconTile,
                         { backgroundColor: colors.circuitTint },
                       ]}
                       accessibilityElementsHidden
+                      importantForAccessibility="no-hide-descendants"
                     >
                       {isEmail ? (
                         <MailIcon size={16} color={accentColor} />
@@ -838,12 +854,50 @@ export function DepartmentAboutView({
                       <Text
                         style={[
                           styles.contactValue,
-                          { color: colors.inkPrimary },
+                          { color: isEmail ? accentColor : colors.inkPrimary },
                         ]}
                       >
                         {contact.value}
                       </Text>
                     </View>
+                  </>
+                );
+                if (isEmail) {
+                  return (
+                    <Pressable
+                      key={`${contact.label}-${index}`}
+                      onPress={() => {
+                        void Linking.openURL(
+                          `mailto:${contact.value.trim()}`
+                        ).catch(() => undefined);
+                      }}
+                      accessibilityRole="link"
+                      accessibilityLabel={`Email ${contact.value}`}
+                      accessibilityHint="Opens your mail app"
+                      testID={`department-contact-${index}`}
+                      style={({ pressed }) => [
+                        styles.contactTile,
+                        {
+                          backgroundColor: colors.inputBg,
+                          borderColor: colors.crestRuleStrong,
+                        },
+                        pressed && styles.contactTilePressed,
+                      ]}
+                    >
+                      {tileBody}
+                      <ChevronIcon size={16} color={colors.inkMuted} />
+                    </Pressable>
+                  );
+                }
+                return (
+                  <View
+                    key={`${contact.label}-${index}`}
+                    accessible
+                    accessibilityLabel={`${contact.label}: ${contact.value}`}
+                    testID={`department-contact-${index}`}
+                    style={styles.contactRowStatic}
+                  >
+                    {tileBody}
                   </View>
                 );
               })}
@@ -859,7 +913,7 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: CCS_CREST_SPACING.xl,
     paddingTop: CCS_CREST_SPACING.lg,
-    paddingBottom: CCS_CREST_SPACING.xxxl,
+    paddingBottom: CCS_CREST_SIZES.floatingNavClearance,
   },
   innerColumn: {
     width: '100%',
@@ -879,7 +933,7 @@ const styles = StyleSheet.create({
   sheet: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderRadius: CCS_CREST_RADII.xl,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     padding: CCS_CREST_SPACING.xl,
     ...CCS_CREST_SHADOWS.card,
@@ -887,7 +941,7 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderRadius: CCS_CREST_RADII.xl,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     padding: CCS_CREST_SPACING.xl,
     gap: CCS_CREST_SPACING.md,
@@ -958,9 +1012,20 @@ const styles = StyleSheet.create({
     gap: CCS_CREST_SPACING.md,
     backgroundColor: CCS_CREST_COLORS.inputBg,
     borderRadius: CCS_CREST_RADII.md,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     padding: CCS_CREST_SPACING.md,
+    minHeight: 56,
+  },
+  contactTilePressed: {
+    opacity: 0.86,
+  },
+  contactRowStatic: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: CCS_CREST_SPACING.md,
+    paddingVertical: CCS_CREST_SPACING.sm,
+    paddingHorizontal: CCS_CREST_SPACING.md,
   },
   contactIconTile: {
     width: 38,
@@ -1047,7 +1112,7 @@ const styles = StyleSheet.create({
   secondaryButton: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderColor: CCS_CREST_COLORS.crestRuleStrong,
-    borderWidth: 1,
+    borderWidth: 0,
     borderRadius: CCS_CREST_RADII.md,
     minHeight: CCS_CREST_SIZES.inputHeight,
     paddingHorizontal: CCS_CREST_SPACING.lg,
@@ -1065,9 +1130,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     borderRadius: CCS_CREST_RADII.pill,
     backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRuleStrong,
-    minHeight: 40,
+    minHeight: 48,
     justifyContent: 'center',
   },
   backButtonRow: {

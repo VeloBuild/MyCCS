@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { formatUserFacingError } from '../../src/utils/userFacingError';
+import { formatWebAdminError } from '../../shared/web-admin';
 
 describe('formatUserFacingError', () => {
   it('extracts the first human message from a ZodError without leaking JSON', () => {
@@ -79,5 +80,40 @@ describe('formatUserFacingError', () => {
     expect(formatUserFacingError(new Error('Invalid login credentials'))).toBe(
       'Invalid login credentials'
     );
+  });
+
+  it('strips stack traces, SQLite errors, and Edge Function non-2xx messages', () => {
+    expect(
+      formatUserFacingError(
+        new Error('Error: boom\n    at Object.run (src/services/events.ts:42:11)')
+      )
+    ).toBe('Something went wrong. Please try again.');
+    expect(
+      formatUserFacingError(new Error('SQLITE_CONSTRAINT: UNIQUE constraint failed'))
+    ).toBe('Something went wrong. Please try again.');
+    expect(
+      formatUserFacingError(new Error('Edge Function returned a non-2xx status code'))
+    ).toBe('We ran into a temporary server issue. Please try again in a moment.');
+  });
+
+  it('sanitizes web-admin backend errors without exposing HTTP or Postgres codes', () => {
+    expect(
+      formatWebAdminError(
+        new Error('Failed to import access keys (HTTP 500).'),
+        'Unable to import access keys.'
+      )
+    ).toBe('We ran into a temporary server issue. Please try again in a moment.');
+    expect(
+      formatWebAdminError(
+        new Error('PGRST301: JWT expired'),
+        'Unable to verify your session.'
+      )
+    ).toBe('Unable to verify your session.');
+    expect(
+      formatWebAdminError(
+        new Error('403 Forbidden'),
+        'Unable to complete admin action.'
+      )
+    ).toBe("You don't have permission to perform this admin action.");
   });
 });

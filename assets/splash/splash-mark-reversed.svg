@@ -1,8 +1,4 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
-  <title id="title">MyCCS splash mark reversed (CCS placeholder)</title>
-  <g id="symbol">
-    <path id="letter-c1" fill="#FFFFFF" d="M 97 113 A 23 23 0 0 0 51 113 V 143 A 23 23 0 0 0 97 143 H 84 A 10 10 0 0 1 64 143 V 113 A 10 10 0 0 1 84 113 Z"/>
-    <path id="letter-c2" fill="#FFFFFF" d="M 151 113 A 23 23 0 0 0 105 113 V 143 A 23 23 0 0 0 151 143 H 138 A 10 10 0 0 1 118 143 V 113 A 10 10 0 0 1 138 113 Z"/>
-    <path id="letter-s" fill="#FFFFFF" d="M 205 112.25 A 22.25 22.25 0 0 0 182.75 90 H 181.25 A 22.25 22.25 0 0 0 181.25 134.5 H 182.75 A 9.25 9.25 0 0 1 182.75 153 H 181.25 A 9.25 9.25 0 0 1 172 143.75 H 159 A 22.25 22.25 0 0 0 181.25 166 H 182.75 A 22.25 22.25 0 0 0 182.75 121.5 H 181.25 A 9.25 9.25 0 0 1 181.25 103 H 182.75 A 9.25 9.25 0 0 1 192 112.25 Z"/>
-  </g>
+  <title id="title">MyCCS splash mark reversed</title>
+  <g fill="#60A5FA" transform="translate(48.640 48.640) scale(0.6200)"><path d="M50 28H98A22 22 0 0 1 120 50V64H86A10 10 0 0 0 86 84H120V98A22 22 0 0 1 98 120H50A22 22 0 0 1 28 98V50A22 22 0 0 1 50 28Z"/><path d="M158 28H206A22 22 0 0 1 228 50V64H194A10 10 0 0 0 194 84H228V98A22 22 0 0 1 206 120H158A22 22 0 0 1 136 98V50A22 22 0 0 1 158 28Z"/><path d="M50 136H109.67A20 20 0 0 0 146.33 136H206A22 22 0 0 1 227.9 156H114A8 8 0 0 0 114 172H228V206A22 22 0 0 1 206 228H50A22 22 0 0 1 28.1 208H142A8 8 0 0 0 142 192H28V158A22 22 0 0 1 50 136Z"/><circle cx="128" cy="128" r="12"/></g>
 </svg>

@@ -3,13 +3,14 @@ import { Animated, Text, useColorScheme, View } from 'react-native';
 import { act, render, renderHook, waitFor } from '@testing-library/react-native';
 import * as SplashScreen from 'expo-splash-screen';
 import * as SecureStore from 'expo-secure-store';
-import splashLogo from '../../assets/splash/splash-icon.png';
-import splashLogoReversed from '../../assets/splash/splash-icon-reversed.png';
+import splashLottieLight from '../../assets/splash/splash-light.json';
+import splashLottieDark from '../../assets/splash/splash-dark.json';
 import {
   BootGate,
   SPLASH_BACKGROUND_DARK,
   SPLASH_BACKGROUND_LIGHT,
-  SPLASH_LOGO_SIZE,
+  SPLASH_END_FRAME,
+  SPLASH_INTRO_END_FRAME,
 } from '../../src/components/BootGate';
 import { BootLoadingView, BOOT_LOADING_LABEL } from '../../src/components/BootLoadingView';
 import { LaunchFadeView } from '../../src/components/MotionPrimitives';
@@ -32,26 +33,29 @@ jest.mock('expo-splash-screen', () => ({
   hideAsync: jest.fn(() => Promise.resolve()),
 }));
 
-type AnimatedSplashMockProps = {
-  children?: ReactNode;
-  isLoaded: boolean;
-  logoImage: unknown;
-  backgroundColor?: string;
-  logoWidth?: number;
-  logoHeight?: number;
+type LottieMockProps = {
+  source: unknown;
+  autoPlay?: boolean;
+  loop?: boolean;
+  onAnimationFinish?: (isCancelled: boolean) => void;
 };
 
-const mockAnimatedSplash = jest.fn((props: AnimatedSplashMockProps) =>
-  createElement(View, { testID: 'animated-splash' }, props.children)
-);
+const mockPlay = jest.fn();
+const mockLottie = jest.fn((props: LottieMockProps) => createElement(View, { testID: 'lottie' }));
 
-jest.mock('react-native-animated-splash-screen', () => ({
-  __esModule: true,
-  default: (props: AnimatedSplashMockProps) => mockAnimatedSplash(props),
-}));
+jest.mock('lottie-react-native', () => {
+  const React = require('react');
+  return {
+    __esModule: true,
+    default: React.forwardRef((props: LottieMockProps, ref: unknown) => {
+      React.useImperativeHandle(ref, () => ({ play: mockPlay }));
+      return mockLottie(props);
+    }),
+  };
+});
 
-function lastAnimatedSplashProps(): AnimatedSplashMockProps | undefined {
-  const calls = mockAnimatedSplash.mock.calls;
+function lastLottieProps(): LottieMockProps | undefined {
+  const calls = mockLottie.mock.calls;
   return calls.length > 0 ? calls[calls.length - 1][0] : undefined;
 }
 
@@ -256,7 +260,8 @@ describe('LaunchFadeView (spec-10 reduce-motion-aware launch transition)', () =>
 describe('BootGate (animated splash and native hide)', () => {
   beforeEach(() => {
     jest.mocked(SplashScreen.hideAsync).mockClear();
-    mockAnimatedSplash.mockClear();
+    mockLottie.mockClear();
+    mockPlay.mockClear();
   });
 
   const tree = (
@@ -271,50 +276,59 @@ describe('BootGate (animated splash and native hide)', () => {
       }),
     });
 
-  it('animated: hides the native splash once the library is mounted, then reveals when gates settle', async () => {
+  it('animated: plays the intro, holds on the full dot, wipes only after gates settle', async () => {
     const view = await render(tree({ cacheRestored: false, sessionSettled: false }, false));
 
     await waitFor(() => {
-      expect(lastAnimatedSplashProps()?.isLoaded).toBe(false);
+      expect(mockPlay).toHaveBeenCalledWith(0, SPLASH_INTRO_END_FRAME);
     });
     await waitFor(() => {
       expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
     });
+    expect(lastLottieProps()?.loop).toBe(false);
 
-    await view.rerender(tree({ cacheRestored: true, sessionSettled: false }, false));
-    expect(lastAnimatedSplashProps()?.isLoaded).toBe(false);
+    // Intro finishes but gates are not settled: hold, no wipe.
+    await act(async () => {
+      lastLottieProps()?.onAnimationFinish?.(false);
+    });
+    expect(mockPlay).toHaveBeenCalledTimes(1);
 
     await view.rerender(tree({ cacheRestored: true, sessionSettled: true }, false));
     await waitFor(() => {
-      expect(lastAnimatedSplashProps()?.isLoaded).toBe(true);
+      expect(mockPlay).toHaveBeenCalledWith(SPLASH_INTRO_END_FRAME, SPLASH_END_FRAME);
     });
-    expect(view.getByText('app root')).toBeTruthy();
+    expect(view.queryByTestId('boot-splash-overlay')).toBeTruthy();
 
-    await view.rerender(tree({ cacheRestored: true, sessionSettled: true }, false));
+    await act(async () => {
+      lastLottieProps()?.onAnimationFinish?.(false);
+    });
+    expect(view.queryByTestId('boot-splash-overlay')).toBeNull();
+    expect(view.getByText('app root')).toBeTruthy();
     expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
   });
 
-  it('reduced motion: skips the library and hides the native splash only once the gates settle', async () => {
+  it('reduced motion: skips the Lottie and hides the native splash only once the gates settle', async () => {
     const view = await render(tree({ cacheRestored: false, sessionSettled: false }, true));
 
     await waitFor(() => {
       expect(view.getByText('app root')).toBeTruthy();
     });
-    expect(mockAnimatedSplash).not.toHaveBeenCalled();
+    expect(mockLottie).not.toHaveBeenCalled();
     expect(SplashScreen.hideAsync).not.toHaveBeenCalled();
 
     await view.rerender(tree({ cacheRestored: true, sessionSettled: true }, true));
     await waitFor(() => {
       expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
     });
-    expect(mockAnimatedSplash).not.toHaveBeenCalled();
+    expect(mockLottie).not.toHaveBeenCalled();
   });
 });
 
 describe('BootGate splash variant (matches the native splash by OS appearance)', () => {
   beforeEach(() => {
     jest.mocked(SplashScreen.hideAsync).mockClear();
-    mockAnimatedSplash.mockClear();
+    mockLottie.mockClear();
+    mockPlay.mockClear();
     jest.mocked(useColorScheme).mockReturnValue('light');
   });
 
@@ -328,29 +342,23 @@ describe('BootGate splash variant (matches the native splash by OS appearance)',
       }),
     });
 
-  it('light OS appearance: uses the full-colour mark on the light canvas at 100 px', async () => {
+  it('light OS appearance: uses the light Lottie', async () => {
     await render(tree());
 
     await waitFor(() => {
-      expect(lastAnimatedSplashProps()).toBeDefined();
+      expect(lastLottieProps()).toBeDefined();
     });
-    const props = lastAnimatedSplashProps();
-    expect(props?.logoImage).toBe(splashLogo);
-    expect(props?.backgroundColor).toBe(SPLASH_BACKGROUND_LIGHT);
-    expect(props?.logoWidth).toBe(SPLASH_LOGO_SIZE);
-    expect(props?.logoHeight).toBe(SPLASH_LOGO_SIZE);
-  });
+    expect(lastLottieProps()?.source).toBe(splashLottieLight);
+          });
 
-  it('dark OS appearance: uses the reversed mark on the dark canvas', async () => {
+  it('dark OS appearance: uses the dark Lottie', async () => {
     jest.mocked(useColorScheme).mockReturnValue('dark');
     await render(tree());
 
     await waitFor(() => {
-      expect(lastAnimatedSplashProps()).toBeDefined();
+      expect(lastLottieProps()).toBeDefined();
     });
-    const props = lastAnimatedSplashProps();
-    expect(props?.logoImage).toBe(splashLogoReversed);
-    expect(props?.backgroundColor).toBe(SPLASH_BACKGROUND_DARK);
+    expect(lastLottieProps()?.source).toBe(splashLottieDark);
   });
 });
 
@@ -364,7 +372,8 @@ describe('BootGate launch timing and stored theme', () => {
 
   beforeEach(() => {
     jest.mocked(SplashScreen.hideAsync).mockClear();
-    mockAnimatedSplash.mockClear();
+    mockLottie.mockClear();
+    mockPlay.mockClear();
     jest.mocked(useColorScheme).mockReturnValue('light');
   });
 
@@ -382,10 +391,9 @@ describe('BootGate launch timing and stored theme', () => {
     );
 
     await waitFor(() => {
-      expect(lastAnimatedSplashProps()).toBeDefined();
+      expect(lastLottieProps()).toBeDefined();
     });
-    expect(lastAnimatedSplashProps()?.logoImage).toBe(splashLogo);
-    expect(lastAnimatedSplashProps()?.backgroundColor).toBe(SPLASH_BACKGROUND_LIGHT);
+    expect(lastLottieProps()?.source).toBe(splashLottieLight);
   });
 
   it('stored dark theme wins over a light OS appearance', async () => {
@@ -398,13 +406,12 @@ describe('BootGate launch timing and stored theme', () => {
     );
 
     await waitFor(() => {
-      expect(lastAnimatedSplashProps()).toBeDefined();
+      expect(lastLottieProps()).toBeDefined();
     });
-    expect(lastAnimatedSplashProps()?.logoImage).toBe(splashLogoReversed);
-    expect(lastAnimatedSplashProps()?.backgroundColor).toBe(SPLASH_BACKGROUND_DARK);
+    expect(lastLottieProps()?.source).toBe(splashLottieDark);
   });
 
-  it('delayed preference hydration: the library mounts with isLoaded false, then reveals', async () => {
+  it('delayed preference hydration: Lottie mounts only after prefs hydrate', async () => {
     let resolveStore: (value: string | null) => void = () => undefined;
     jest.mocked(SecureStore.getItemAsync).mockImplementation(
       () =>
@@ -414,22 +421,19 @@ describe('BootGate launch timing and stored theme', () => {
     );
 
     const view = await render(createElement(AppPreferencesProvider, { children: gateChildren() }));
-    expect(mockAnimatedSplash).not.toHaveBeenCalled();
+    expect(mockLottie).not.toHaveBeenCalled();
 
     await act(async () => {
       resolveStore(null);
     });
 
     await waitFor(() => {
-      expect(lastAnimatedSplashProps()?.isLoaded).toBe(true);
+      expect(lastLottieProps()).toBeDefined();
     });
-    const loadedFlags = mockAnimatedSplash.mock.calls.map((call) => call[0].isLoaded);
-    expect(loadedFlags[0]).toBe(false);
-    expect(loadedFlags).toContain(true);
     expect(view.getByText('app root')).toBeTruthy();
   });
 
-  it('boot timeout before preferences hydrate: swaps in immediately without the library', async () => {
+  it('boot timeout before preferences hydrate: swaps in immediately without the Lottie', async () => {
     jest.mocked(SecureStore.getItemAsync).mockImplementation(
       () => new Promise<string | null>(() => undefined)
     );
@@ -442,7 +446,7 @@ describe('BootGate launch timing and stored theme', () => {
       },
       { timeout: 6000 }
     );
-    expect(mockAnimatedSplash).not.toHaveBeenCalled();
+    expect(mockLottie).not.toHaveBeenCalled();
     expect(view.getByText('app root')).toBeTruthy();
   }, 10_000);
 });

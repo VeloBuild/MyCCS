@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import {
+  BackHandler,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -12,6 +13,7 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import { BackIcon, IdCardIcon, MailIcon, UserIcon } from '../components/AppIcons';
 import { AnimatedPressable } from '../components/MotionPrimitives';
+import { AsyncActionContent } from '../components/AsyncActionContent';
 import { useAppPreferences } from '../theme/appPreferences';
 import {
   CCS_CREST_COLORS,
@@ -80,6 +82,19 @@ export function OtpVerificationScreen({
     requireAccountFields ? 0 : RESEND_COOLDOWN_SECS
   );
   const [resending, setResending] = useState(false);
+  const onBackRef = useRef(onBack);
+  onBackRef.current = onBack;
+
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener(
+      'hardwareBackPress',
+      () => {
+        onBackRef.current();
+        return true;
+      }
+    );
+    return () => subscription.remove();
+  }, []);
 
   useEffect(() => {
     if (cooldownSecs <= 0) {
@@ -421,17 +436,18 @@ export function OtpVerificationScreen({
                 onPress={onVerify}
                 disabled={busy}
                 accessibilityRole="button"
-                accessibilityState={{ disabled: busy }}
+                accessibilityLabel={busy ? 'Verifying' : 'Verify and continue'}
+                accessibilityState={{ disabled: busy, busy }}
                 testID="verify-otp-button"
               >
-                <Text
-                  style={[
-                    styles.primaryButtonText,
-                    isDark && { color: colors.crestCanvas },
-                  ]}
-                >
-                  {busy ? 'Verifying...' : 'Verify and continue'}
-                </Text>
+                <AsyncActionContent
+                  status={busy ? 'pending' : errorMessage ? 'error' : 'idle'}
+                  idleLabel="Verify and continue"
+                  pendingLabel="Verifying…"
+                  color={
+                    isDark ? colors.crestCanvas : CCS_CREST_COLORS.paperWhite
+                  }
+                />
               </AnimatedPressable>
             </View>
 
@@ -631,7 +647,7 @@ const styles = StyleSheet.create({
   recoveryCard: {
     backgroundColor: CCS_CREST_COLORS.crestCanvas,
     borderRadius: CCS_CREST_RADII.lg,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     padding: CCS_CREST_SPACING.lg,
     gap: CCS_CREST_SPACING.md,
@@ -698,7 +714,7 @@ const styles = StyleSheet.create({
   afterVerifyCard: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderRadius: CCS_CREST_RADII.lg,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     padding: CCS_CREST_SPACING.xl,
     gap: CCS_CREST_SPACING.md,

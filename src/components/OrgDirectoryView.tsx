@@ -103,7 +103,6 @@ function OrgRow({
       scaleTo={0.985}
       style={({ pressed }) => [
         styles.orgRow,
-        isSubOrg && styles.subOrgRow,
         pressed && styles.orgRowPressed,
       ]}
       onPress={() => onSelectOrg(org.id)}
@@ -114,6 +113,8 @@ function OrgRow({
         <Image
           source={{ uri: org.logo_url }}
           style={[styles.logoImage, { borderColor: colors.crestRule }]}
+          accessible
+          alt={`${org.name} logo`}
           accessibilityLabel={`${org.name} logo`}
           testID={`org-logo-image-${org.id}`}
         />
@@ -121,25 +122,17 @@ function OrgRow({
         <View
           style={[
             styles.monogramBadge,
-            isSubOrg
-              ? [styles.subOrgMonogram, { backgroundColor: colors.circuitTint }]
-              : [
-                  styles.mainOrgMonogram,
-                  {
-                    backgroundColor: isDark
-                      ? colors.crestNavy
-                      : colors.heroBlue,
-                  },
-                ],
+            styles.mainOrgMonogram,
+            {
+              backgroundColor: isDark ? colors.crestNavy : colors.heroBlue,
+            },
           ]}
           testID={`org-monogram-${org.id}`}
         >
           <Text
             style={[
               styles.monogramText,
-              isSubOrg
-                ? [styles.subOrgMonogramText, { color: accentColor }]
-                : styles.mainOrgMonogramText,
+              styles.mainOrgMonogramText,
             ]}
           >
             {getOrgInitials(org.name)}
@@ -276,7 +269,7 @@ export function OrgDirectoryView({
           </AnimatedPressable>
         ) : null}
 
-        <View style={[styles.searchCard, cardSurfaceStyle]}>
+        <View style={styles.searchGroup}>
           <SearchField
             value={query}
             onChangeText={setQuery}
@@ -317,10 +310,40 @@ export function OrgDirectoryView({
                   onSelectOrg={onSelectOrg}
                 />
               </View>
+              {node.subOrgs.length > 0 ? (
+                <View
+                  style={styles.groupDivider}
+                  accessible
+                  accessibilityRole="header"
+                  accessibilityLabel={`${node.org.name} sub-organizations`}
+                  testID={`org-divider-${node.org.id}`}
+                >
+                  <View
+                    style={[
+                      styles.groupDividerLine,
+                      { backgroundColor: colors.crestRuleStrong },
+                    ]}
+                  />
+                  <Text
+                    style={[
+                      styles.groupDividerLabel,
+                      { color: colors.inkSecondary },
+                    ]}
+                  >
+                    {`SUB-ORGANIZATIONS · ${node.subOrgs.length}`}
+                  </Text>
+                  <View
+                    style={[
+                      styles.groupDividerLine,
+                      { backgroundColor: colors.crestRuleStrong },
+                    ]}
+                  />
+                </View>
+              ) : null}
               {node.subOrgs.map((subOrg) => (
                 <View
                   key={subOrg.id}
-                  style={[styles.card, styles.subOrgCard, cardSurfaceStyle]}
+                  style={[styles.card, cardSurfaceStyle]}
                 >
                   <OrgRow
                     org={subOrg}
@@ -341,8 +364,8 @@ export function OrgDirectoryView({
 const styles = StyleSheet.create({
   content: {
     paddingHorizontal: CCS_CREST_SPACING.xl,
-    paddingTop: CCS_CREST_SPACING.lg,
-    paddingBottom: CCS_CREST_SPACING.xxxl,
+    paddingTop: CCS_CREST_SPACING.md,
+    paddingBottom: CCS_CREST_SIZES.floatingNavClearance,
   },
   innerColumn: {
     width: '100%',
@@ -350,18 +373,13 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     gap: CCS_CREST_SPACING.md,
   },
-  searchCard: {
-    backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderRadius: CCS_CREST_RADII.xl,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.crestRule,
-    padding: CCS_CREST_SPACING.md,
-    ...CCS_CREST_SHADOWS.card,
+  searchGroup: {
+    width: '100%',
   },
   deptBannerCard: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderRadius: CCS_CREST_RADII.xl,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     padding: CCS_CREST_SPACING.md,
     flexDirection: 'row',
@@ -393,7 +411,7 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderRadius: CCS_CREST_RADII.xl,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     paddingHorizontal: CCS_CREST_SPACING.lg,
     overflow: 'hidden',
@@ -402,7 +420,7 @@ const styles = StyleSheet.create({
   emptyCard: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,
     borderRadius: CCS_CREST_RADII.xl,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
     paddingVertical: CCS_CREST_SPACING.xxxl,
     alignItems: 'center',
@@ -419,7 +437,7 @@ const styles = StyleSheet.create({
   },
   orgRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: CCS_CREST_SPACING.md,
     paddingVertical: CCS_CREST_SPACING.lg,
     minHeight: CCS_CREST_SIZES.minTouchHeight,
@@ -430,8 +448,21 @@ const styles = StyleSheet.create({
   orgGroup: {
     gap: CCS_CREST_SPACING.sm,
   },
-  subOrgCard: {
-    marginLeft: CCS_CREST_SPACING.xl,
+  groupDivider: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: CCS_CREST_SPACING.md,
+    paddingVertical: CCS_CREST_SPACING.sm,
+  },
+  groupDividerLine: {
+    flex: 1,
+    height: 2,
+    borderRadius: 1,
+  },
+  groupDividerLabel: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.8,
   },
   subOrgRow: {
     paddingVertical: CCS_CREST_SPACING.md,
@@ -440,13 +471,13 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: CCS_CREST_RADII.md,
-    borderWidth: 1,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
   },
   monogramBadge: {
-    width: 48,
-    height: 48,
-    borderRadius: CCS_CREST_RADII.md,
+    width: 52,
+    height: 52,
+    borderRadius: CCS_CREST_RADII.lg,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -472,6 +503,9 @@ const styles = StyleSheet.create({
   },
   chevronWrap: {
     paddingLeft: CCS_CREST_SPACING.xs,
+    alignSelf: 'center',
+    minHeight: CCS_CREST_SIZES.minTouchHeight,
+    justifyContent: 'center',
   },
   titleRow: {
     flexDirection: 'row',
@@ -496,7 +530,7 @@ const styles = StyleSheet.create({
   },
   membershipBadge: {
     borderRadius: CCS_CREST_RADII.pill,
-    borderWidth: 1,
+    borderWidth: 0,
     paddingHorizontal: 9,
     paddingVertical: 2,
   },

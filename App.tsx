@@ -3,9 +3,16 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import { BootGate } from './src/components/BootGate';
+import {
+  initialWindowMetrics,
+  SafeAreaProvider,
+} from 'react-native-safe-area-context';
 import { AuthIdentityScreen } from './src/screens/AuthIdentityScreen';
 import { MyCcsHubScreen } from './src/screens/MyCcsHubScreen';
-import { AppPreferencesProvider } from './src/theme/appPreferences';
+import {
+  AppPreferencesProvider,
+  useAppPreferences,
+} from './src/theme/appPreferences';
 import {
   onQueryCacheHydrated,
   persistOptions,
@@ -13,6 +20,11 @@ import {
 } from './src/lib/queryClient';
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
+
+function ThemedStatusBar() {
+  const { isDark } = useAppPreferences();
+  return <StatusBar style={isDark ? 'light' : 'dark'} />;
+}
 
 export default function App() {
   const [cacheRestored, setCacheRestored] = useState(false);
@@ -31,6 +43,7 @@ export default function App() {
   }, []);
 
   return (
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
     <PersistQueryClientProvider
       client={queryClient}
       persistOptions={persistOptions}
@@ -57,9 +70,10 @@ export default function App() {
               />
             )}
           />
-          <StatusBar style="light" />
+          <ThemedStatusBar />
         </BootGate>
       </AppPreferencesProvider>
     </PersistQueryClientProvider>
+    </SafeAreaProvider>
   );
 }

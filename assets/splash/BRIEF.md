@@ -1,6 +1,6 @@
 # MyCCS Splash Logo Brief (`SCRUM-19` / `spec-10-app-splash`)
 
-> **Placeholder Status:** No standalone official CCS crest SVG exists in this repository. Per project direction, this asset set is a **geometric placeholder lettermark** derived strictly from the `CCS` name and `CCS_CREST_COLORS` (`src/theme/ccsCrest.ts` on `develop`). Do not treat it as a replacement for the official College of Computer Studies (LPU) institutional crest; swap it 1:1 once an official vector crest is supplied.
+> **Status:** Splash mark is now the MyCCS "Hub Dot" symbol (see [docs/brand/identity.md](../../docs/brand/identity.md)), sized to fit the Android 12 circular mask. Light = `#0B2E59`, dark = `#60A5FA`. The older CCS lettermark rationale below is superseded; the safe-zone geometry still applies.
 
 ---
 

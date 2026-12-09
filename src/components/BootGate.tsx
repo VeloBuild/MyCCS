@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
+import LottieView from 'lottie-react-native';
 import * as SplashScreen from 'expo-splash-screen';
-import AnimatedSplash from 'react-native-animated-splash-screen';
-import splashLogo from '../../assets/splash/splash-icon.png';
-import splashLogoReversed from '../../assets/splash/splash-icon-reversed.png';
+import splashLottieLight from '../../assets/splash/splash-light.json';
+import splashLottieDark from '../../assets/splash/splash-dark.json';
 import { useBootGate } from '../hooks/useBootGate';
 import { CCS_CREST_DARK_COLORS, useAppPreferences } from '../theme/appPreferences';
 import { CCS_CREST_COLORS } from '../theme/ccsCrest';
@@ -22,6 +22,10 @@ export const SPLASH_LOGO_SIZE = 100;
 export const SPLASH_BACKGROUND_LIGHT = CCS_CREST_COLORS.crestCanvas;
 export const SPLASH_BACKGROUND_DARK = CCS_CREST_DARK_COLORS.crestCanvas;
 
+/** Lottie frames (60 fps): 0-90 builds the mark and grows the dot to fill the screen; 90-132 is the mask wipe. */
+export const SPLASH_INTRO_END_FRAME = 90;
+export const SPLASH_END_FRAME = 132;
+
 type LaunchMode = 'animated' | 'reduced';
 
 interface LaunchPlan {
@@ -33,10 +37,10 @@ interface LaunchPlan {
 /**
  * Launch shell. Holds the native splash (expo-splash-screen) until the first JS frame
  * is ready, then:
- * - animated (default): mounts react-native-animated-splash-screen with the splash mark
- *   (reversed variant in dark mode) on the matching canvas, hides the native splash once
- *   that library is mounted, and plays its scale+fade reveal when the boot gates settle
- *   (or the boot timeout fires). The reveal length is fixed by the library at 1000 ms.
+ * - animated (default): overlays a Lottie (splash-light/dark.json) above the app. It builds the
+ *   mark, grows the dot to fill the screen and holds there until the boot gates settle, then
+ *   plays a mask wipe (cubic-bezier(0.22, 1, 0.36, 1)) that reveals the app. The native splash
+ *   is hidden once the overlay is mounted.
  * - reduced motion: skips the library and swaps the app in immediately at ready. This is
  *   also used when the boot timeout fires before preferences hydrate, since motion
  *   preferences are then unknown.
@@ -72,23 +76,35 @@ export function BootGate({ cacheRestored, sessionSettled, children }: BootGatePr
     }
   }, [frozenPlan, candidateMode, candidateDark]);
 
-  // The library only animates on a false-to-true change of isLoaded. If it mounted with
-  // isLoaded already true, its reveal would never start and the children would stay hidden.
-  // So it always mounts with isLoaded false and flips to `ready` after its first commit.
-  const [libraryMounted, setLibraryMounted] = useState(false);
-  const planMode = plan?.mode ?? null;
+  const lottieRef = useRef<LottieView>(null);
+  const [introDone, setIntroDone] = useState(false);
+  const [overlayGone, setOverlayGone] = useState(false);
+  const wipeStartedRef = useRef(false);
+  const introStartedRef = useRef(false);
+
   useEffect(() => {
-    if (planMode === 'animated') {
-      setLibraryMounted(true);
+    if (plan?.mode !== 'animated' || introStartedRef.current) {
+      return;
     }
-  }, [planMode]);
+    introStartedRef.current = true;
+    lottieRef.current?.play(0, SPLASH_INTRO_END_FRAME);
+  }, [plan?.mode]);
+
+  // Hold on the full-screen dot until the boot gates settle, then play the mask wipe.
+  useEffect(() => {
+    if (plan?.mode !== 'animated' || !ready || !introDone || wipeStartedRef.current) {
+      return;
+    }
+    wipeStartedRef.current = true;
+    lottieRef.current?.play(SPLASH_INTRO_END_FRAME, SPLASH_END_FRAME);
+  }, [plan?.mode, ready, introDone]);
 
   const splashHiddenRef = useRef(false);
   useEffect(() => {
     if (plan === null || splashHiddenRef.current) {
       return;
     }
-    // Animated: the library draws the same mark, so hide the native splash once it is mounted.
+    // Animated: the Lottie overlay draws the same mark, so hide the native splash once it is mounted.
     // Reduced: nothing else draws the splash, so hide it once the gates settle.
     if (plan.mode === 'reduced' && !ready) {
       return;
@@ -110,21 +126,36 @@ export function BootGate({ cacheRestored, sessionSettled, children }: BootGatePr
   }
 
   return (
-    <AnimatedSplash
-      isLoaded={ready && libraryMounted}
-      logoImage={plan.dark ? splashLogoReversed : splashLogo}
-      backgroundColor={plan.dark ? SPLASH_BACKGROUND_DARK : SPLASH_BACKGROUND_LIGHT}
-      logoWidth={SPLASH_LOGO_SIZE}
-      logoHeight={SPLASH_LOGO_SIZE}
-      preload
-    >
+    <View style={styles.fill}>
       <View style={styles.fill}>{children}</View>
-    </AnimatedSplash>
+      {overlayGone ? null : (
+        <View pointerEvents="auto" style={styles.overlay} testID="boot-splash-overlay">
+          <LottieView
+            ref={lottieRef}
+            source={plan.dark ? splashLottieDark : splashLottieLight}
+            autoPlay={false}
+            loop={false}
+            resizeMode="cover"
+            style={styles.fill}
+            onAnimationFinish={() => {
+              if (wipeStartedRef.current) {
+                setOverlayGone(true);
+              } else {
+                setIntroDone(true);
+              }
+            }}
+          />
+        </View>
+      )}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   fill: {
     flex: 1,
+  },
+  overlay: {
+    ...StyleSheet.absoluteFill,
   },
 });

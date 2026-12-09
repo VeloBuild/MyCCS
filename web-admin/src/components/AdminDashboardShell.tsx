@@ -2,6 +2,7 @@ import { useRef, useState, type KeyboardEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AdminProfileDto } from '@shared/web-admin';
 import type { WebAdminSupabaseConfig } from '../lib/supabase';
+import { BrandMark } from './BrandMark';
 import { FacultyPromotionPanel } from './FacultyPromotionPanel';
 import { GMetrixImportPanel } from './GMetrixImportPanel';
 
@@ -55,7 +56,7 @@ export function AdminDashboardShell({
     <div className="dashboard-layout">
       <header className="topbar">
         <div className="topbar-brand">
-          <span className="brand-badge">LPU · CCS</span>
+          <BrandMark size={36} />
           <div>
             <h1 className="topbar-title">MyCCS Web Admin</h1>
             <p className="topbar-subtitle">

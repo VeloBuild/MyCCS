@@ -90,23 +90,41 @@ Single living tracker for implementing MyCCS spec-by-spec using OpenSpec (`schem
 ---
 
 ### Milestone 4 — Hardening, QA & Production Cutover (Sprint 4)
-*Exit gate: All CI Phases 1–3 green, physical-device offline QA passed, `v1.0.0` released on `main`.*
+*Exit gate: All CI Phases 1–3 green, full QA test suite passed, Android & iOS Expo builds green, legal/privacy docs published, and `v1.0.0` released on `main`.*
 
 
 
-- [ ] **`spec-08-qa-security-release`** (`CI/CD Spec §3–5`) — *engineering/QA slice complete; live `develop -> main` cutover & `v1.0.0` tag pending release sign-off*
+- [ ] **`spec-08-qa-security-release`** (`CI/CD Spec §3–5`) — *engineering/QA slice, single-session & TOTP MFA merged in PR #79; live `develop -> main` cutover & `v1.0.0` tag pending release sign-off*
   - [x] Wire real Newman (`tests/api/`) and Playwright (`tests/e2e/`) commands in `.github/workflows/ci.yml` (replace echo stubs)
   - [x] Configure Expo EAS `eas.json` (`preview`, `production`) and Cloudflare Pages production deploy
   - [x] Physical device / emulator QA: zero-connectivity QR scan + reconnect sync integration, push notification deep link integration, `web-admin/` CSV import E2E, and Android emulator smoke verification
   - [x] Security audit: CodeQL (`+security-extended`), Snyk (`continue-on-error: false`), RA 10173 PII audit (`scripts/verify/security-release-audit.mjs`), and multi-version key rotation dry-run/live RPC (`rotate_profiles_pii_key_version`)
-  - [ ] Release PR `develop` -> `main`, post-merge Phase 5 CD verification, tag `v1.0.0` via `gh-release.sh`
+  - [x] Free-Tier single-session-per-user (`user_active_sessions`, session displacement broadcast) and TOTP 2FA (`[auth.mfa.totp]`, `is_current_session_mfa_satisfied`, mobile & `web-admin/` MFA UI + tests)
+  - [ ] Release PR `develop` -> `main`, post-merge Phase 5 CD verification, tag `v1.0.0` via `gh-release.sh` — **required pre-release gates:**
+    - [ ] Full test sign-off: Unit, Integration, System, Red Team, Functional, Non-Functional, Smoke, and Regression testing
+    - [ ] Expo compile/build verification for both **Android** and **Apple (iOS)**
+    - [ ] Legal & compliance prerequisites live in-app and hosted: **Privacy Policy**, **Terms & Conditions**, RA 10173 Data Privacy notice, and store-required disclosures
 
-- [ ] **`spec-09-client-query-cache`** (`FR-DEPT`, `FR-ORG`, `FR-EVT`, `FR-ATT`, `FR-CERT`, `FR-FORM`, `FR-AUTH`) — *SCRUM-18; post-MVP perceived-performance hardening (campus-WiFi slow loads, cold starts)*
-  - [ ] TanStack Query v5 data layer with stale-while-revalidate defaults (`src/lib/queryClient.ts`, `PersistQueryClientProvider` in `App.tsx`)
-  - [ ] AsyncStorage-persisted cache surviving cold starts (24 h retention, `buster: 'client-query-cache-v1'`, corrupt-payload cold-fetch degradation)
-  - [ ] Read-path migration to `useQuery` (dept/org, certification keys, events, forms) replacing manual request-ID race guards; spec-06 SQLite scan queue untouched
-  - [ ] Sign-out/account-switch cache invalidation (`queryClient.clear()` + persister removal, network-independent)
-  - [ ] Tests: rehydration/buster/expiry/corrupt-payload, sign-out clear, single-flight, refetch-failure resilience + gates green
+- [x] **`spec-09-client-query-cache`** (`add-client-query-cache`, `FR-DEPT`, `FR-ORG`, `FR-EVT`, `FR-ATT`, `FR-CERT`, `FR-FORM`, `FR-AUTH`) — *SCRUM-18; implemented & merged in PR #86 (pending on-device smoke & OpenSpec archive)*
+  - [x] TanStack Query v5 data layer with stale-while-revalidate defaults (`src/lib/queryClient.ts`, `PersistQueryClientProvider` in `App.tsx`)
+  - [x] AsyncStorage-persisted cache surviving cold starts (24 h retention, `buster: 'client-query-cache-v1'`, corrupt-payload cold-fetch degradation)
+  - [x] Read-path migration to `useQuery` (dept/org, certification keys, events, forms) replacing manual request-ID race guards; spec-06 SQLite scan queue untouched
+  - [x] Sign-out/account-switch cache invalidation (`queryClient.clear()` + persister removal, network-independent)
+  - [x] Tests: rehydration/buster/expiry/corrupt-payload, sign-out clear, single-flight, refetch-failure resilience + gates green
+
+- [ ] **`security-dependabot-remediation`** (`auth-identity`, `client-cache-isolation`, `ci-supply-chain-security`) — *SCRUM-18; core hardening merged in PR #87; live DB/API assertion & remote Dependabot PR triage pending*
+  - [x] Forward SQL migration (`20261207000001_harden_update_my_full_name.sql`) enforcing `is_current_session_mfa_satisfied()`, `is_current_session_active()`, and `key_version`-aware PII encryption
+  - [x] Client query-cache revocation & wipe-race isolation (`src/lib/queryClient.ts`, `src/services/auth.ts`, `src/screens/AuthIdentityScreen.tsx`) with unit regression tests
+  - [x] CI/CD secret scoping (`permissions: { contents: read }`, push-only `EXPO_TOKEN`, PR-withheld `NEWMAN_ENV_FILE`) and SHA/lockfile pinning (`.github/workflows/ci.yml`, `package.json`)
+  - [x] Local npm lockfile overrides (`terser`, `minimatch`, `glob`, `plist`) + unit, `tsc`, security audit, and synthetic Newman verification
+  - [ ] Live Supabase SQL/Newman execution assertions for `update_my_full_name` + remote Dependabot alert/PR triage (#80–#84, #70–#74)
+
+- [ ] **`spec-10-app-splash-loading`** (`add-app-splash-loading`, `FR-AUTH`) — *SCRUM-19; implementation & unit tests merged in PR #88; emulator cold-start & a11y verification pending*
+  - [x] `expo-splash-screen` native splash (`assets/splash/splash-icon.png` + dark variant, design-token background) held via `preventAutoHideAsync`
+  - [x] `useBootGate` & `BootGate` aggregating prefs hydration + query-cache restore + session-restore settled, bounded by a 4 s timeout
+  - [x] `BootLoadingView` replacing the pre-restore sign-in flash; accessible and reduce-motion-aware (`MotionPrimitives`)
+  - [x] Unit tests: gate logic (fake timers), restore-settled on every outcome, loading-vs-sign-in render, and App render (`tests/unit/app-splash-loading.test.tsx`)
+  - [ ] Android emulator cold-start (<5 s, airplane-mode timeout) and 200% font / screen-reader verification + brand splash asset follow-up
 
 ---
 

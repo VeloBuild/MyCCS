@@ -1,8 +1,14 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ComponentRef,
+  type ReactNode,
+} from 'react';
 import {
   AccessibilityInfo,
+  ActivityIndicator,
   Animated,
-  Easing,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -11,20 +17,33 @@ import {
   View,
   type LayoutChangeEvent,
   type StyleProp,
+  type TextStyle,
   type ViewStyle,
 } from 'react-native';
 import { CheckCircleIcon, CloseIcon, SearchIcon } from './AppIcons';
-import { AnimatedPressable } from './MotionPrimitives';
+import {
+  AnimatedPressable,
+  FadeSlideView,
+  SuccessCheckView,
+} from './MotionPrimitives';
 import { useAppPreferences } from '../theme/appPreferences';
+import { triggerHaptic } from '../utils/haptics';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
+  CCS_CREST_MOTION,
   CCS_CREST_RADII,
   CCS_CREST_SAFE_AREA,
   CCS_CREST_SHADOWS,
   CCS_CREST_SIZES,
   CCS_CREST_SPACING,
   CCS_CREST_TYPOGRAPHY,
+  M3_ELEVATION,
+  M3_MOTION,
+  M3_SHAPE,
+  M3_SIZES,
+  M3_STATE_LAYERS,
+  M3_TYPOGRAPHY,
 } from '../theme/ccsCrest';
 
 export function buildRefreshControl(
@@ -74,8 +93,6 @@ export function CurvedHeroHeader({
         style,
       ]}
     >
-      <View style={uiStyles.heroCircleLg} accessibilityElementsHidden />
-      <View style={uiStyles.heroCircleSm} accessibilityElementsHidden />
       <View style={uiStyles.heroInner}>{children}</View>
     </View>
   );
@@ -155,14 +172,14 @@ export function MorphingCurvedHeroHeader({
     Animated.parallel([
       Animated.timing(compactOpacity, {
         toValue: expanded ? 0 : 1,
-        duration: 180,
-        easing: Easing.bezier(0.22, 1, 0.36, 1),
+        duration: CCS_CREST_MOTION.duration.quick,
+        easing: CCS_CREST_MOTION.easing.inOut,
         useNativeDriver: true,
       }),
       Animated.timing(expandedOpacity, {
         toValue: expanded ? 1 : 0,
-        duration: 180,
-        easing: Easing.bezier(0.22, 1, 0.36, 1),
+        duration: CCS_CREST_MOTION.duration.quick,
+        easing: CCS_CREST_MOTION.easing.inOut,
         useNativeDriver: true,
       }),
     ]).start();
@@ -174,8 +191,8 @@ export function MorphingCurvedHeroHeader({
       } else {
         Animated.timing(heightAnim, {
           toValue: targetHeight,
-          duration: 240,
-          easing: Easing.bezier(0.22, 1, 0.36, 1),
+          duration: CCS_CREST_MOTION.duration.fast,
+          easing: CCS_CREST_MOTION.easing.smoothOut,
           useNativeDriver: false,
         }).start();
       }
@@ -206,8 +223,6 @@ export function MorphingCurvedHeroHeader({
         style,
       ]}
     >
-      <View style={uiStyles.heroCircleLg} accessibilityElementsHidden />
-      <View style={uiStyles.heroCircleSm} accessibilityElementsHidden />
       <View style={uiStyles.heroInner}>
         <Animated.View
           onLayout={handleMeasure('compact')}
@@ -261,7 +276,7 @@ export function SegmentedControl<T extends string>({
   onChange,
   style,
 }: SegmentedControlProps<T>) {
-  const { colors, isDark } = useAppPreferences();
+  const { m3 } = useAppPreferences();
   const activeIndex = Math.max(
     0,
     options.findIndex((option) => option.id === value)
@@ -302,11 +317,11 @@ export function SegmentedControl<T extends string>({
       translateX.setValue(target.x);
       return;
     }
-    Animated.spring(translateX, {
+    Animated.timing(translateX, {
       toValue: target.x,
+      duration: M3_MOTION.duration.medium1,
+      easing: M3_MOTION.easing.standard,
       useNativeDriver: true,
-      speed: 28,
-      bounciness: 3,
     }).start();
   }, [activeIndex, translateX]);
 
@@ -325,11 +340,11 @@ export function SegmentedControl<T extends string>({
       } else if (reducedMotionRef.current) {
         translateX.setValue(x);
       } else {
-        Animated.spring(translateX, {
+        Animated.timing(translateX, {
           toValue: x,
+          duration: M3_MOTION.duration.medium1,
+          easing: M3_MOTION.easing.standard,
           useNativeDriver: true,
-          speed: 28,
-          bounciness: 3,
         }).start();
       }
     }
@@ -339,7 +354,9 @@ export function SegmentedControl<T extends string>({
     <View
       style={[
         uiStyles.segmentedTrack,
-        { backgroundColor: colors.slateWell },
+        {
+          backgroundColor: m3.surfaceContainerHigh,
+        },
         style,
       ]}
       accessibilityRole="tablist"
@@ -350,9 +367,8 @@ export function SegmentedControl<T extends string>({
           style={[
             uiStyles.segmentedActivePill,
             {
-              backgroundColor: isDark
-                ? colors.circuitBlueDeep
-                : CCS_CREST_COLORS.heroBlue,
+              backgroundColor: m3.surfaceContainerLowest,
+              borderColor: m3.outlineVariant,
               width: activeLayout.width,
               transform: [{ translateX }],
             },
@@ -370,12 +386,23 @@ export function SegmentedControl<T extends string>({
               active &&
                 !activeLayout && [
                   uiStyles.segmentedTabActive,
-                  isDark && { backgroundColor: colors.circuitBlueDeep },
+                  { backgroundColor: m3.surfaceContainerLowest },
                 ],
               pressed && uiStyles.pressed,
             ]}
-            onPress={() => onChange(option.id)}
+            onPress={() => {
+              if (!active) {
+                triggerHaptic('selection');
+              }
+              onChange(option.id);
+            }}
             accessibilityRole="tab"
+            accessibilityLabel={
+              typeof option.badgeCount === 'number' && option.badgeCount > 0
+                ? `${option.label}, ${option.badgeCount} items`
+                : option.label
+            }
+            accessibilityHint={`Switch to ${option.label}`}
             accessibilityState={{ selected: active }}
             testID={option.testID}
           >
@@ -383,8 +410,8 @@ export function SegmentedControl<T extends string>({
               <Text
                 style={[
                   uiStyles.segmentedText,
-                  { color: colors.inkSecondary },
-                  active && uiStyles.segmentedTextActive,
+                  { color: m3.onSurfaceVariant },
+                  active && [uiStyles.segmentedTextActive, { color: m3.onSurface }],
                 ]}
                 numberOfLines={1}
               >
@@ -394,14 +421,14 @@ export function SegmentedControl<T extends string>({
                 <View
                   style={[
                     uiStyles.segmentedBadge,
-                    active && uiStyles.segmentedBadgeActive,
+                    { backgroundColor: m3.tertiaryContainer },
                   ]}
                   testID={option.badgeTestID}
                 >
                   <Text
                     style={[
                       uiStyles.segmentedBadgeText,
-                      active && uiStyles.segmentedBadgeTextActive,
+                      { color: m3.onTertiaryContainer },
                     ]}
                   >
                     {option.badgeCount}
@@ -420,63 +447,297 @@ export interface SearchFieldProps {
   value: string;
   onChangeText: (value: string) => void;
   placeholder: string;
+  trailingAction?: ReactNode;
   testID?: string;
   style?: StyleProp<ViewStyle>;
 }
 
 /**
- * Familiar mobile search bar (Jakob's Law + Fitts's Law).
+ * Flat Minimalist Full-Pill Search Bar (TripGlide-inspired white pill on light canvas).
  */
 export function SearchField({
   value,
   onChangeText,
   placeholder,
+  trailingAction,
   testID,
   style,
 }: SearchFieldProps) {
-  const { colors } = useAppPreferences();
+  const { m3 } = useAppPreferences();
+  const inputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
   return (
-    <View
+    <Pressable
+      onPress={() => inputRef.current?.focus()}
+      accessible={false}
       style={[
         uiStyles.searchWrap,
-        { backgroundColor: colors.inputBg, borderColor: colors.crestRule },
+        {
+          backgroundColor: m3.surfaceContainerLowest,
+          borderColor: m3.outlineVariant,
+        },
         style,
       ]}
     >
-      <SearchIcon size={16} color={colors.inkMuted} />
+      <SearchIcon size={18} color={m3.onSurfaceVariant} />
       <TextInput
-        style={[uiStyles.searchInput, { color: colors.inkPrimary }]}
+        ref={inputRef}
+        style={[uiStyles.searchInput, { color: m3.onSurface }]}
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
-        placeholderTextColor={colors.inkMuted}
+        placeholderTextColor={m3.onSurfaceVariant}
+        accessibilityLabel={placeholder.replace(/\.+$/, '').replace(/…$/, '')}
         autoCorrect={false}
+        autoCapitalize="none"
+        inputMode="search"
+        enterKeyHint="search"
         returnKeyType="search"
+        clearButtonMode="never"
         testID={testID}
       />
       {value.length > 0 ? (
         <Pressable
-          onPress={() => onChangeText('')}
-          style={[uiStyles.clearButton, { backgroundColor: colors.slateWell }]}
+          onPress={() => {
+            triggerHaptic('light');
+            onChangeText('');
+          }}
+          style={[
+            uiStyles.clearButton,
+            { backgroundColor: m3.surfaceContainerHigh },
+          ]}
           accessibilityRole="button"
           accessibilityLabel="Clear search"
-          hitSlop={8}
+          accessibilityHint="Clears the current search query"
+          hitSlop={10}
         >
-          <CloseIcon size={13} color={colors.inkMuted} />
+          <CloseIcon size={14} color={m3.onSurfaceVariant} />
         </Pressable>
+      ) : trailingAction ? (
+        trailingAction
       ) : null}
+    </Pressable>
+  );
+}
+
+export interface MarkdownTextProps {
+  source: string;
+  bodyStyle?: StyleProp<TextStyle>;
+  headingStyle?: StyleProp<TextStyle>;
+  testID?: string;
+}
+
+type MarkdownBlock =
+  | { kind: 'heading'; text: string }
+  | { kind: 'bullet'; text: string }
+  | { kind: 'paragraph'; text: string };
+
+function stripInlineMarkdown(text: string): string {
+  return text
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/__(.+?)__/g, '$1')
+    .replace(/(^|\s)[*_](\S(?:.*?\S)?)[*_](?=\s|$|[.,;:!?])/g, '$1$2')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
+}
+
+/**
+ * Parses the small Markdown subset admins author in web-admin (headings,
+ * bullet lists, paragraphs, inline emphasis) into plain blocks so raw `##`
+ * or `**` syntax never leaks into the reading surface.
+ */
+export function parseMarkdownBlocks(source: string): MarkdownBlock[] {
+  const blocks: MarkdownBlock[] = [];
+  let paragraph: string[] = [];
+  const flushParagraph = () => {
+    if (paragraph.length > 0) {
+      blocks.push({
+        kind: 'paragraph',
+        text: stripInlineMarkdown(paragraph.join(' ')),
+      });
+      paragraph = [];
+    }
+  };
+  for (const rawLine of source.replace(/\r\n?/g, '\n').split('\n')) {
+    const line = rawLine.trim();
+    if (line.length === 0) {
+      flushParagraph();
+      continue;
+    }
+    const heading = /^#{1,6}\s+(.*)$/.exec(line);
+    if (heading) {
+      flushParagraph();
+      blocks.push({ kind: 'heading', text: stripInlineMarkdown(heading[1]) });
+      continue;
+    }
+    const bullet = /^(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line);
+    if (bullet) {
+      flushParagraph();
+      blocks.push({ kind: 'bullet', text: stripInlineMarkdown(bullet[1]) });
+      continue;
+    }
+    paragraph.push(line);
+  }
+  flushParagraph();
+  return blocks;
+}
+
+/**
+ * Read-only Markdown renderer for department and org copy.
+ */
+export function MarkdownText({
+  source,
+  bodyStyle,
+  headingStyle,
+  testID,
+}: MarkdownTextProps) {
+  const blocks = parseMarkdownBlocks(source);
+  return (
+    <View style={uiStyles.markdownStack} testID={testID}>
+      {blocks.map((block, index) => {
+        if (block.kind === 'heading') {
+          return (
+            <Text
+              key={`h-${index}`}
+              style={[uiStyles.markdownHeading, headingStyle]}
+              accessibilityRole="header"
+            >
+              {block.text}
+            </Text>
+          );
+        }
+        if (block.kind === 'bullet') {
+          return (
+            <View key={`b-${index}`} style={uiStyles.markdownBulletRow}>
+              <Text style={[bodyStyle, uiStyles.markdownBulletMark]}>
+                {'•'}
+              </Text>
+              <Text style={[bodyStyle, uiStyles.markdownBulletText]}>
+                {block.text}
+              </Text>
+            </View>
+          );
+        }
+        return (
+          <Text key={`p-${index}`} style={bodyStyle}>
+            {block.text}
+          </Text>
+        );
+      })}
     </View>
   );
 }
+
+/**
+ * Shimmering placeholder block shown while content loads (keeps layout stable
+ * and avoids a bare spinner). Honors the system Reduce Motion setting.
+ */
+export function SkeletonBlock({
+  width = '100%',
+  height = 14,
+  radius = 8,
+  style,
+}: {
+  width?: ViewStyle['width'];
+  height?: number;
+  radius?: number;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const { m3 } = useAppPreferences();
+  const pulse = useRef(new Animated.Value(0.55)).current;
+
+  useEffect(() => {
+    let loop: Animated.CompositeAnimation | null = null;
+    let active = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((reduced) => {
+        if (!active || reduced) {
+          return;
+        }
+        loop = Animated.loop(
+          Animated.sequence([
+            Animated.timing(pulse, {
+              toValue: 1,
+              duration: 800,
+              useNativeDriver: true,
+            }),
+            Animated.timing(pulse, {
+              toValue: 0.55,
+              duration: 800,
+              useNativeDriver: true,
+            }),
+          ])
+        );
+        loop.start();
+      })
+      .catch(() => {
+        // Reduce Motion lookup is unavailable (e.g. Jest); keep static block.
+      });
+    return () => {
+      active = false;
+      loop?.stop();
+    };
+  }, [pulse]);
+
+  return (
+    <Animated.View
+      style={[
+        {
+          width,
+          height,
+          borderRadius: radius,
+          backgroundColor: m3.surfaceContainerHigh,
+          opacity: pulse,
+        },
+        style,
+      ]}
+    />
+  );
+}
+
+/** Card-shaped loading skeleton: avatar tile + two text lines. */
+export function SkeletonCard({
+  label,
+  testID,
+  style,
+}: {
+  label: string;
+  testID?: string;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const { colors, m3 } = useAppPreferences();
+  return (
+    <View
+      style={[
+        uiStyles.skeletonCard,
+        { backgroundColor: colors.paperWhite, borderColor: m3.outlineVariant },
+        style,
+      ]}
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel={label}
+      testID={testID}
+    >
+      <SkeletonBlock width={52} height={52} radius={16} />
+      <View style={uiStyles.skeletonLines}>
+        <SkeletonBlock width="62%" height={16} />
+        <SkeletonBlock width="92%" height={12} />
+        <SkeletonBlock width="48%" height={12} />
+      </View>
+    </View>
+  );
+}
+
+export type StatTone = 'default' | 'success' | 'warning' | 'info';
 
 export interface StatItem {
   value: string | number;
   label: string;
   testID?: string;
+  tone?: StatTone;
 }
 
 /**
- * 3-column Miller's Law metric strip inspired by Profile screen.
+ * 3-column Miller's Law metric strip styled as an M3 Outlined Surface Card.
  */
 export function StatStripCard({
   items,
@@ -485,32 +746,40 @@ export function StatStripCard({
   items: ReadonlyArray<StatItem>;
   style?: StyleProp<ViewStyle>;
 }) {
-  const { colors } = useAppPreferences();
+  const { colors, m3 } = useAppPreferences();
+  const toneColor: Record<StatTone, string> = {
+    default: m3.onSurface,
+    success: m3.success,
+    warning: m3.onWarningContainer,
+    info: m3.secondary,
+  };
   return (
-    <View
-      style={[
-        uiStyles.statCard,
-        { backgroundColor: colors.paperWhite, borderColor: colors.crestRule },
-        style,
-      ]}
-    >
+    <View style={[uiStyles.statCard, style]}>
       {items.map((item, idx) => (
         <View
           key={`${item.label}-${idx}`}
           style={[
             uiStyles.statCell,
-            idx > 0 && [
-              uiStyles.statCellDivider,
-              { borderLeftColor: colors.crestRule },
-            ],
+            {
+              backgroundColor: colors.paperWhite,
+              borderColor: m3.outlineVariant,
+            },
           ]}
+          accessible
+          accessibilityLabel={`${item.value} ${item.label}`}
           testID={item.testID}
         >
-          <Text style={[uiStyles.statValue, { color: colors.inkPrimary }]}>
+          <Text
+            style={[
+              uiStyles.statValue,
+              { color: toneColor[item.tone ?? 'default'] },
+            ]}
+            maxFontSizeMultiplier={1.4}
+          >
             {item.value}
           </Text>
           <Text
-            style={[uiStyles.statLabel, { color: colors.inkMuted }]}
+            style={[uiStyles.statLabel, { color: m3.onSurfaceVariant }]}
             numberOfLines={1}
           >
             {item.label}
@@ -522,7 +791,25 @@ export function StatStripCard({
 }
 
 /**
- * Peak-End Rule confirmation banner/card inspired by "07 Registered".
+ * Material Design 3 (M3) Bottom Sheet Drag Handle (32×4dp pill).
+ * Preserves exported symbol name `IosSheetGrabber` for backwards compatibility.
+ */
+export function IosSheetGrabber({ style }: { style?: StyleProp<ViewStyle> }) {
+  const { m3 } = useAppPreferences();
+  return (
+    <View style={[uiStyles.grabberWrap, style]} accessibilityElementsHidden>
+      <View
+        style={[
+          uiStyles.grabberPill,
+          { backgroundColor: m3.onSurfaceVariant, opacity: 0.4 },
+        ]}
+      />
+    </View>
+  );
+}
+
+/**
+ * Peak-End Rule confirmation banner styled as an M3 Tonal Surface Card.
  */
 export function PeakSuccessBanner({
   title,
@@ -537,36 +824,291 @@ export function PeakSuccessBanner({
   onAction?: () => void;
   testID?: string;
 }) {
+  const { m3 } = useAppPreferences();
   return (
-    <View
-      style={uiStyles.peakCard}
-      accessibilityRole="alert"
-      accessibilityLiveRegion="polite"
-      testID={testID}
-    >
-      <View style={uiStyles.peakIconTile} accessibilityElementsHidden>
-        <View style={uiStyles.peakIconInner}>
-          <CheckCircleIcon
-            size={20}
-            color={CCS_CREST_COLORS.paperWhite}
-            strokeWidth={2.2}
-          />
+    <FadeSlideView>
+      <View
+        style={[
+          uiStyles.peakCard,
+          {
+            backgroundColor: m3.surfaceContainerLowest,
+            borderColor: m3.outlineVariant,
+          },
+        ]}
+        accessibilityRole="alert"
+        accessibilityLiveRegion="polite"
+        testID={testID}
+      >
+        <SuccessCheckView
+          triggerKey={message}
+          style={[
+            uiStyles.peakIconTile,
+            { backgroundColor: m3.primaryContainer },
+          ]}
+        >
+          <View
+            style={[uiStyles.peakIconInner, { backgroundColor: m3.primary }]}
+            accessibilityElementsHidden
+          >
+            <CheckCircleIcon
+              size={20}
+              color={m3.onPrimary}
+              strokeWidth={2.2}
+            />
+          </View>
+        </SuccessCheckView>
+        <View style={uiStyles.peakTextCol}>
+          {title ? (
+            <Text style={[uiStyles.peakTitle, { color: m3.onSurface }]}>
+              {title}
+            </Text>
+          ) : null}
+          <Text
+            style={[uiStyles.peakMessage, { color: m3.onSurfaceVariant }]}
+            selectable
+          >
+            {message}
+          </Text>
+          {actionLabel && onAction ? (
+            <AnimatedPressable
+              onPress={onAction}
+              haptic="selection"
+              accessibilityRole="button"
+              accessibilityLabel={actionLabel}
+              accessibilityHint={`Activate to ${actionLabel.toLowerCase()}`}
+              style={uiStyles.peakLinkWrap}
+            >
+              <Text
+                style={[uiStyles.peakLink, { color: m3.secondary }]}
+              >{`${actionLabel} →`}</Text>
+            </AnimatedPressable>
+          ) : null}
         </View>
       </View>
-      <View style={uiStyles.peakTextCol}>
-        {title ? <Text style={uiStyles.peakTitle}>{title}</Text> : null}
-        <Text style={uiStyles.peakMessage}>{message}</Text>
-        {actionLabel && onAction ? (
-          <AnimatedPressable
-            onPress={onAction}
-            accessibilityRole="button"
-            style={uiStyles.peakLinkWrap}
+    </FadeSlideView>
+  );
+}
+
+export type M3ButtonVariant =
+  | 'filled'
+  | 'tonal'
+  | 'outlined'
+  | 'text'
+  | 'elevated';
+
+export interface M3ButtonProps {
+  label: string;
+  onPress?: () => void;
+  variant?: M3ButtonVariant;
+  disabled?: boolean;
+  loading?: boolean;
+  leadingIcon?: ReactNode;
+  style?: StyleProp<ViewStyle>;
+  labelStyle?: StyleProp<TextStyle>;
+  accessibilityLabel?: string;
+  accessibilityHint?: string;
+  testID?: string;
+}
+
+/**
+ * Material Design 3 (M3) Common Button (Filled, Tonal, Outlined, Text, Elevated).
+ * Full-pill container (M3_SHAPE.full), >=48dp touch height, M3 state-layer feedback.
+ */
+export function M3Button({
+  label,
+  onPress,
+  variant = 'filled',
+  disabled = false,
+  loading = false,
+  leadingIcon,
+  style,
+  labelStyle,
+  accessibilityLabel,
+  accessibilityHint,
+  testID,
+}: M3ButtonProps) {
+  const { m3 } = useAppPreferences();
+  const isDisabled = disabled || loading;
+
+  const containerStyle: ViewStyle =
+    variant === 'filled'
+      ? { backgroundColor: m3.primary, borderColor: 'transparent', borderWidth: 0 }
+      : variant === 'tonal'
+        ? {
+            backgroundColor: m3.secondaryContainer,
+            borderColor: 'transparent',
+            borderWidth: 0,
+          }
+        : variant === 'outlined'
+          ? {
+              backgroundColor: m3.surfaceContainerHigh,
+              borderColor: m3.outline,
+              borderWidth: 0,
+            }
+          : variant === 'elevated'
+            ? {
+                backgroundColor: m3.surfaceContainerLow,
+                borderColor: 'transparent',
+                borderWidth: 0,
+                ...M3_ELEVATION.level1,
+              }
+            : {
+                backgroundColor: 'transparent',
+                borderColor: 'transparent',
+                borderWidth: 0,
+              };
+
+  const textColor =
+    variant === 'filled'
+      ? m3.onPrimary
+      : variant === 'tonal'
+        ? m3.onSecondaryContainer
+        : m3.primary;
+
+  return (
+    <AnimatedPressable
+      onPress={onPress}
+      disabled={isDisabled}
+      haptic={variant === 'text' ? 'none' : 'selection'}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityHint={accessibilityHint}
+      accessibilityState={{ disabled: isDisabled, busy: loading }}
+      testID={testID}
+      style={({ pressed }) => [
+        uiStyles.m3Button,
+        containerStyle,
+        variant === 'text' && uiStyles.m3ButtonTextOnly,
+        pressed && !isDisabled && { opacity: 1 - M3_STATE_LAYERS.pressed },
+        isDisabled && { opacity: M3_STATE_LAYERS.disabledContent },
+        style,
+      ]}
+    >
+      {loading ? (
+        <ActivityIndicator size="small" color={textColor} />
+      ) : (
+        <View style={uiStyles.m3ButtonInner}>
+          {leadingIcon ? leadingIcon : null}
+          <Text
+            style={[uiStyles.m3ButtonLabel, { color: textColor }, labelStyle]}
+            numberOfLines={1}
           >
-            <Text style={uiStyles.peakLink}>{`${actionLabel} →`}</Text>
-          </AnimatedPressable>
-        ) : null}
-      </View>
+            {label}
+          </Text>
+        </View>
+      )}
+    </AnimatedPressable>
+  );
+}
+
+export type M3CardVariant = 'elevated' | 'filled' | 'outlined';
+
+export interface M3CardProps {
+  children: ReactNode;
+  variant?: M3CardVariant;
+  style?: StyleProp<ViewStyle>;
+  testID?: string;
+}
+
+/**
+ * Material Design 3 (M3) Card (Elevated, Filled, Outlined).
+ */
+export function M3Card({
+  children,
+  variant = 'outlined',
+  style,
+  testID,
+}: M3CardProps) {
+  const { m3 } = useAppPreferences();
+  const variantStyle: ViewStyle =
+    variant === 'elevated'
+      ? {
+          backgroundColor: m3.surfaceContainerLow,
+          borderWidth: 0,
+          borderColor: m3.outlineVariant,
+          ...M3_ELEVATION.level0,
+        }
+      : variant === 'filled'
+        ? {
+            backgroundColor: m3.surfaceContainerHigh,
+            borderWidth: 0,
+            ...M3_ELEVATION.level0,
+          }
+        : {
+            backgroundColor: m3.surfaceContainerLowest,
+            borderWidth: 0,
+            borderColor: m3.outlineVariant,
+            ...M3_ELEVATION.level0,
+          };
+
+  return (
+    <View style={[uiStyles.m3Card, variantStyle, style]} testID={testID}>
+      {children}
     </View>
+  );
+}
+
+export interface M3ChipProps {
+  label: string;
+  selected?: boolean;
+  onPress?: () => void;
+  leadingIcon?: ReactNode;
+  disabled?: boolean;
+  style?: StyleProp<ViewStyle>;
+  testID?: string;
+}
+
+/**
+ * Flat Minimalist M3 Filter / Assist Pill Chip (full-pill borderless tonal fill,
+ * solid primary fill when selected).
+ */
+export function M3Chip({
+  label,
+  selected = false,
+  onPress,
+  leadingIcon,
+  disabled = false,
+  style,
+  testID,
+}: M3ChipProps) {
+  const { m3 } = useAppPreferences();
+  return (
+    <Pressable
+      onPress={() => {
+        if (!disabled) {
+          triggerHaptic('selection');
+          onPress?.();
+        }
+      }}
+      disabled={disabled}
+      hitSlop={6}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected, disabled }}
+      testID={testID}
+      style={({ pressed }) => [
+        uiStyles.m3Chip,
+        {
+          backgroundColor: selected ? m3.primary : m3.surfaceContainerLowest,
+          borderWidth: selected ? 0 : 1,
+          borderColor: m3.outlineVariant,
+        },
+        pressed && !disabled && { opacity: 1 - M3_STATE_LAYERS.pressed },
+        disabled && { opacity: M3_STATE_LAYERS.disabledContent },
+        style,
+      ]}
+    >
+      {leadingIcon ? leadingIcon : null}
+      <Text
+        style={[
+          uiStyles.m3ChipLabel,
+          { color: selected ? m3.onPrimary : m3.onSurfaceVariant },
+        ]}
+        numberOfLines={1}
+      >
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -596,24 +1138,6 @@ const uiStyles = StyleSheet.create({
     left: 0,
     right: 0,
   },
-  heroCircleLg: {
-    position: 'absolute',
-    width: 220,
-    height: 220,
-    borderRadius: 110,
-    backgroundColor: CCS_CREST_COLORS.heroBlueGlow,
-    top: -68,
-    right: -46,
-  },
-  heroCircleSm: {
-    position: 'absolute',
-    width: 128,
-    height: 128,
-    borderRadius: 64,
-    backgroundColor: CCS_CREST_COLORS.heroCyanGlow,
-    bottom: -52,
-    left: -26,
-  },
   heroInner: {
     width: '100%',
     maxWidth: CCS_CREST_SIZES.maxContentWidth,
@@ -623,7 +1147,7 @@ const uiStyles = StyleSheet.create({
     flexDirection: 'row',
     position: 'relative',
     backgroundColor: CCS_CREST_COLORS.slateWell,
-    borderRadius: CCS_CREST_RADII.md,
+    borderRadius: M3_SHAPE.full,
     padding: 4,
     gap: 4,
   },
@@ -632,50 +1156,50 @@ const uiStyles = StyleSheet.create({
     top: 4,
     bottom: 4,
     left: 0,
-    borderRadius: CCS_CREST_RADII.sm,
-    backgroundColor: CCS_CREST_COLORS.crestNavy,
-    ...CCS_CREST_SHADOWS.card,
+    borderRadius: M3_SHAPE.full,
+    borderWidth: 0,
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    ...M3_ELEVATION.level1,
   },
   segmentedTab: {
     flex: 1,
-    minHeight: 42,
-    borderRadius: CCS_CREST_RADII.sm,
+    minHeight: M3_SIZES.minTouchTarget,
+    borderRadius: M3_SHAPE.full,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: CCS_CREST_SPACING.sm,
+    paddingHorizontal: CCS_CREST_SPACING.md,
   },
   segmentedTabActive: {
-    backgroundColor: CCS_CREST_COLORS.crestNavy,
-    ...CCS_CREST_SHADOWS.card,
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
   },
   segmentedLabelRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
+    gap: 6,
   },
   segmentedText: {
+    ...M3_TYPOGRAPHY.labelLarge,
     fontSize: 13,
-    fontWeight: '600',
     color: CCS_CREST_COLORS.inkSecondary,
   },
   segmentedTextActive: {
-    color: CCS_CREST_COLORS.paperWhite,
-    fontWeight: '700',
+    color: CCS_CREST_COLORS.inkPrimary,
+    fontWeight: '800',
   },
   segmentedBadge: {
     backgroundColor: CCS_CREST_COLORS.laurelGoldSoft,
-    borderRadius: CCS_CREST_RADII.pill,
+    borderRadius: M3_SHAPE.full,
     paddingHorizontal: 6,
     paddingVertical: 1,
     minWidth: 18,
     alignItems: 'center',
   },
   segmentedBadgeActive: {
-    backgroundColor: 'rgba(255, 255, 255, 0.24)',
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
   },
   segmentedBadgeText: {
-    fontSize: 11,
+    ...M3_TYPOGRAPHY.labelSmall,
     fontWeight: '700',
     color: CCS_CREST_COLORS.laurelGoldInk,
     fontVariant: ['tabular-nums'],
@@ -684,79 +1208,124 @@ const uiStyles = StyleSheet.create({
     color: CCS_CREST_COLORS.paperWhite,
   },
   pressed: {
-    opacity: CCS_CREST_INTERACTION.pressedOpacity,
+    opacity: 1 - M3_STATE_LAYERS.pressed,
   },
   searchWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: CCS_CREST_COLORS.inputBg,
-    borderWidth: 1,
+    backgroundColor: CCS_CREST_COLORS.paperWhite,
+    borderWidth: 0,
     borderColor: CCS_CREST_COLORS.crestRule,
-    borderRadius: CCS_CREST_RADII.md,
-    paddingHorizontal: CCS_CREST_SPACING.md,
-    minHeight: 46,
-    gap: CCS_CREST_SPACING.sm,
+    borderRadius: M3_SHAPE.full,
+    paddingLeft: CCS_CREST_SPACING.lg,
+    paddingRight: CCS_CREST_SPACING.sm,
+    minHeight: M3_SIZES.searchBarHeight,
+    gap: CCS_CREST_SPACING.md,
   },
   searchInput: {
     flex: 1,
-    fontSize: 14,
+    ...M3_TYPOGRAPHY.bodyLarge,
+    fontSize: 16,
     color: CCS_CREST_COLORS.inkPrimary,
-    paddingVertical: 8,
+    alignSelf: 'stretch',
+    minHeight: M3_SIZES.minTouchTarget,
+    paddingVertical: 10,
+  },
+  markdownStack: {
+    gap: CCS_CREST_SPACING.sm,
+  },
+  markdownHeading: {
+    ...M3_TYPOGRAPHY.titleMedium,
+    marginTop: CCS_CREST_SPACING.xs,
+  },
+  markdownBulletRow: {
+    flexDirection: 'row',
+    gap: CCS_CREST_SPACING.sm,
+    paddingRight: CCS_CREST_SPACING.sm,
+  },
+  markdownBulletMark: {
+    minWidth: 10,
+  },
+  markdownBulletText: {
+    flex: 1,
   },
   clearButton: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: CCS_CREST_COLORS.slateWell,
+    width: 28,
+    height: 28,
+    borderRadius: M3_SHAPE.full,
+    backgroundColor: CCS_CREST_COLORS.studioBlue,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  skeletonCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: CCS_CREST_SPACING.md,
+    padding: CCS_CREST_SPACING.lg,
+    borderRadius: M3_SHAPE.large,
+    borderCurve: 'continuous',
+    borderWidth: 0,
+  },
+  skeletonLines: {
+    flex: 1,
+    gap: CCS_CREST_SPACING.sm,
   },
   statCard: {
     flexDirection: 'row',
-    backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderRadius: CCS_CREST_RADII.lg,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.crestRule,
-    paddingVertical: CCS_CREST_SPACING.lg,
-    ...CCS_CREST_SHADOWS.card,
+    gap: CCS_CREST_SPACING.sm,
   },
   statCell: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: CCS_CREST_SPACING.sm,
+    alignItems: 'flex-start',
+    justifyContent: 'flex-end',
+    paddingHorizontal: CCS_CREST_SPACING.md,
+    paddingVertical: CCS_CREST_SPACING.md,
+    minHeight: 96,
+    borderRadius: M3_SHAPE.large,
+    borderCurve: 'continuous',
+    borderWidth: 0,
     gap: 2,
   },
-  statCellDivider: {
-    borderLeftWidth: 1,
-    borderLeftColor: CCS_CREST_COLORS.crestRule,
-  },
   statValue: {
-    fontSize: 20,
+    ...M3_TYPOGRAPHY.headlineSmall,
+    fontSize: 36,
+    lineHeight: 42,
     fontWeight: '800',
+    letterSpacing: -1,
     color: CCS_CREST_COLORS.inkPrimary,
     fontVariant: ['tabular-nums'],
   },
   statLabel: {
-    fontSize: 11,
-    fontWeight: '600',
+    ...M3_TYPOGRAPHY.labelMedium,
     color: CCS_CREST_COLORS.inkMuted,
+  },
+  grabberWrap: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingTop: CCS_CREST_SPACING.md,
+    paddingBottom: CCS_CREST_SPACING.sm,
+  },
+  grabberPill: {
+    width: M3_SIZES.dragHandleWidth,
+    height: M3_SIZES.dragHandleHeight,
+    borderRadius: M3_SHAPE.full,
   },
   peakCard: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: CCS_CREST_COLORS.paperWhite,
-    borderRadius: CCS_CREST_RADII.lg,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.circuitBorder,
+    borderRadius: M3_SHAPE.large,
+    borderCurve: 'continuous',
+    borderWidth: 0,
+    borderColor: CCS_CREST_COLORS.crestRule,
     padding: CCS_CREST_SPACING.lg,
     gap: CCS_CREST_SPACING.md,
-    ...CCS_CREST_SHADOWS.card,
+    ...M3_ELEVATION.level0,
   },
   peakIconTile: {
     width: 48,
     height: 48,
-    borderRadius: CCS_CREST_RADII.md,
+    borderRadius: M3_SHAPE.medium,
     backgroundColor: CCS_CREST_COLORS.circuitTint,
     alignItems: 'center',
     justifyContent: 'center',
@@ -764,7 +1333,7 @@ const uiStyles = StyleSheet.create({
   peakIconInner: {
     width: 34,
     height: 34,
-    borderRadius: 17,
+    borderRadius: M3_SHAPE.full,
     backgroundColor: CCS_CREST_COLORS.heroBlue,
     alignItems: 'center',
     justifyContent: 'center',
@@ -774,13 +1343,11 @@ const uiStyles = StyleSheet.create({
     gap: 3,
   },
   peakTitle: {
-    ...CCS_CREST_TYPOGRAPHY.title,
+    ...M3_TYPOGRAPHY.titleMedium,
     color: CCS_CREST_COLORS.inkPrimary,
   },
   peakMessage: {
-    ...CCS_CREST_TYPOGRAPHY.body,
-    fontSize: 13,
-    lineHeight: 19,
+    ...M3_TYPOGRAPHY.bodyMedium,
     color: CCS_CREST_COLORS.inkSecondary,
   },
   peakLinkWrap: {
@@ -788,8 +1355,43 @@ const uiStyles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   peakLink: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: CCS_CREST_COLORS.heroBlue,
+    ...M3_TYPOGRAPHY.labelLarge,
+    color: CCS_CREST_COLORS.circuitBlue,
+  },
+  m3Button: {
+    minHeight: 54,
+    borderRadius: M3_SHAPE.full,
+    paddingHorizontal: CCS_CREST_SPACING.xxl,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  m3ButtonTextOnly: {
+    paddingHorizontal: CCS_CREST_SPACING.md,
+  },
+  m3ButtonInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: CCS_CREST_SPACING.sm,
+  },
+  m3ButtonLabel: {
+    ...M3_TYPOGRAPHY.labelLarge,
+  },
+  m3Card: {
+    borderRadius: 24,
+    borderCurve: 'continuous',
+    padding: CCS_CREST_SPACING.xl,
+  },
+  m3Chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 40,
+    borderRadius: M3_SHAPE.full,
+    paddingHorizontal: CCS_CREST_SPACING.xl,
+    gap: CCS_CREST_SPACING.sm,
+  },
+  m3ChipLabel: {
+    ...M3_TYPOGRAPHY.labelLarge,
   },
 });

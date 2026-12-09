@@ -1,6 +1,5 @@
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import {
-  ActivityIndicator,
   ScrollView,
   StyleSheet,
   Text,
@@ -14,7 +13,8 @@ import {
 } from '../../shared/gmetrix';
 import { BackIcon, BellIcon, CheckCircleIcon, ChevronIcon } from './AppIcons';
 import { AnimatedPressable } from './MotionPrimitives';
-import { buildRefreshControl } from './UiPrimitives';
+import { buildRefreshControl, SkeletonCard } from './UiPrimitives';
+import { useAppPreferences } from '../theme/appPreferences';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
@@ -53,7 +53,7 @@ interface FilterOption {
 const FILTER_OPTIONS: readonly FilterOption[] = [
   { id: 'all', label: 'All' },
   { id: 'unread', label: 'Unread' },
-  { id: 'gmetrix_key', label: 'GMetrix' },
+  { id: 'gmetrix_key', label: 'Access Keys' },
   { id: 'org_application', label: 'Orgs' },
   { id: 'event', label: 'Events' },
 ];
@@ -152,7 +152,7 @@ function resolvePalette(
 function formatNotificationTypeLabel(type: NotificationType): string {
   switch (type) {
     case 'gmetrix_key':
-      return 'GMetrix Key';
+      return 'Access Key';
     case 'org_application':
       return 'Organization';
     case 'event':
@@ -198,8 +198,8 @@ function getEmptyStateCopy(filter: NotificationFilterId): {
       };
     case 'gmetrix_key':
       return {
-        title: 'No GMetrix notifications',
-        body: 'Certification key releases and GMetrix updates will appear here.',
+        title: 'No Access Key notifications',
+        body: 'Access key releases and certification updates will appear here.',
       };
     case 'org_application':
       return {
@@ -215,7 +215,7 @@ function getEmptyStateCopy(filter: NotificationFilterId): {
     default:
       return {
         title: 'No notifications yet',
-        body: 'GMetrix key releases, organization updates, and department events will show up here.',
+        body: 'Access key releases, organization updates, and department events will show up here.',
       };
   }
 }
@@ -225,7 +225,7 @@ export function NotificationsScreen({
   loading = false,
   refreshing = false,
   errorMessage = null,
-  isDark = false,
+  isDark,
   colors,
   onRefresh,
   onBack,
@@ -233,12 +233,15 @@ export function NotificationsScreen({
   onMarkAllRead,
   renderNotificationWrapper,
 }: NotificationsScreenProps) {
+  const prefs = useAppPreferences();
+  const effectiveIsDark = isDark ?? prefs.isDark;
+  const effectiveColors = colors ?? prefs.colors;
   const [activeFilter, setActiveFilter] = useState<NotificationFilterId>('all');
   const [markingAll, setMarkingAll] = useState(false);
 
   const palette = useMemo(
-    () => resolvePalette(isDark, colors),
-    [isDark, colors]
+    () => resolvePalette(effectiveIsDark, effectiveColors),
+    [effectiveIsDark, effectiveColors]
   );
 
   const unreadCount = useMemo(
@@ -422,7 +425,7 @@ export function NotificationsScreen({
       <ScrollView
         style={styles.listScroll}
         contentContainerStyle={styles.listContent}
-        refreshControl={buildRefreshControl(refreshing, onRefresh, isDark)}
+        refreshControl={buildRefreshControl(refreshing, onRefresh, effectiveIsDark)}
         testID="notifications-scroll-view"
       >
         <View style={styles.innerColumn}>
@@ -449,20 +452,9 @@ export function NotificationsScreen({
 
           <View style={styles.cardStack} testID="notifications-list">
             {loading && notifications.length === 0 ? (
-              <View
-                style={[
-                  styles.stateCard,
-                  {
-                    backgroundColor: palette.surface,
-                    borderColor: palette.rule,
-                  },
-                ]}
-                testID="notifications-loading"
-              >
-                <ActivityIndicator size="small" color={palette.accent} />
-                <Text style={[styles.mutedText, { color: palette.inkMuted }]}>
-                  Loading notifications...
-                </Text>
+              <View style={styles.cardStack} testID="notifications-loading">
+                <SkeletonCard label="Loading notifications" />
+                <SkeletonCard label="Loading notifications" />
               </View>
             ) : filteredNotifications.length === 0 ? (
               <View
@@ -649,7 +641,7 @@ const styles = StyleSheet.create({
     minWidth: CCS_CREST_SIZES.minTouchHeight,
     minHeight: CCS_CREST_SIZES.minTouchHeight,
     borderRadius: CCS_CREST_RADII.pill,
-    borderWidth: 1,
+    borderWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -667,7 +659,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: CCS_CREST_SPACING.sm,
     paddingVertical: 3,
     borderRadius: CCS_CREST_RADII.pill,
-    borderWidth: 1,
+    borderWidth: 0,
   },
   unreadCountText: {
     ...CCS_CREST_TYPOGRAPHY.label,
@@ -677,7 +669,7 @@ const styles = StyleSheet.create({
     minHeight: CCS_CREST_SIZES.minTouchHeight,
     paddingHorizontal: CCS_CREST_SPACING.md,
     borderRadius: CCS_CREST_RADII.pill,
-    borderWidth: 1,
+    borderWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -700,7 +692,7 @@ const styles = StyleSheet.create({
     minHeight: CCS_CREST_SIZES.minTouchHeight,
     paddingHorizontal: CCS_CREST_SPACING.lg,
     borderRadius: CCS_CREST_RADII.pill,
-    borderWidth: 1,
+    borderWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -714,7 +706,7 @@ const styles = StyleSheet.create({
   listContent: {
     paddingHorizontal: CCS_CREST_SPACING.lg,
     paddingTop: CCS_CREST_SPACING.lg,
-    paddingBottom: CCS_CREST_SAFE_AREA.bottom + CCS_CREST_SPACING.xxl,
+    paddingBottom: CCS_CREST_SAFE_AREA.bottom + CCS_CREST_SIZES.floatingNavClearance,
   },
   innerColumn: {
     width: '100%',
@@ -724,7 +716,7 @@ const styles = StyleSheet.create({
   },
   errorBanner: {
     borderRadius: CCS_CREST_RADII.md,
-    borderWidth: 1,
+    borderWidth: 0,
     paddingHorizontal: CCS_CREST_SPACING.lg,
     paddingVertical: CCS_CREST_SPACING.md,
   },
@@ -737,7 +729,7 @@ const styles = StyleSheet.create({
   },
   stateCard: {
     borderRadius: CCS_CREST_RADII.lg,
-    borderWidth: 1,
+    borderWidth: 0,
     paddingHorizontal: CCS_CREST_SPACING.xl,
     paddingVertical: CCS_CREST_SPACING.xxl,
     alignItems: 'center',
@@ -762,7 +754,7 @@ const styles = StyleSheet.create({
   },
   itemCard: {
     borderRadius: CCS_CREST_RADII.lg,
-    borderWidth: 1,
+    borderWidth: 0,
     padding: CCS_CREST_SPACING.lg,
     gap: CCS_CREST_SPACING.sm,
     ...CCS_CREST_SHADOWS.card,
@@ -788,7 +780,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: CCS_CREST_SPACING.sm,
     paddingVertical: 3,
     borderRadius: CCS_CREST_RADII.pill,
-    borderWidth: 1,
+    borderWidth: 0,
   },
   typePillText: {
     ...CCS_CREST_TYPOGRAPHY.microLabel,

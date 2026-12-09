@@ -92,14 +92,94 @@ export type AdminSessionState =
     }
   | { status: 'authenticated'; profile: AdminProfileDto };
 
+const WEB_ADMIN_HTTP_STATUS_REGEX =
+  /(?:\(\s*(?:http\s+)?(?:4\d{2}|5\d{2})\s*\)|\b(?:http|status(?:\s+code)?)\s*[:=]?\s*(?:4\d{2}|5\d{2})\b|\b(?:400|401|403|404|408|409|422|429|500|502|503|504)\s+(?:bad request|unauthorized|forbidden|not found|timeout|conflict|unprocessable|too many requests|internal server error|bad gateway|service unavailable|gateway timeout)\b|edge function returned a non-2xx status code)/i;
+
+const WEB_ADMIN_INTERNAL_DB_REGEX =
+  /\b(?:PGRST\d+|22P02|23505|23503|42501|42P01|ECONNREFUSED|ETIMEDOUT|ENOTFOUND)\b|row-level security|violates .* constraint|syntax error at or near|permission denied for (?:table|relation|function)|null value in column|invalid input syntax for/i;
+
+const WEB_ADMIN_NETWORK_REGEX =
+  /network request failed|failed to fetch|\bload failed\b|the internet connection appears to be offline|request timed?\s*out/i;
+
+const WEB_ADMIN_RUNTIME_OR_STACK_REGEX =
+  /^(?:TypeError|RangeError|SyntaxError|ReferenceError|AbortError|FetchError)\s*:\s*|\n\s+at\s+\S+/i;
+
+function mapWebAdminStatusError(raw: string): string | null {
+  if (/\b401\b/.test(raw)) {
+    return 'Your admin session has expired. Please sign in again to continue.';
+  }
+  if (/\b403\b/.test(raw)) {
+    return "You don't have permission to perform this admin action.";
+  }
+  if (/\b404\b/.test(raw)) {
+    return 'This service is temporarily unavailable. Refresh the page or try again shortly.';
+  }
+  if (/\b429\b|rate limit/i.test(raw)) {
+    return 'Too many requests right now. Please wait a moment and try again.';
+  }
+  if (/\b5\d{2}\b|non-2xx/i.test(raw)) {
+    return 'We ran into a temporary server issue. Please try again in a moment.';
+  }
+  if (/\b4\d{2}\b/.test(raw)) {
+    return 'We could not process that request. Please verify your entries and try again.';
+  }
+  return null;
+}
+
 export function formatWebAdminError(err: unknown, fallback: string): string {
   if (err instanceof z.ZodError) {
     return err.issues[0]?.message ?? fallback;
   }
-  if (err instanceof Error && err.message.trim().length > 0) {
-    return err.message;
+
+  const raw = err instanceof Error ? err.message : '';
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return fallback;
   }
-  return fallback;
+
+  if (
+    WEB_ADMIN_NETWORK_REGEX.test(trimmed) ||
+    WEB_ADMIN_HTTP_STATUS_REGEX.test(trimmed) ||
+    WEB_ADMIN_INTERNAL_DB_REGEX.test(trimmed) ||
+    WEB_ADMIN_RUNTIME_OR_STACK_REGEX.test(trimmed)
+  ) {
+    if (typeof process === 'undefined' || process.env?.NODE_ENV !== 'test') {
+      console.warn('[MyCCS:WebAdmin]', err);
+    }
+    if (WEB_ADMIN_NETWORK_REGEX.test(trimmed)) {
+      return 'Unable to connect right now. Check your internet connection and try again.';
+    }
+    if (WEB_ADMIN_HTTP_STATUS_REGEX.test(trimmed)) {
+      return mapWebAdminStatusError(trimmed) ?? fallback;
+    }
+    if (/23505|duplicate key/i.test(trimmed)) {
+      return 'This record already exists. Please review your details and try again.';
+    }
+    if (/42501|row-level security|permission denied/i.test(trimmed)) {
+      return "You don't have permission to perform this admin action.";
+    }
+    return fallback;
+  }
+
+  if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+    try {
+      const parsed = JSON.parse(trimmed) as { message?: unknown; error?: unknown };
+      const nested =
+        typeof parsed.message === 'string'
+          ? parsed.message
+          : typeof parsed.error === 'string'
+            ? parsed.error
+            : '';
+      if (nested.trim().length > 0) {
+        return formatWebAdminError(new Error(nested), fallback);
+      }
+      return fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  return trimmed;
 }
 
 export type AdminAccessEvaluation =

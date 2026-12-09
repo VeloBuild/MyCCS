@@ -726,7 +726,7 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
 
     it('renders App, completes signup -> OTP -> opaque QR -> signout -> sign-in without exposing student_id, and handles UI errors', async () => {
       const appTree = await render(createElement(App));
-      expect(appTree.getByText('MyCCS Institutional Auth')).toBeTruthy();
+      expect(appTree.getByText('Welcome to MyCCS')).toBeTruthy();
 
       const { client, mocks } = createMockSupabaseClient();
       const qrToken = await generateOpaqueQrToken(TEST_PROFILE_ID, TEST_QR_SECRET);
@@ -1110,7 +1110,7 @@ describe('spec-10-app-splash-loading: session restore settles on every outcome',
     );
 
     expect(screen.getByTestId('boot-loading-view')).toBeTruthy();
-    expect(screen.queryByText('MyCCS Institutional Auth')).toBeNull();
+    expect(screen.queryByText('Welcome to MyCCS')).toBeNull();
     expect(onSessionRestoreSettled).not.toHaveBeenCalled();
   });
 
@@ -1126,7 +1126,7 @@ describe('spec-10-app-splash-loading: session restore settles on every outcome',
     await waitFor(() => {
       expect(screen.queryByTestId('boot-loading-view')).toBeNull();
     });
-    expect(screen.getByText('MyCCS Institutional Auth')).toBeTruthy();
+    expect(screen.getByText('Welcome to MyCCS')).toBeTruthy();
     expect(onSessionRestoreSettled).toHaveBeenCalledTimes(1);
   });
 
@@ -1167,7 +1167,7 @@ describe('spec-10-app-splash-loading: session restore settles on every outcome',
     await waitFor(() => {
       expect(screen.queryByTestId('boot-loading-view')).toBeNull();
     });
-    expect(screen.queryByText('MyCCS Institutional Auth')).toBeNull();
+    expect(screen.queryByText('Welcome to MyCCS')).toBeNull();
     expect(onSessionRestoreSettled).toHaveBeenCalledTimes(1);
     restoreSpy.mockRestore();
   });

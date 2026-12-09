@@ -18,7 +18,7 @@ describe('<App />', () => {
   it('renders the institutional auth screen behind the animated splash', async () => {
     const tree = await render(createElement(App));
     await waitFor(() => {
-      expect(tree.getByText('MyCCS Institutional Auth')).toBeTruthy();
+      expect(tree.getByText('Welcome to MyCCS')).toBeTruthy();
     });
     expect(SplashScreen.preventAutoHideAsync).toHaveBeenCalledTimes(1);
     await waitFor(() => {

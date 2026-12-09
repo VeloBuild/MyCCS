@@ -2935,15 +2935,9 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       fireEvent.press(screen.getByTestId('events-new-button'));
     });
 
-    // Type invalid onsite rule drafts while in onsite mode, then switch to online.
-    await fireEvent.changeText(
-      screen.getByTestId('event-form-grace-input'),
-      'abc'
-    );
-    await fireEvent.changeText(
-      screen.getByTestId('event-form-autocheckout-input'),
-      ''
-    );
+    // Adjust onsite rule counters while in onsite mode, then switch to online.
+    await fireEvent.press(screen.getByTestId('event-form-grace-input-plus'));
+    await fireEvent.press(screen.getByTestId('event-form-autocheckout-input-minus'));
     await fireEvent.press(screen.getByTestId('event-form-modality-online'));
     await fireEvent.changeText(
       screen.getByTestId('event-form-title-input'),
@@ -3019,10 +3013,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       fireEvent.press(screen.getByTestId('event-edit-button'));
     });
     await fireEvent.press(screen.getByTestId('event-form-modality-onsite'));
-    await fireEvent.changeText(
-      screen.getByTestId('event-form-grace-input'),
-      'bad-grace'
-    );
+    await fireEvent.press(screen.getByTestId('event-form-grace-input-plus'));
     await fireEvent.press(screen.getByTestId('event-form-modality-online'));
     await fireEvent.changeText(
       screen.getByTestId('event-form-title-input'),
@@ -3979,7 +3970,9 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     });
 
     expect(onSyncAttendanceBatch).toHaveBeenCalledTimes(2);
-    expect(hookApi.scannerError).toBe('Chunk 2 upload failed (503)');
+    expect(hookApi.scannerError).toBe(
+      'We ran into a temporary server issue. Please try again in a moment.'
+    );
     expect(hookApi.scannerPendingCount).toBe(1);
     expect(hookApi.scannerRejectedScans).toHaveLength(1);
     expect(hookApi.scannerRejectedScans[0].clientScanId).toBe(
@@ -4027,7 +4020,9 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       await hookApi.handleSyncPendingScans(EVENT_ONSITE_ID);
     });
 
-    expect(hookApi.scannerError).toBe('Upload still down (502)');
+    expect(hookApi.scannerError).toBe(
+      'We ran into a temporary server issue. Please try again in a moment.'
+    );
     expect(hookApi.scannerPendingCount).toBe(1);
     historyReadSpy.mockRestore();
   }, 15000);

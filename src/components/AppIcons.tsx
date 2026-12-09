@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
 import QRCode from 'qrcode';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
+import { useAppPreferences } from '../theme/appPreferences';
 import { CCS_CREST_COLORS } from '../theme/ccsCrest';
 
 export interface IconProps {
@@ -721,48 +721,43 @@ export function ExpandIcon({
 
 export function CcsCrestMark({
   size = 38,
-  variant = 'frosted',
+  tone = 'auto',
+  color,
 }: {
   size?: number;
-  variant?: 'frosted' | 'solid';
+  tone?: 'auto' | 'onDark';
+  color?: string;
 }) {
-  const isFrosted = variant === 'frosted';
+  const { isDark } = useAppPreferences();
+  const fillColor =
+    color ??
+    (tone === 'onDark' ? '#FFFFFF' : isDark ? '#60A5FA' : '#0B2E59');
+
   return (
-    <View
-      style={[
-        markStyles.badge,
-        isFrosted ? markStyles.badgeFrosted : markStyles.badgeSolid,
-        { width: size, height: size, borderRadius: Math.round(size * 0.28) },
-      ]}
+    <Svg
+      width={size}
+      height={size}
+      viewBox="0 0 256 256"
+      fill="none"
       accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
     >
-      <Text style={[markStyles.text, { fontSize: Math.round(size * 0.34) }]}>
-        CCS
-      </Text>
-    </View>
+      <Path
+        d="M50 28H98A22 22 0 0 1 120 50V64H86A10 10 0 0 0 86 84H120V98A22 22 0 0 1 98 120H50A22 22 0 0 1 28 98V50A22 22 0 0 1 50 28Z"
+        fill={fillColor}
+      />
+      <Path
+        d="M158 28H206A22 22 0 0 1 228 50V64H194A10 10 0 0 0 194 84H228V98A22 22 0 0 1 206 120H158A22 22 0 0 1 136 98V50A22 22 0 0 1 158 28Z"
+        fill={fillColor}
+      />
+      <Path
+        d="M50 136H109.67A20 20 0 0 0 146.33 136H206A22 22 0 0 1 227.9 156H114A8 8 0 0 0 114 172H228V206A22 22 0 0 1 206 228H50A22 22 0 0 1 28.1 208H142A8 8 0 0 0 142 192H28V158A22 22 0 0 1 50 136Z"
+        fill={fillColor}
+      />
+      <Circle cx={128} cy={128} r={12} fill={fillColor} />
+    </Svg>
   );
 }
-
-const markStyles = StyleSheet.create({
-  badge: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1.5,
-  },
-  badgeFrosted: {
-    backgroundColor: CCS_CREST_COLORS.heroFrostBg,
-    borderColor: CCS_CREST_COLORS.laurelGold,
-  },
-  badgeSolid: {
-    backgroundColor: CCS_CREST_COLORS.crestNavy,
-    borderColor: CCS_CREST_COLORS.laurelGold,
-  },
-  text: {
-    color: CCS_CREST_COLORS.paperWhite,
-    fontWeight: '800',
-    letterSpacing: 0.6,
-  },
-});
 
 /**
  * Standards-compliant ISO/IEC 18004 scannable QR Code SVG encoding the opaque signed token (zero PII).

@@ -200,14 +200,16 @@ describe('SettingsView component with AppPreferencesProvider', () => {
     jest.restoreAllMocks();
   });
 
-  it('toggles dark mode and updates theme mode selector immediately', async () => {
+  it('switches theme mode via System | Light | Dark selector immediately', async () => {
     const onBack = jest.fn();
-    const { getByTestId } = await render(
+    const { getByTestId, queryByTestId } = await render(
       <AppPreferencesProvider initialPreferences={{ themeMode: 'light' }}>
         <PreferencesProbe />
         <SettingsView profile={MOCK_PROFILE} onBack={onBack} />
       </AppPreferencesProvider>
     );
+
+    expect(queryByTestId('settings-dark-mode-switch')).toBeNull();
 
     await waitFor(() => {
       expect(JSON.parse(getByTestId('prefs-probe').props.children)).toMatchObject(
@@ -223,7 +225,7 @@ describe('SettingsView component with AppPreferencesProvider', () => {
     );
     expect(initialStyle.backgroundColor).toBe(CCS_CREST_COLORS.crestCanvas);
 
-    await fireEvent(getByTestId('settings-dark-mode-switch'), 'valueChange', true);
+    await fireEvent.press(getByTestId('settings-theme-dark'));
 
     await waitFor(() => {
       expect(JSON.parse(getByTestId('prefs-probe').props.children)).toMatchObject(
@@ -419,7 +421,7 @@ describe('SettingsView component with AppPreferencesProvider', () => {
       );
     });
 
-    await fireEvent(getByTestId('settings-dark-mode-switch'), 'valueChange', true);
+    await fireEvent.press(getByTestId('settings-theme-dark'));
     await waitFor(() => {
       expect(JSON.parse(getByTestId('prefs-probe').props.children)).toMatchObject(
         {

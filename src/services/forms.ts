@@ -97,6 +97,8 @@ export interface FormsSupabaseClient {
   ): PromiseLike<FormsQueryResult<unknown>>;
 }
 
+import { formatUserFacingError } from '../utils/userFacingError';
+
 export function adaptFormsSupabaseClient(
   client: SupabaseClient
 ): FormsSupabaseClient {
@@ -112,13 +114,9 @@ export function formatFormServiceError(err: unknown, fallback: string): string {
     if (!issue) {
       return fallback;
     }
-    const path = issue.path.length > 0 ? `${issue.path.join('.')}: ` : '';
-    return `${path}${issue.message || fallback}`;
+    return issue.message?.trim() || fallback;
   }
-  if (err instanceof Error && err.message.trim().length > 0) {
-    return err.message.trim();
-  }
-  return fallback;
+  return formatUserFacingError(err, fallback, 'forms');
 }
 
 function parseAtBoundary<T>(

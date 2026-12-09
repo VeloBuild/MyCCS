@@ -930,8 +930,11 @@ describe('spec-05-gmetrix-csv-and-push (SCRUM-14) — Mobile Keys, Alerts & Push
         })
       );
 
+      // A failed fetch replaces the empty state so users are never told
+      // "nothing assigned" when the request actually failed.
       expect(view.getByTestId('keys-error-banner')).toBeTruthy();
-      expect(view.getByTestId('keys-empty')).toBeTruthy();
+      expect(view.getByText('Key service unavailable.')).toBeTruthy();
+      expect(view.queryByTestId('keys-empty')).toBeNull();
       expect(view.queryByTestId('keys-alerts-unread-badge')).toBeNull();
 
       await view.rerender(
@@ -947,7 +950,7 @@ describe('spec-05-gmetrix-csv-and-push (SCRUM-14) — Mobile Keys, Alerts & Push
         })
       );
       expect(view.getByTestId('certifications-error-banner')).toBeTruthy();
-      expect(view.getByTestId('certifications-empty')).toBeTruthy();
+      expect(view.queryByTestId('certifications-empty')).toBeNull();
 
       await view.rerender(
         createElement(CertificationsAndKeysView, {
@@ -962,7 +965,7 @@ describe('spec-05-gmetrix-csv-and-push (SCRUM-14) — Mobile Keys, Alerts & Push
         })
       );
       expect(view.getByTestId('notifications-error-banner')).toBeTruthy();
-      expect(view.getByTestId('notifications-empty')).toBeTruthy();
+      expect(view.queryByTestId('notifications-empty')).toBeNull();
     });
 
     it('uses generalized Access Key terminology and renders adaptive provider dividers in Directory', async () => {
