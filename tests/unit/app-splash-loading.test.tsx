@@ -1,8 +1,15 @@
 import { createElement, type ReactNode } from 'react';
-import { Animated, Text, View } from 'react-native';
+import { Animated, Text, useColorScheme, View } from 'react-native';
 import { render, renderHook, waitFor } from '@testing-library/react-native';
 import * as SplashScreen from 'expo-splash-screen';
-import { BootGate } from '../../src/components/BootGate';
+import splashLogo from '../../assets/splash/splash-icon.png';
+import splashLogoReversed from '../../assets/splash/splash-icon-reversed.png';
+import {
+  BootGate,
+  SPLASH_BACKGROUND_DARK,
+  SPLASH_BACKGROUND_LIGHT,
+  SPLASH_LOGO_SIZE,
+} from '../../src/components/BootGate';
 import { BootLoadingView, BOOT_LOADING_LABEL } from '../../src/components/BootLoadingView';
 import { LaunchFadeView } from '../../src/components/MotionPrimitives';
 import { BOOT_GATE_TIMEOUT_MS, useBootGate } from '../../src/hooks/useBootGate';
@@ -14,22 +21,35 @@ jest.mock('expo-secure-store', () => ({
   deleteItemAsync: jest.fn().mockResolvedValue(undefined),
 }));
 
+jest.mock('react-native/Libraries/Utilities/useColorScheme', () => ({
+  __esModule: true,
+  default: jest.fn(() => 'light'),
+}));
+
 jest.mock('expo-splash-screen', () => ({
   preventAutoHideAsync: jest.fn(() => Promise.resolve(true)),
   hideAsync: jest.fn(() => Promise.resolve()),
 }));
 
-const mockAnimatedSplash = jest.fn(
-  ({ children }: { children?: ReactNode; isLoaded: boolean }) =>
-    createElement(View, { testID: 'animated-splash' }, children)
+type AnimatedSplashMockProps = {
+  children?: ReactNode;
+  isLoaded: boolean;
+  logoImage: unknown;
+  backgroundColor?: string;
+  logoWidth?: number;
+  logoHeight?: number;
+};
+
+const mockAnimatedSplash = jest.fn((props: AnimatedSplashMockProps) =>
+  createElement(View, { testID: 'animated-splash' }, props.children)
 );
 
 jest.mock('react-native-animated-splash-screen', () => ({
   __esModule: true,
-  default: (props: { children?: ReactNode; isLoaded: boolean }) => mockAnimatedSplash(props),
+  default: (props: AnimatedSplashMockProps) => mockAnimatedSplash(props),
 }));
 
-function lastAnimatedSplashProps(): { isLoaded: boolean } | undefined {
+function lastAnimatedSplashProps(): AnimatedSplashMockProps | undefined {
   const calls = mockAnimatedSplash.mock.calls;
   return calls.length > 0 ? calls[calls.length - 1][0] : undefined;
 }
@@ -287,5 +307,48 @@ describe('BootGate (animated splash and native hide)', () => {
       expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
     });
     expect(mockAnimatedSplash).not.toHaveBeenCalled();
+  });
+});
+
+describe('BootGate splash variant (matches the native splash by OS appearance)', () => {
+  beforeEach(() => {
+    jest.mocked(SplashScreen.hideAsync).mockClear();
+    mockAnimatedSplash.mockClear();
+    jest.mocked(useColorScheme).mockReturnValue('light');
+  });
+
+  const tree = () =>
+    createElement(AppPreferencesProvider, {
+      initialPreferences: { reduceMotion: false },
+      children: createElement(BootGate, {
+        cacheRestored: true,
+        sessionSettled: true,
+        children: createElement(Text, null, 'app root'),
+      }),
+    });
+
+  it('light OS appearance: uses the full-colour mark on the light canvas at 100 px', async () => {
+    await render(tree());
+
+    await waitFor(() => {
+      expect(lastAnimatedSplashProps()).toBeDefined();
+    });
+    const props = lastAnimatedSplashProps();
+    expect(props?.logoImage).toBe(splashLogo);
+    expect(props?.backgroundColor).toBe(SPLASH_BACKGROUND_LIGHT);
+    expect(props?.logoWidth).toBe(SPLASH_LOGO_SIZE);
+    expect(props?.logoHeight).toBe(SPLASH_LOGO_SIZE);
+  });
+
+  it('dark OS appearance: uses the reversed mark on the dark canvas', async () => {
+    jest.mocked(useColorScheme).mockReturnValue('dark');
+    await render(tree());
+
+    await waitFor(() => {
+      expect(lastAnimatedSplashProps()).toBeDefined();
+    });
+    const props = lastAnimatedSplashProps();
+    expect(props?.logoImage).toBe(splashLogoReversed);
+    expect(props?.backgroundColor).toBe(SPLASH_BACKGROUND_DARK);
   });
 });

@@ -42,9 +42,9 @@
     "semantic_hash": ""
   },
   "app.json": {
-    "mtime": 1796797565.6858957,
-    "seen": 1796798586.4467967,
-    "ast_hash": "7ade7aea6449d9c799e2c23aeb27b464",
+    "mtime": 1796801640.2799857,
+    "seen": 1796801889.8463976,
+    "ast_hash": "02898beb477890fb9fe909a6af6ca93d",
     "semantic_hash": ""
   },
   "docs/myccs.figma.variables.json": {
@@ -1848,9 +1848,9 @@
     "semantic_hash": ""
   },
   "src/components/BootGate.tsx": {
-    "mtime": 1796800074.0266316,
-    "seen": 1796800435.2304127,
-    "ast_hash": "781a454d679652a7484d1a4752e2bf69",
+    "mtime": 1796801728.5799687,
+    "seen": 1796801889.8566983,
+    "ast_hash": "2bea0015f2f5b11230683ef9e29657d1",
     "semantic_hash": ""
   },
   "src/components/BootLoadingView.tsx": {
@@ -1866,9 +1866,9 @@
     "semantic_hash": ""
   },
   "tests/unit/app-splash-loading.test.tsx": {
-    "mtime": 1796800246.067827,
-    "seen": 1796800435.2483132,
-    "ast_hash": "f96d6cc1a4767a5e55ca365b602893ff",
+    "mtime": 1796801790.8841877,
+    "seen": 1796801889.878438,
+    "ast_hash": "ad630916800ee0a25f251d85b679fefa",
     "semantic_hash": ""
   },
   "openspec/changes/add-app-splash-loading/.openspec.yaml": {
@@ -1911,6 +1911,36 @@
     "mtime": 1796800051.6902046,
     "seen": 1796800435.241531,
     "ast_hash": "3a482aa17399ef13a1236324c9e0569a",
+    "semantic_hash": ""
+  },
+  "assets/splash/BRIEF.md": {
+    "mtime": 1796801572.954522,
+    "seen": 1796801889.901362,
+    "ast_hash": "b77dc87fe79cba99a55a3a7d53695be4",
+    "semantic_hash": ""
+  },
+  "assets/splash/splash-icon-reversed.png": {
+    "mtime": 1796801583.6819901,
+    "seen": 1796801889.928977,
+    "ast_hash": "ab915262dddc4484b6cfd7252f11bc2a",
+    "semantic_hash": ""
+  },
+  "assets/splash/splash-icon.png": {
+    "mtime": 1796801572.9595697,
+    "seen": 1796801889.9289794,
+    "ast_hash": "7e7e6aa3fcc15b4d2be7886dfea1a663",
+    "semantic_hash": ""
+  },
+  "assets/splash/splash-mark-reversed.svg": {
+    "mtime": 1796801572.9818614,
+    "seen": 1796801889.9289813,
+    "ast_hash": "acd1b087f3ac641c261c7b661414de65",
+    "semantic_hash": ""
+  },
+  "assets/splash/splash-mark.svg": {
+    "mtime": 1796801572.970795,
+    "seen": 1796801889.9289854,
+    "ast_hash": "8b0551a313def53543628d05378f1352",
     "semantic_hash": ""
   }
 }
