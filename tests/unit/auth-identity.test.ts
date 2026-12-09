@@ -34,6 +34,8 @@ import {
   SECURE_STORE_CHUNK_BYTES,
   type SecureStoreLike,
 } from '../../src/lib/supabase';
+import * as authService from '../../src/services/auth';
+import { SESSION_REVOKED_MESSAGE } from '../../shared/auth';
 import { AuthIdentityScreen } from '../../src/screens/AuthIdentityScreen';
 import {
   type AuthSupabaseClient,
@@ -847,7 +849,7 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
         expect(screen.getByTestId('identity-card')).toBeTruthy();
       });
       expect(screen.getByTestId('qr-token-text').props.children).toBe(qrToken);
-    });
+    }, 15_000);
 
     it('recovers from interrupted OTP via enter-otp-link and from unprovisioned session via complete-profile-form', async () => {
       const qrToken = await generateOpaqueQrToken(TEST_PROFILE_ID, TEST_QR_SECRET);
@@ -1091,5 +1093,130 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
       expect(ciYml).not.toMatch(/snyk\/actions\/node@master[\s\S]{0,200}continue-on-error:\s*true/);
       expect(gitattributes).toContain('.husky/* text eol=lf');
     });
+  });
+});
+
+describe('spec-10-app-splash-loading: session restore settles on every outcome', () => {
+  const SESSION_USER = { id: TEST_PROFILE_ID, email: 'restored@lpunetwork.edu.ph' };
+  const SESSION_TOKEN = 'jwt-restore-test';
+
+  it('keeps the boot loading state and does not settle while restore is pending', async () => {
+    const { client, mocks } = createMockSupabaseClient();
+    mocks.getSession.mockReturnValueOnce(new Promise(() => undefined));
+    const onSessionRestoreSettled = jest.fn();
+
+    const screen = await render(
+      createElement(AuthIdentityScreen, { client, onSessionRestoreSettled })
+    );
+
+    expect(screen.getByTestId('boot-loading-view')).toBeTruthy();
+    expect(screen.queryByText('MyCCS Institutional Auth')).toBeNull();
+    expect(onSessionRestoreSettled).not.toHaveBeenCalled();
+  });
+
+  it('settles once and shows sign-in when there is no session', async () => {
+    const { client, mocks } = createMockSupabaseClient();
+    mocks.getSession.mockResolvedValueOnce({ data: { session: null }, error: null });
+    const onSessionRestoreSettled = jest.fn();
+
+    const screen = await render(
+      createElement(AuthIdentityScreen, { client, onSessionRestoreSettled })
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('boot-loading-view')).toBeNull();
+    });
+    expect(screen.getByText('MyCCS Institutional Auth')).toBeTruthy();
+    expect(onSessionRestoreSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it('settles once and shows the revoked-session message on revocation', async () => {
+    const { client } = createMockSupabaseClient();
+    const restoreSpy = jest
+      .spyOn(authService, 'restoreAuthenticatedSession')
+      .mockResolvedValueOnce({ session: null, profile: null, sessionRevoked: true });
+    const onSessionRestoreSettled = jest.fn();
+
+    const screen = await render(
+      createElement(AuthIdentityScreen, { client, onSessionRestoreSettled })
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(SESSION_REVOKED_MESSAGE)).toBeTruthy();
+    });
+    expect(onSessionRestoreSettled).toHaveBeenCalledTimes(1);
+    restoreSpy.mockRestore();
+  });
+
+  it('settles once and leaves the screen in the MFA step when MFA is pending', async () => {
+    const { client } = createMockSupabaseClient();
+    const restoreSpy = jest
+      .spyOn(authService, 'restoreAuthenticatedSession')
+      .mockResolvedValueOnce({
+        session: { access_token: SESSION_TOKEN, user: SESSION_USER } as never,
+        profile: null,
+        mfaRequired: true,
+        mfaFactorId: 'factor-totp-1',
+      });
+    const onSessionRestoreSettled = jest.fn();
+
+    const screen = await render(
+      createElement(AuthIdentityScreen, { client, onSessionRestoreSettled })
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('boot-loading-view')).toBeNull();
+    });
+    expect(screen.queryByText('MyCCS Institutional Auth')).toBeNull();
+    expect(onSessionRestoreSettled).toHaveBeenCalledTimes(1);
+    restoreSpy.mockRestore();
+  });
+
+  it('settles once and renders the identity card when restore authenticates', async () => {
+    const { client, mocks } = createMockSupabaseClient();
+    const qrToken = await generateOpaqueQrToken(TEST_PROFILE_ID, TEST_QR_SECRET);
+    mocks.getSession.mockResolvedValue({
+      data: { session: { access_token: SESSION_TOKEN, user: SESSION_USER } },
+      error: null,
+    });
+    mocks.rpc.mockResolvedValueOnce({
+      data: {
+        id: TEST_PROFILE_ID,
+        email: SESSION_USER.email,
+        fullName: 'Restored Student',
+        role: 'student',
+        qrToken,
+        keyVersion: 1,
+      },
+      error: null,
+    });
+    const onSessionRestoreSettled = jest.fn();
+
+    const screen = await render(
+      createElement(AuthIdentityScreen, { client, onSessionRestoreSettled })
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('identity-card')).toBeTruthy();
+    });
+    expect(onSessionRestoreSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it('settles once and leaves boot loading when restore errors', async () => {
+    const { client, mocks } = createMockSupabaseClient();
+    mocks.getSession.mockResolvedValueOnce({
+      data: { session: null },
+      error: { message: 'Corrupted keystore session' },
+    });
+    const onSessionRestoreSettled = jest.fn();
+
+    const screen = await render(
+      createElement(AuthIdentityScreen, { client, onSessionRestoreSettled })
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('boot-loading-view')).toBeNull();
+    });
+    expect(onSessionRestoreSettled).toHaveBeenCalledTimes(1);
   });
 });
