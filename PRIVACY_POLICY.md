@@ -247,4 +247,4 @@ We may update this Privacy Policy to reflect new features (such as planned roadm
 - [ ] Verify PIC / Developer Name matches Apple App Store Connect and Google Play Console developer account identity.
 - [ ] Publish `PRIVACY_POLICY.md` at a public, non-authenticated HTTPS URL (e.g., `/privacy` route on Cloudflare Pages) and publish a public `/delete-account` page for Google Play compliance.
 - [ ] Complete DPO & Philippine legal counsel sign-off.
-- [ ] Sync any final legal edits into `src/legal/privacyPolicyContent.ts` so the offline in-app viewer matches the hosted policy version.
+- [ ] Sync any final legal edits into `shared/legal-content.ts` (rendered by both the offline in-app viewer and `web-admin/` `/privacy`).

@@ -351,6 +351,12 @@ export function AuthIdentityScreen({
   const handleEnterOtpStep = () => {
     setErrorMessage(null);
     setResendMessage(null);
+    if (!privacyConsentAccepted) {
+      setErrorMessage(
+        'Please review and accept the RA 10173 Privacy Policy before verifying your OTP.'
+      );
+      return;
+    }
     setOtpOrigin('recovery');
     setStep('otp');
   };
@@ -410,6 +416,12 @@ export function AuthIdentityScreen({
 
   const handleVerifyOtp = async () => {
     setErrorMessage(null);
+    if (!privacyConsentAccepted) {
+      setErrorMessage(
+        'Please review and accept the RA 10173 Privacy Policy before creating your profile.'
+      );
+      return;
+    }
     setBusy(true);
     try {
       const provisioned = await verifySignupOtpAndProvisionProfile(
@@ -476,6 +488,12 @@ export function AuthIdentityScreen({
 
   const handleCompleteProfile = async () => {
     setErrorMessage(null);
+    if (!privacyConsentAccepted) {
+      setErrorMessage(
+        'Please review and accept the RA 10173 Privacy Policy before completing your profile.'
+      );
+      return;
+    }
     setBusy(true);
     try {
       const activeClient = resolveClient();
@@ -867,6 +885,82 @@ export function AuthIdentityScreen({
                   <Text style={[styles.helperText, { color: colors.inkMuted }]}>
                     Kept private and never shared with other students.
                   </Text>
+                </View>
+
+                <View
+                  style={[
+                    styles.consentBox,
+                    {
+                      backgroundColor: colors.slateWell,
+                      borderColor: colors.crestRule,
+                    },
+                  ]}
+                >
+                  <Pressable
+                    onPress={() =>
+                      setPrivacyConsentAccepted((prev) => !prev)
+                    }
+                    accessibilityRole="checkbox"
+                    accessibilityLabel="Accept RA 10173 Privacy Policy and Sensitive Personal Information processing"
+                    accessibilityState={{ checked: privacyConsentAccepted }}
+                    testID="complete-privacy-consent-checkbox"
+                    style={styles.consentRow}
+                  >
+                    <View
+                      style={[
+                        styles.checkboxBox,
+                        {
+                          borderColor: privacyConsentAccepted
+                            ? colors.circuitBlue
+                            : colors.crestRuleStrong,
+                          backgroundColor: privacyConsentAccepted
+                            ? colors.circuitBlue
+                            : colors.paperWhite,
+                        },
+                      ]}
+                    >
+                      {privacyConsentAccepted ? (
+                        <Text
+                          style={[
+                            styles.checkboxMark,
+                            {
+                              color: isDark
+                                ? colors.crestCanvas
+                                : CCS_CREST_COLORS.paperWhite,
+                            },
+                          ]}
+                        >
+                          ✓
+                        </Text>
+                      ) : null}
+                    </View>
+                    <Text
+                      style={[
+                        styles.consentText,
+                        { color: colors.inkPrimary },
+                      ]}
+                    >
+                      I consent to the processing of my Personal Information and
+                      Private Student ID under the Philippine Data Privacy Act
+                      (RA 10173).
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setShowPrivacyPolicy(true)}
+                    accessibilityRole="link"
+                    accessibilityLabel="Read MyCCS Privacy Policy"
+                    testID="complete-privacy-policy-link"
+                    style={styles.consentLinkButton}
+                  >
+                    <Text
+                      style={[
+                        styles.consentLinkText,
+                        { color: colors.circuitBlue },
+                      ]}
+                    >
+                      Read Privacy Policy (v{PRIVACY_POLICY_VERSION})
+                    </Text>
+                  </Pressable>
                 </View>
 
                 {errorMessage ? (

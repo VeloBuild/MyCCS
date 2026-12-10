@@ -1,9 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
-import { getAllowedOriginsFromEnv, withCorsJson } from '../_shared/cors.ts';
-import { createEdgeSessionVerifier } from '../_shared/edge-auth.ts';
+import { getAllowedOriginsFromEnv, withCorsJson } from '../_shared/cors';
+import { createEdgeSessionVerifier } from '../_shared/edge-auth';
 import {
   handleDeleteMyAccountRequest,
-  type DeleteAccountPreparationSummary,
   type DeleteMyAccountDeps,
 } from './core.ts';
 
@@ -74,23 +73,6 @@ function getDeps():
       return { id: data.user.id, email: data.user.email ?? undefined };
     },
     verifyActiveSession: createEdgeSessionVerifier(serviceClient),
-    prepareAccountDeletion: async (
-      userId: string
-    ): Promise<DeleteAccountPreparationSummary> => {
-      const { data, error } = await serviceClient.rpc('prepare_account_deletion', {
-        p_profile_id: userId,
-      });
-      if (error || !data || typeof data !== 'object' || Array.isArray(data)) {
-        throw new Error('Failed to prepare account deletion.');
-      }
-      const row = data as Record<string, unknown>;
-      return {
-        profileId: String(row.profileId ?? userId),
-        anonymizedAttendanceScans: Number(row.anonymizedAttendanceScans ?? 0),
-        anonymizedAttendanceRecords: Number(row.anonymizedAttendanceRecords ?? 0),
-        anonymizedKeyBatches: Number(row.anonymizedKeyBatches ?? 0),
-      };
-    },
     deleteAuthUser: async (userId: string) => {
       const { error } = await serviceClient.auth.admin.deleteUser(userId);
       if (error) {
@@ -107,10 +89,9 @@ Deno.serve(async (req: Request) => {
   if (!resolved.ok) {
     return withCorsJson(
       { error: resolved.error },
-      500,
-      req,
-      resolved.allowedOrigins,
-      { 'Cache-Control': 'no-store' }
+      { status: 500, headers: { 'Cache-Control': 'no-store' } },
+      req.headers.get('origin'),
+      resolved.allowedOrigins
     );
   }
   return handleDeleteMyAccountRequest(req, resolved.deps);

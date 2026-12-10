@@ -67,7 +67,7 @@ export const CertificationKeyBatchSchema = z
   .object({
     id: z.string().uuid(),
     certification_id: z.string().uuid(),
-    uploaded_by_admin_id: z.string().uuid(),
+    uploaded_by_admin_id: z.string().uuid().nullable(),
     total_rows: z.number().int().min(0),
     assigned_count: z.number().int().min(0),
     rejected_count: z.number().int().min(0),

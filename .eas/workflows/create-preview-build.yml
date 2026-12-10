@@ -1,0 +1,18 @@
+name: Create Preview Build (Android)
+
+on:
+  push:
+    branches: ['develop']
+  workflow_dispatch: {}
+
+concurrency:
+  group: preview-android
+  cancel_in_progress: true
+
+jobs:
+  build_android_preview:
+    name: Build Android Preview APK
+    type: build
+    params:
+      platform: android
+      profile: preview

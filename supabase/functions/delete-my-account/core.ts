@@ -3,20 +3,12 @@ import {
   type EdgeSessionVerifier,
 } from '../_shared/edge-auth';
 
-export interface DeleteAccountPreparationSummary {
-  profileId: string;
-  anonymizedAttendanceScans: number;
-  anonymizedAttendanceRecords: number;
-  anonymizedKeyBatches: number;
-}
-
 export interface DeleteMyAccountDeps {
   supabaseUrl: string;
   expectedJwtIssuer?: string;
   allowedOrigins: readonly string[];
   verifyUser: (accessToken: string) => Promise<{ id: string; email?: string } | null>;
   verifyActiveSession?: EdgeSessionVerifier;
-  prepareAccountDeletion: (userId: string) => Promise<DeleteAccountPreparationSummary>;
   deleteAuthUser: (userId: string) => Promise<void>;
   nowSeconds?: () => number;
 }
@@ -42,16 +34,15 @@ export async function handleDeleteMyAccountRequest(
   const { userId, json } = auth;
 
   try {
-    const summary = await deps.prepareAccountDeletion(userId);
+    // auth.admin.deleteUser deletes auth.users -> cascades public.profiles ->
+    // cascades user_active_sessions/push_tokens and anonymizes audit rows via
+    // ON DELETE SET NULL atomically within one PostgreSQL transaction.
     await deps.deleteAuthUser(userId);
 
     return json(
       {
         deleted: true,
         profileId: userId,
-        anonymizedAttendanceScans: summary.anonymizedAttendanceScans,
-        anonymizedAttendanceRecords: summary.anonymizedAttendanceRecords,
-        anonymizedKeyBatches: summary.anonymizedKeyBatches,
       },
       200
     );

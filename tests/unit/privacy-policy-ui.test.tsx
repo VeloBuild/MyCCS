@@ -11,6 +11,8 @@ import {
   resolvePublicLegalRoute,
   resolveWebAdminRoute,
 } from '../../shared/web-admin';
+import { AttendanceRecordSchema } from '../../shared/events';
+import { CertificationKeyBatchSchema } from '../../shared/gmetrix';
 import { handleDeleteMyAccountRequest } from '../../supabase/functions/delete-my-account/core';
 import { AppPreferencesProvider } from '../../src/theme/appPreferences';
 import {
@@ -221,7 +223,7 @@ describe('RA 10173 Privacy Policy & In-App Disclosures', () => {
     expect(signOut).toHaveBeenCalledWith({ scope: 'local' });
   });
 
-  it('verifies delete-my-account Edge Function core rejects unauthenticated calls and runs prepare + deleteUser', async () => {
+  it('verifies delete-my-account Edge Function core rejects unauthenticated calls and deletes atomically via deleteAuthUser', async () => {
     const reqUnauth = new Request('https://proj.supabase.co/functions/v1/delete-my-account', {
       method: 'POST',
     });
@@ -229,7 +231,6 @@ describe('RA 10173 Privacy Policy & In-App Disclosures', () => {
       supabaseUrl: 'https://proj.supabase.co',
       allowedOrigins: ['https://myccs-web-admin.pages.dev'],
       verifyUser: jest.fn(),
-      prepareAccountDeletion: jest.fn(),
       deleteAuthUser: jest.fn(),
     });
     expect(unauthRes.status).toBe(401);
@@ -245,12 +246,6 @@ describe('RA 10173 Privacy Policy & In-App Disclosures', () => {
       })
     ).toString('base64url');
     const token = `eyJhbGciOiJIUzI1NiJ9.${payload}.sig`;
-    const prepareAccountDeletion = jest.fn().mockResolvedValue({
-      profileId: MOCK_PROFILE.id,
-      anonymizedAttendanceScans: 2,
-      anonymizedAttendanceRecords: 1,
-      anonymizedKeyBatches: 0,
-    });
     const deleteAuthUser = jest.fn().mockResolvedValue(undefined);
 
     const reqAuth = new Request('https://proj.supabase.co/functions/v1/delete-my-account', {
@@ -262,12 +257,61 @@ describe('RA 10173 Privacy Policy & In-App Disclosures', () => {
       allowedOrigins: ['https://myccs-web-admin.pages.dev'],
       verifyUser: jest.fn().mockResolvedValue({ id: MOCK_PROFILE.id }),
       verifyActiveSession: jest.fn().mockResolvedValue('ok'),
-      prepareAccountDeletion,
       deleteAuthUser,
     });
 
     expect(okRes.status).toBe(200);
-    expect(prepareAccountDeletion).toHaveBeenCalledWith(MOCK_PROFILE.id);
     expect(deleteAuthUser).toHaveBeenCalledWith(MOCK_PROFILE.id);
+  });
+
+  it('accepts mixed active and anonymized audit rows in AttendanceRecordSchema and CertificationKeyBatchSchema', () => {
+    const eventId = '550e8400-e29b-41d4-a716-446655440001';
+    const certId = '550e8400-e29b-41d4-a716-446655440002';
+
+    const records = [
+      AttendanceRecordSchema.parse({
+        id: '550e8400-e29b-41d4-a716-446655440010',
+        event_id: eventId,
+        student_profile_id: MOCK_PROFILE.id,
+        checked_in_at: '2026-12-10T09:00:00+08:00',
+        checked_out_at: null,
+        checkout_source: null,
+        status: 'present',
+      }),
+      AttendanceRecordSchema.parse({
+        id: '550e8400-e29b-41d4-a716-446655440011',
+        event_id: eventId,
+        student_profile_id: null,
+        checked_in_at: '2026-12-10T09:05:00+08:00',
+        checked_out_at: null,
+        checkout_source: null,
+        status: 'late',
+      }),
+    ];
+    expect(records[0].student_profile_id).toBe(MOCK_PROFILE.id);
+    expect(records[1].student_profile_id).toBeNull();
+
+    const batches = [
+      CertificationKeyBatchSchema.parse({
+        id: '550e8400-e29b-41d4-a716-446655440020',
+        certification_id: certId,
+        uploaded_by_admin_id: MOCK_PROFILE.id,
+        total_rows: 10,
+        assigned_count: 8,
+        rejected_count: 2,
+        created_at: '2026-12-10T09:00:00+08:00',
+      }),
+      CertificationKeyBatchSchema.parse({
+        id: '550e8400-e29b-41d4-a716-446655440021',
+        certification_id: certId,
+        uploaded_by_admin_id: null,
+        total_rows: 5,
+        assigned_count: 5,
+        rejected_count: 0,
+        created_at: '2026-12-10T10:00:00+08:00',
+      }),
+    ];
+    expect(batches[0].uploaded_by_admin_id).toBe(MOCK_PROFILE.id);
+    expect(batches[1].uploaded_by_admin_id).toBeNull();
   });
 });

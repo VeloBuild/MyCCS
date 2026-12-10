@@ -881,6 +881,7 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
       const otpScreen = await render(
         createElement(AuthIdentityScreen, { client: otpFlow.client })
       );
+      await fireEvent.press(otpScreen.getByTestId('privacy-consent-checkbox'));
       await fireEvent.press(otpScreen.getByTestId('enter-otp-link'));
       await fireEvent.changeText(
         otpScreen.getByTestId('email-input'),
@@ -933,6 +934,9 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
       await fireEvent.changeText(
         completeScreen.getByTestId('complete-student-id-input'),
         '2026-4321'
+      );
+      await fireEvent.press(
+        completeScreen.getByTestId('complete-privacy-consent-checkbox')
       );
       await fireEvent.press(completeScreen.getByTestId('complete-profile-button'));
       await waitFor(() => {

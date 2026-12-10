@@ -1,5 +1,6 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import {
+  BackHandler,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -38,6 +39,22 @@ export function PrivacyPolicyView({
   const { colors, fontMultiplier, highContrast } = useAppPreferences();
   const safeInsets = useSafeInsets();
   const borderWidth = highContrast ? 2 : 0;
+
+  useEffect(() => {
+    if (typeof BackHandler?.addEventListener !== 'function') {
+      return;
+    }
+    const subscription = BackHandler.addEventListener(
+      'hardwareBackPress',
+      () => {
+        onBack();
+        return true;
+      }
+    );
+    return () => {
+      subscription?.remove?.();
+    };
+  }, [onBack]);
 
   const scaled = useMemo(
     () => ({
@@ -147,6 +164,7 @@ export function PrivacyPolicyView({
               </Text>
             </View>
             <Text
+              selectable
               style={[
                 styles.metaBody,
                 { color: colors.inkSecondary, fontSize: scaled.label },
@@ -182,6 +200,7 @@ export function PrivacyPolicyView({
               {section.paragraphs.map((paragraph, index) => (
                 <Text
                   key={`${section.id}-p-${index}`}
+                  selectable
                   style={[
                     styles.bodyText,
                     { color: colors.inkSecondary, fontSize: scaled.body },
@@ -207,6 +226,7 @@ export function PrivacyPolicyView({
                         •
                       </Text>
                       <Text
+                        selectable
                         style={[
                           styles.bulletText,
                           { color: colors.inkSecondary, fontSize: scaled.body },
