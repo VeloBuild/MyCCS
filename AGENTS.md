@@ -52,6 +52,7 @@ Always use the tools provided by the mcp lean-ctx.
 
 - Follow [rules.md](rules.md) and the directory-specific `AGENTS.md` before modifying files.
 - Before Squash & Merge on any open PR, run the `coderabbit-pr-gate` skill (`.agents/skills/coderabbit-pr-gate/scripts/trigger-coderabbit-review.sh [PR_NUMBER] --wait`) to trigger `@coderabbitai review` and inspect findings.
+- At the end of any `ship` workflow (after PR squash-merge or completion), always check out `develop` and run `git pull --rebase origin develop` to keep the local `develop` branch synchronized with the latest remote changes.
 - Keep agent prompts, skill signatures, and hook contracts in sync across `.agents/` and `.github/agents/`.
 - Link to the docs above instead of repeating their contents.
 
