@@ -27,11 +27,17 @@ import {
 } from '../components/AppIcons';
 import { BootLoadingView } from '../components/BootLoadingView';
 import { IdentityCard } from '../components/IdentityCard';
+import { PrivacyPolicyView } from '../components/PrivacyPolicyView';
+import { PRIVACY_POLICY_VERSION } from '../legal/privacyPolicyContent';
 import { AnimatedPressable } from '../components/MotionPrimitives';
 import { AsyncActionContent } from '../components/AsyncActionContent';
 import { SegmentedControl } from '../components/UiPrimitives';
 import { OtpVerificationScreen } from './OtpVerificationScreen';
-import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase';
+import {
+  getClientSupabaseConfig,
+  getSupabaseClient,
+  isSupabaseConfigured,
+} from '../lib/supabase';
 import {
   clearPersistedQueryCache,
   ensureQueryCacheForAccount,
@@ -39,6 +45,7 @@ import {
 import {
   type AuthSupabaseClient,
   checkActiveSessionHealth,
+  deleteCurrentAccount,
   enforceSingleActiveSession,
   isRetryableAuthError,
   provisionCurrentUserProfile,
@@ -77,6 +84,7 @@ export interface AuthenticatedRenderContext {
   errorMessage: string | null;
   onSignOut: () => void;
   onUpdateFullName: (fullName: string) => Promise<PublicProfileDto>;
+  onDeleteAccount?: () => Promise<void>;
 }
 
 export interface AuthIdentityScreenProps {
@@ -110,6 +118,8 @@ export function AuthIdentityScreen({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [resendMessage, setResendMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [privacyConsentAccepted, setPrivacyConsentAccepted] = useState(false);
+  const [showPrivacyPolicy, setShowPrivacyPolicy] = useState(false);
 
   const resolveClient = (): AuthSupabaseClient => client ?? getSupabaseClient();
 
@@ -348,6 +358,12 @@ export function AuthIdentityScreen({
   const handleSignUp = async () => {
     setErrorMessage(null);
     setResendMessage(null);
+    if (!privacyConsentAccepted) {
+      setErrorMessage(
+        'Please review and accept the RA 10173 Privacy Policy before creating your account.'
+      );
+      return;
+    }
     setBusy(true);
     try {
       const result = await signUpWithInstitutionalEmail(resolveClient(), {
@@ -557,6 +573,23 @@ export function AuthIdentityScreen({
     return updated;
   };
 
+  const handleDeleteAccount = async (): Promise<void> => {
+    const config = getClientSupabaseConfig();
+    await deleteCurrentAccount(resolveClient(), {
+      supabaseUrl: config.supabaseUrl,
+      publishableKey: config.publishableKey,
+    });
+    setProfile(null);
+    setSignedInEmail(null);
+    setPendingMfaFactorId(null);
+    clearSensitiveFields();
+    setStep('signin');
+  };
+
+  if (showPrivacyPolicy) {
+    return <PrivacyPolicyView onBack={() => setShowPrivacyPolicy(false)} />;
+  }
+
   if (profile) {
     if (renderAuthenticated) {
       return renderAuthenticated({
@@ -565,6 +598,9 @@ export function AuthIdentityScreen({
         errorMessage,
         onSignOut: handleSignOut,
         onUpdateFullName: handleUpdateFullName,
+        onDeleteAccount: isSupabaseConfigured()
+          ? handleDeleteAccount
+          : undefined,
       });
     }
 
@@ -1145,6 +1181,82 @@ export function AuthIdentityScreen({
                     </Text>
                   </View>
 
+                  <View
+                    style={[
+                      styles.consentBox,
+                      {
+                        backgroundColor: colors.slateWell,
+                        borderColor: colors.crestRule,
+                      },
+                    ]}
+                  >
+                    <Pressable
+                      onPress={() =>
+                        setPrivacyConsentAccepted((prev) => !prev)
+                      }
+                      accessibilityRole="checkbox"
+                      accessibilityLabel="Accept RA 10173 Privacy Policy and Sensitive Personal Information processing"
+                      accessibilityState={{ checked: privacyConsentAccepted }}
+                      testID="privacy-consent-checkbox"
+                      style={styles.consentRow}
+                    >
+                      <View
+                        style={[
+                          styles.checkboxBox,
+                          {
+                            borderColor: privacyConsentAccepted
+                              ? colors.circuitBlue
+                              : colors.crestRuleStrong,
+                            backgroundColor: privacyConsentAccepted
+                              ? colors.circuitBlue
+                              : colors.paperWhite,
+                          },
+                        ]}
+                      >
+                        {privacyConsentAccepted ? (
+                          <Text
+                            style={[
+                              styles.checkboxMark,
+                              {
+                                color: isDark
+                                  ? colors.crestCanvas
+                                  : CCS_CREST_COLORS.paperWhite,
+                              },
+                            ]}
+                          >
+                            ✓
+                          </Text>
+                        ) : null}
+                      </View>
+                      <Text
+                        style={[
+                          styles.consentText,
+                          { color: colors.inkPrimary },
+                        ]}
+                      >
+                        I consent to the processing of my Personal Information
+                        and Private Student ID under the Philippine Data Privacy
+                        Act (RA 10173).
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => setShowPrivacyPolicy(true)}
+                      accessibilityRole="link"
+                      accessibilityLabel="Read MyCCS Privacy Policy"
+                      testID="auth-privacy-policy-link"
+                      style={styles.consentLinkButton}
+                    >
+                      <Text
+                        style={[
+                          styles.consentLinkText,
+                          { color: colors.circuitBlue },
+                        ]}
+                      >
+                        Read Privacy Policy (v{PRIVACY_POLICY_VERSION})
+                      </Text>
+                    </Pressable>
+                  </View>
+
                   <AnimatedPressable
                     style={({ pressed }) => [
                       styles.primaryButton,
@@ -1271,8 +1383,24 @@ export function AuthIdentityScreen({
             <View style={styles.privacyFooter}>
               <ShieldIcon size={14} color={colors.inkMuted} />
               <Text style={[styles.privacyFooterText, { color: colors.inkMuted }]}>
-                Your personal information is kept private and secure.
+                Protected under RA 10173 ·
               </Text>
+              <Pressable
+                onPress={() => setShowPrivacyPolicy(true)}
+                accessibilityRole="link"
+                accessibilityLabel="Open Privacy Policy"
+                testID="auth-footer-privacy-link"
+                hitSlop={10}
+              >
+                <Text
+                  style={[
+                    styles.privacyFooterLink,
+                    { color: colors.circuitBlue },
+                  ]}
+                >
+                  Privacy Policy
+                </Text>
+              </Pressable>
             </View>
           </View>
         </ScrollView>
@@ -1462,5 +1590,53 @@ const styles = StyleSheet.create({
     ...CCS_CREST_TYPOGRAPHY.label,
     fontWeight: '500',
     color: CCS_CREST_COLORS.inkMuted,
+  },
+  privacyFooterLink: {
+    ...CCS_CREST_TYPOGRAPHY.label,
+    fontWeight: '700',
+    textDecorationLine: 'underline',
+  },
+  consentBox: {
+    borderWidth: 1,
+    borderRadius: M3_SHAPE.medium,
+    padding: CCS_CREST_SPACING.md,
+    gap: CCS_CREST_SPACING.xs,
+  },
+  consentRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: CCS_CREST_SPACING.md,
+    minHeight: 48,
+    paddingVertical: 4,
+  },
+  checkboxBox: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  checkboxMark: {
+    fontSize: 14,
+    fontWeight: '800',
+    lineHeight: 16,
+  },
+  consentText: {
+    flex: 1,
+    ...CCS_CREST_TYPOGRAPHY.label,
+    lineHeight: 19,
+  },
+  consentLinkButton: {
+    minHeight: 44,
+    justifyContent: 'center',
+    alignSelf: 'flex-start',
+    paddingHorizontal: 4,
+  },
+  consentLinkText: {
+    ...CCS_CREST_TYPOGRAPHY.label,
+    fontWeight: '700',
+    textDecorationLine: 'underline',
   },
 });

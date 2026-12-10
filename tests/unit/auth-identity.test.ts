@@ -784,6 +784,7 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
       await fireEvent.changeText(screen.getByTestId('password-input'), 'Password123!');
       await fireEvent.changeText(screen.getByTestId('fullname-input'), 'Student UI');
       await fireEvent.changeText(screen.getByTestId('student-id-input'), '2026-7777');
+      await fireEvent.press(screen.getByTestId('privacy-consent-checkbox'));
       await fireEvent.press(screen.getByTestId('signup-button'));
 
       await waitFor(() => {

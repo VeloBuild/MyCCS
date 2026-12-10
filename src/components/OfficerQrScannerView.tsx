@@ -338,6 +338,13 @@ export function OfficerQrScannerView({
           <Text style={styles.sectionHeading}>
             {isSyncOnly ? 'QR Scanning Closed' : 'Scan Student QR'}
           </Text>
+          {!isSyncOnly ? (
+            <Text style={styles.mutedText} testID="scanner-camera-disclosure">
+              Camera disclosure: Live camera access is used strictly on demand to
+              read student QR attendance passes. No photos or videos are recorded
+              or saved.
+            </Text>
+          ) : null}
           {isSyncOnly ? (
             <Text style={styles.mutedText} testID="scanner-sync-only-note">
               Event completed — new QR scanning is disabled. Sync pending offline scans below.

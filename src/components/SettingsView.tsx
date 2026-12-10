@@ -32,6 +32,14 @@ import {
   CCS_CREST_TYPOGRAPHY,
 } from '../theme/ccsCrest';
 import { AccountSecuritySection } from './AccountSecuritySection';
+import { PrivacyPolicyView } from './PrivacyPolicyView';
+import {
+  ACCOUNT_DELETION_WEB_URL,
+  PERMISSION_DISCLOSURES,
+  PRIVACY_POLICY_DPO_EMAIL,
+  PRIVACY_POLICY_LAST_UPDATED,
+  PRIVACY_POLICY_VERSION,
+} from '../legal/privacyPolicyContent';
 import { ErrorShakeView, FadeSlideView } from './MotionPrimitives';
 import { SegmentedControl } from './UiPrimitives';
 import {
@@ -55,6 +63,7 @@ export interface SettingsViewProps {
   onRequestPasswordReset?: (email: string) => Promise<void>;
   onUpdatePassword?: (newPassword: string) => Promise<void>;
   onOpenSystemSettings?: () => Promise<void>;
+  onDeleteAccount?: () => Promise<void>;
 }
 
 const THEME_OPTIONS: ReadonlyArray<{ value: ThemePreference; label: string }> = [
@@ -72,26 +81,7 @@ const FONT_SCALE_OPTIONS: ReadonlyArray<{
   { value: 'extra_large', label: 'Extra Large' },
 ];
 
-const PERMISSION_ITEMS = [
-  {
-    id: 'camera',
-    title: 'Camera',
-    description: 'Used on demand for the QR attendance scanner.',
-    status: 'On-Demand',
-  },
-  {
-    id: 'notifications',
-    title: 'Push Notifications',
-    description: 'Delivers Access Key assignments and department alerts.',
-    status: 'System Managed',
-  },
-  {
-    id: 'brightness',
-    title: 'Screen Brightness',
-    description: 'Temporarily boosts brightness for Digital ID QR scans.',
-    status: 'Automatic',
-  },
-] as const;
+const PERMISSION_ITEMS = PERMISSION_DISCLOSURES;
 
 export function SettingsView({
   profile,
@@ -101,6 +91,7 @@ export function SettingsView({
   onRequestPasswordReset,
   onUpdatePassword,
   onOpenSystemSettings,
+  onDeleteAccount,
 }: SettingsViewProps) {
   const {
     themeMode,
@@ -128,6 +119,17 @@ export function SettingsView({
   const [passwordError, setPasswordError] = useState<string | null>(null);
 
   const [permissionsError, setPermissionsError] = useState<string | null>(null);
+  const [showPrivacyPolicy, setShowPrivacyPolicy] = useState(false);
+  const [showDeleteAccountConfirm, setShowDeleteAccountConfirm] =
+    useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deleteAccountLoading, setDeleteAccountLoading] = useState(false);
+  const [deleteAccountNotice, setDeleteAccountNotice] = useState<string | null>(
+    null
+  );
+  const [deleteAccountError, setDeleteAccountError] = useState<string | null>(
+    null
+  );
 
   const scaled = useMemo(
     () => ({
@@ -251,6 +253,61 @@ export function SettingsView({
     }
     return <SunIcon size={18} color={colors.circuitBlue} />;
   };
+
+  const isDeleteConfirmMatched =
+    deleteConfirmText.trim().toUpperCase() === 'DELETE';
+
+  const handleConfirmDeleteAccount = async () => {
+    if (!isDeleteConfirmMatched) {
+      setDeleteAccountError('Type DELETE to confirm permanent account deletion.');
+      return;
+    }
+    setDeleteAccountError(null);
+    setDeleteAccountNotice(null);
+    setDeleteAccountLoading(true);
+    try {
+      if (onDeleteAccount) {
+        await onDeleteAccount();
+        setShowDeleteAccountConfirm(false);
+        setDeleteConfirmText('');
+        return;
+      }
+      // shortcut: backend delete-my-account RPC/Edge Function must anonymize ON DELETE RESTRICT attendance rows before deleting auth.users; until wired, initiate verified DPO deletion request + clear local session.
+      const subject = encodeURIComponent('MyCCS Account Deletion Request');
+      const body = encodeURIComponent(
+        `Please permanently delete my MyCCS account (${profile.email}) and associated personal data under RA 10173.`
+      );
+      const mailtoUrl = `mailto:${PRIVACY_POLICY_DPO_EMAIL}?subject=${subject}&body=${body}`;
+      try {
+        await Linking.openURL(mailtoUrl);
+      } catch {
+        // Fallback notice below displays both DPO email and web deletion URL.
+      }
+      setDeleteAccountNotice(
+        `Deletion request prepared for ${PRIVACY_POLICY_DPO_EMAIL}. You can also submit a web deletion request anytime at ${ACCOUNT_DELETION_WEB_URL}.`
+      );
+      setShowDeleteAccountConfirm(false);
+      setDeleteConfirmText('');
+    } catch (error) {
+      setDeleteAccountError(
+        formatUserFacingError(
+          error,
+          'Could not initiate account deletion right now. Please try again or contact the DPO.'
+        )
+      );
+    } finally {
+      setDeleteAccountLoading(false);
+    }
+  };
+
+  if (showPrivacyPolicy) {
+    return (
+      <PrivacyPolicyView
+        embeddedInHub
+        onBack={() => setShowPrivacyPolicy(false)}
+      />
+    );
+  }
 
   return (
     <View
@@ -871,6 +928,14 @@ export function SettingsView({
                     >
                       {item.description}
                     </Text>
+                    <Text
+                      style={[
+                        styles.disclosureMeta,
+                        { color: colors.inkMuted, fontSize: scaled.label },
+                      ]}
+                    >
+                      Accesses: {item.whatIsAccessed}
+                    </Text>
                   </View>
                 </View>
               </View>
@@ -924,6 +989,313 @@ export function SettingsView({
                 Open System Settings
               </Text>
             </Pressable>
+          </View>
+
+          {/* Privacy, Legal & Account Deletion Section */}
+          <View
+            style={[
+              styles.card,
+              {
+                backgroundColor: colors.paperWhite,
+                borderColor: colors.crestRule,
+                borderWidth,
+              },
+            ]}
+            testID="settings-privacy-legal-section"
+          >
+            <View style={styles.sectionHeaderRow}>
+              <ShieldIcon size={16} color={colors.circuitBlue} />
+              <Text
+                style={[
+                  styles.sectionKicker,
+                  { color: colors.circuitBlue, fontSize: scaled.micro },
+                ]}
+              >
+                Privacy, Legal &amp; Account Deletion
+              </Text>
+            </View>
+
+            <Text
+              style={[
+                styles.rowSubtitle,
+                { color: colors.inkSecondary, fontSize: scaled.body },
+              ]}
+            >
+              Read how MyCCS protects your personal data under the Philippine
+              Data Privacy Act of 2012 (RA 10173). Available offline.
+            </Text>
+
+            <Pressable
+              onPress={() => setShowPrivacyPolicy(true)}
+              accessibilityRole="button"
+              accessibilityLabel="View Privacy Policy"
+              testID="settings-privacy-policy-button"
+              style={({ pressed }) => [
+                styles.outlinedButton,
+                {
+                  backgroundColor: colors.circuitTint,
+                  borderColor: colors.circuitBorder,
+                  borderWidth,
+                  opacity: pressed ? CCS_CREST_INTERACTION.pressedOpacity : 1,
+                },
+              ]}
+            >
+              <ShieldIcon size={16} color={colors.circuitBlue} />
+              <Text
+                style={[
+                  styles.outlinedButtonText,
+                  { color: colors.circuitBlue, fontSize: scaled.title },
+                ]}
+              >
+                Privacy Policy (v{PRIVACY_POLICY_VERSION})
+              </Text>
+            </Pressable>
+
+            <Text
+              style={[
+                styles.disclosureMeta,
+                { color: colors.inkMuted, fontSize: scaled.label },
+              ]}
+            >
+              Last Updated: {PRIVACY_POLICY_LAST_UPDATED} · DPO:{' '}
+              {PRIVACY_POLICY_DPO_EMAIL}
+            </Text>
+
+            <View
+              style={[styles.divider, { backgroundColor: colors.crestRule }]}
+            />
+
+            <View style={styles.toggleCopy}>
+              <Text
+                style={[
+                  styles.rowTitle,
+                  { color: colors.inkPrimary, fontSize: scaled.title },
+                ]}
+              >
+                Delete Account
+              </Text>
+              <Text
+                style={[
+                  styles.rowSubtitle,
+                  { color: colors.inkSecondary, fontSize: scaled.body },
+                ]}
+              >
+                Permanently remove your MyCCS account, encrypted profile,
+                Student ID, QR pass, sessions, push tokens, org memberships, and
+                certification keys.
+              </Text>
+            </View>
+
+            {deleteAccountNotice ? (
+              <View
+                style={[
+                  styles.feedbackBox,
+                  {
+                    backgroundColor: colors.presentEmeraldSoft,
+                    borderColor: colors.presentEmeraldBorder,
+                    borderWidth,
+                  },
+                ]}
+                accessibilityLiveRegion="polite"
+                testID="settings-delete-account-notice"
+              >
+                <CheckCircleIcon size={16} color={colors.presentEmerald} />
+                <Text
+                  style={[
+                    styles.feedbackText,
+                    { color: colors.presentEmerald, fontSize: scaled.label },
+                  ]}
+                >
+                  {deleteAccountNotice}
+                </Text>
+              </View>
+            ) : null}
+
+            {deleteAccountError ? (
+              <View
+                style={[
+                  styles.feedbackBox,
+                  {
+                    backgroundColor: colors.absentCrimsonSoft,
+                    borderColor: colors.absentCrimsonBorder,
+                    borderWidth,
+                  },
+                ]}
+                accessibilityLiveRegion="assertive"
+                testID="settings-delete-account-error"
+              >
+                <Text
+                  style={[
+                    styles.feedbackText,
+                    { color: colors.absentCrimson, fontSize: scaled.label },
+                  ]}
+                >
+                  {deleteAccountError}
+                </Text>
+              </View>
+            ) : null}
+
+            {!showDeleteAccountConfirm ? (
+              <Pressable
+                onPress={() => {
+                  setDeleteAccountError(null);
+                  setDeleteConfirmText('');
+                  setShowDeleteAccountConfirm(true);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Initiate permanent account deletion"
+                testID="settings-delete-account-button"
+                style={({ pressed }) => [
+                  styles.outlinedButton,
+                  {
+                    backgroundColor: colors.absentCrimsonSoft,
+                    borderColor: colors.absentCrimsonBorder,
+                    borderWidth: highContrast ? 2 : 1,
+                    opacity: pressed ? CCS_CREST_INTERACTION.pressedOpacity : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.outlinedButtonText,
+                    { color: colors.absentCrimson, fontSize: scaled.title },
+                  ]}
+                >
+                  Delete Account
+                </Text>
+              </Pressable>
+            ) : (
+              <View
+                style={[
+                  styles.deleteConfirmBox,
+                  {
+                    backgroundColor: colors.absentCrimsonSoft,
+                    borderColor: colors.absentCrimsonBorder,
+                    borderWidth: highContrast ? 2 : 1,
+                  },
+                ]}
+                testID="settings-delete-account-panel"
+              >
+                <Text
+                  style={[
+                    styles.rowTitle,
+                    { color: colors.absentCrimson, fontSize: scaled.title },
+                  ]}
+                >
+                  Confirm Permanent Account Deletion
+                </Text>
+                <Text
+                  style={[
+                    styles.rowSubtitle,
+                    { color: colors.inkPrimary, fontSize: scaled.label },
+                  ]}
+                >
+                  Deleted immediately/upon processing: login credentials,
+                  encrypted name/email/Student ID, QR pass, push tokens, org
+                  memberships, event registrations, and form submissions.
+                  Historical attendance audit records required by institutional
+                  policy may be anonymized.
+                </Text>
+                <View style={styles.fieldGroup}>
+                  <Text
+                    style={[
+                      styles.controlLabel,
+                      { color: colors.absentCrimson, fontSize: scaled.label },
+                    ]}
+                  >
+                    Type DELETE to confirm
+                  </Text>
+                  <TextInput
+                    value={deleteConfirmText}
+                    onChangeText={setDeleteConfirmText}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    placeholder="DELETE"
+                    placeholderTextColor={colors.inkMuted}
+                    accessibilityLabel="Type DELETE to confirm permanent account deletion"
+                    testID="settings-delete-confirm-input"
+                    style={[
+                      styles.input,
+                      {
+                        backgroundColor: colors.paperWhite,
+                        borderColor: colors.absentCrimsonBorder,
+                        borderWidth: highContrast ? 2 : 1,
+                        color: colors.inkPrimary,
+                        fontSize: scaled.input,
+                      },
+                    ]}
+                  />
+                </View>
+                <View style={styles.deleteConfirmActions}>
+                  <Pressable
+                    onPress={() => void handleConfirmDeleteAccount()}
+                    disabled={deleteAccountLoading || !isDeleteConfirmMatched}
+                    accessibilityRole="button"
+                    accessibilityLabel="Confirm permanent account deletion"
+                    accessibilityState={{
+                      disabled: deleteAccountLoading || !isDeleteConfirmMatched,
+                      busy: deleteAccountLoading,
+                    }}
+                    testID="settings-confirm-delete-account-button"
+                    style={({ pressed }) => [
+                      styles.outlinedButton,
+                      styles.deleteConfirmActionBtn,
+                      {
+                        backgroundColor: colors.absentCrimson,
+                        opacity:
+                          deleteAccountLoading || !isDeleteConfirmMatched
+                            ? CCS_CREST_INTERACTION.disabledOpacity
+                            : pressed
+                              ? CCS_CREST_INTERACTION.pressedOpacity
+                              : 1,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.outlinedButtonText,
+                        { color: '#FFFFFF', fontSize: scaled.label },
+                      ]}
+                    >
+                      {deleteAccountLoading
+                        ? 'Processing…'
+                        : 'Confirm Deletion'}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      setShowDeleteAccountConfirm(false);
+                      setDeleteConfirmText('');
+                    }}
+                    disabled={deleteAccountLoading}
+                    accessibilityRole="button"
+                    accessibilityLabel="Cancel account deletion"
+                    testID="settings-cancel-delete-account-button"
+                    style={({ pressed }) => [
+                      styles.outlinedButton,
+                      styles.deleteConfirmActionBtn,
+                      {
+                        backgroundColor: colors.paperWhite,
+                        borderColor: colors.crestRuleStrong,
+                        borderWidth: 1,
+                        opacity: pressed
+                          ? CCS_CREST_INTERACTION.pressedOpacity
+                          : 1,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.outlinedButtonText,
+                        { color: colors.inkPrimary, fontSize: scaled.label },
+                      ]}
+                    >
+                      Cancel
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            )}
           </View>
 
           {/* Optional Sign Out */}
@@ -1162,5 +1534,23 @@ const styles = StyleSheet.create({
   statusBadgeText: {
     fontWeight: '700',
     letterSpacing: 0.4,
+  },
+  disclosureMeta: {
+    lineHeight: 18,
+  },
+  deleteConfirmBox: {
+    borderRadius: CCS_CREST_RADII.md,
+    padding: CCS_CREST_SPACING.md,
+    gap: CCS_CREST_SPACING.sm,
+  },
+  deleteConfirmActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: CCS_CREST_SPACING.sm,
+    paddingTop: CCS_CREST_SPACING.xs,
+  },
+  deleteConfirmActionBtn: {
+    flexGrow: 1,
+    flexBasis: 120,
   },
 });
