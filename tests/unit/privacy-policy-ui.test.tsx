@@ -314,4 +314,101 @@ describe('RA 10173 Privacy Policy & In-App Disclosures', () => {
     expect(batches[0].uploaded_by_admin_id).toBe(MOCK_PROFILE.id);
     expect(batches[1].uploaded_by_admin_id).toBeNull();
   });
+
+  it('resets privacy consent checkbox when signing out and a second unprovisioned account signs in', async () => {
+    const signInWithPassword = jest
+      .fn()
+      .mockResolvedValueOnce({
+        data: {
+          user: { id: MOCK_PROFILE.id, email: 'first@lpunetwork.edu.ph' },
+          session: { access_token: 'tok-first' },
+        },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: {
+          user: {
+            id: '550e8400-e29b-41d4-a716-446655440099',
+            email: 'second@lpunetwork.edu.ph',
+          },
+          session: { access_token: 'tok-second' },
+        },
+        error: null,
+      });
+
+    const rpc = jest.fn().mockImplementation((fn: string) => {
+      if (fn === 'get_my_profile') {
+        return Promise.resolve({ data: null, error: null });
+      }
+      return Promise.resolve({ data: null, error: null });
+    });
+
+    const client: AuthSupabaseClient = {
+      auth: {
+        signUp: jest.fn(),
+        verifyOtp: jest.fn(),
+        signInWithPassword,
+        signOut: jest.fn().mockResolvedValue({ error: null }),
+        getSession: jest
+          .fn()
+          .mockResolvedValue({ data: { session: null }, error: null }),
+      },
+      rpc,
+    };
+
+    const screen = await render(
+      <AppPreferencesProvider>
+        <AuthIdentityScreen client={client} />
+      </AppPreferencesProvider>
+    );
+
+    // First account signs in -> lands on complete-profile-form -> accepts consent -> signs out
+    await fireEvent.press(screen.getByTestId('switch-signin-tab'));
+    await fireEvent.changeText(
+      screen.getByTestId('email-input'),
+      'first@lpunetwork.edu.ph'
+    );
+    await fireEvent.changeText(
+      screen.getByTestId('password-input'),
+      'Password123!'
+    );
+    await fireEvent.press(screen.getByTestId('signin-button'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('complete-profile-form')).toBeTruthy();
+    });
+
+    await fireEvent.press(
+      screen.getByTestId('complete-privacy-consent-checkbox')
+    );
+    expect(
+      screen.getByTestId('complete-privacy-consent-checkbox').props
+        .accessibilityState.checked
+    ).toBe(true);
+
+    await fireEvent.press(screen.getByTestId('signout-button'));
+    await waitFor(() => {
+      expect(screen.getByTestId('signin-button')).toBeTruthy();
+    });
+
+    // Second account signs in -> complete-privacy-consent-checkbox MUST start unchecked
+    await fireEvent.changeText(
+      screen.getByTestId('email-input'),
+      'second@lpunetwork.edu.ph'
+    );
+    await fireEvent.changeText(
+      screen.getByTestId('password-input'),
+      'Password123!'
+    );
+    await fireEvent.press(screen.getByTestId('signin-button'));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('complete-profile-form')).toBeTruthy();
+    });
+
+    expect(
+      screen.getByTestId('complete-privacy-consent-checkbox').props
+        .accessibilityState.checked
+    ).toBe(false);
+  });
 });

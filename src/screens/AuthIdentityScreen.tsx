@@ -132,6 +132,79 @@ export function AuthIdentityScreen({
     setFullName('');
   };
 
+  const resetConsentAndSensitiveFields = () => {
+    clearSensitiveFields();
+    setPrivacyConsentAccepted(false);
+  };
+
+  const renderPrivacyConsentControl = (
+    checkboxTestID: string,
+    linkTestID: string
+  ) => (
+    <View
+      style={[
+        styles.consentBox,
+        {
+          backgroundColor: colors.slateWell,
+          borderColor: colors.crestRule,
+        },
+      ]}
+    >
+      <Pressable
+        onPress={() => setPrivacyConsentAccepted((prev) => !prev)}
+        accessibilityRole="checkbox"
+        accessibilityLabel="Accept RA 10173 Privacy Policy and Sensitive Personal Information processing"
+        accessibilityState={{ checked: privacyConsentAccepted }}
+        testID={checkboxTestID}
+        style={styles.consentRow}
+      >
+        <View
+          style={[
+            styles.checkboxBox,
+            {
+              borderColor: privacyConsentAccepted
+                ? colors.circuitBlue
+                : colors.crestRuleStrong,
+              backgroundColor: privacyConsentAccepted
+                ? colors.circuitBlue
+                : colors.paperWhite,
+            },
+          ]}
+        >
+          {privacyConsentAccepted ? (
+            <Text
+              style={[
+                styles.checkboxMark,
+                {
+                  color: isDark
+                    ? colors.crestCanvas
+                    : CCS_CREST_COLORS.paperWhite,
+                },
+              ]}
+            >
+              ✓
+            </Text>
+          ) : null}
+        </View>
+        <Text style={[styles.consentText, { color: colors.inkPrimary }]}>
+          I consent to the processing of my Personal Information and Private
+          Student ID under the Philippine Data Privacy Act (RA 10173).
+        </Text>
+      </Pressable>
+      <Pressable
+        onPress={() => setShowPrivacyPolicy(true)}
+        accessibilityRole="link"
+        accessibilityLabel="Read MyCCS Privacy Policy"
+        testID={linkTestID}
+        style={styles.consentLinkButton}
+      >
+        <Text style={[styles.consentLinkText, { color: colors.circuitBlue }]}>
+          Read Privacy Policy (v{PRIVACY_POLICY_VERSION})
+        </Text>
+      </Pressable>
+    </View>
+  );
+
   useEffect(() => {
     onSessionRestoreSettledRef.current = onSessionRestoreSettled;
   }, [onSessionRestoreSettled]);
@@ -240,7 +313,7 @@ export function AuthIdentityScreen({
             setProfile(null);
             setSignedInEmail(null);
             setPendingMfaFactorId(null);
-            clearSensitiveFields();
+            resetConsentAndSensitiveFields();
             setErrorMessage(
               formatUserFacingError(
                 new Error(sessionRes.error.message),
@@ -261,7 +334,7 @@ export function AuthIdentityScreen({
             setProfile(null);
             setSignedInEmail(null);
             setPendingMfaFactorId(null);
-            clearSensitiveFields();
+            resetConsentAndSensitiveFields();
             setErrorMessage(SESSION_REVOKED_MESSAGE);
             setStep('signin');
             return;
@@ -288,7 +361,7 @@ export function AuthIdentityScreen({
             setProfile(null);
             setSignedInEmail(null);
             setPendingMfaFactorId(null);
-            clearSensitiveFields();
+            resetConsentAndSensitiveFields();
             setErrorMessage(SESSION_REVOKED_MESSAGE);
             setStep('signin');
           }
@@ -322,7 +395,7 @@ export function AuthIdentityScreen({
       setProfile(null);
       setSignedInEmail(null);
       setPendingMfaFactorId(null);
-      clearSensitiveFields();
+      resetConsentAndSensitiveFields();
       setErrorMessage(SESSION_REVOKED_MESSAGE);
       setStep('signin');
     })
@@ -468,11 +541,16 @@ export function AuthIdentityScreen({
         return;
       }
       setProfile(signInResult.profile);
-      setSignedInEmail(
+      const nextEmail =
         signInResult.profile?.email ??
-          signInResult.user.email ??
-          email.trim().toLowerCase()
-      );
+        signInResult.user.email ??
+        email.trim().toLowerCase();
+      if (signedInEmail && signedInEmail !== nextEmail) {
+        setPrivacyConsentAccepted(false);
+      } else if (!signInResult.profile) {
+        setPrivacyConsentAccepted(false);
+      }
+      setSignedInEmail(nextEmail);
       clearSensitiveFields();
     } catch (err) {
       setErrorMessage(
@@ -569,7 +647,7 @@ export function AuthIdentityScreen({
       setProfile(null);
       setSignedInEmail(null);
       setPendingMfaFactorId(null);
-      clearSensitiveFields();
+      resetConsentAndSensitiveFields();
       setStep('signin');
     } catch (err) {
       setErrorMessage(
@@ -600,7 +678,7 @@ export function AuthIdentityScreen({
     setProfile(null);
     setSignedInEmail(null);
     setPendingMfaFactorId(null);
-    clearSensitiveFields();
+    resetConsentAndSensitiveFields();
     setStep('signin');
   };
 
@@ -887,81 +965,10 @@ export function AuthIdentityScreen({
                   </Text>
                 </View>
 
-                <View
-                  style={[
-                    styles.consentBox,
-                    {
-                      backgroundColor: colors.slateWell,
-                      borderColor: colors.crestRule,
-                    },
-                  ]}
-                >
-                  <Pressable
-                    onPress={() =>
-                      setPrivacyConsentAccepted((prev) => !prev)
-                    }
-                    accessibilityRole="checkbox"
-                    accessibilityLabel="Accept RA 10173 Privacy Policy and Sensitive Personal Information processing"
-                    accessibilityState={{ checked: privacyConsentAccepted }}
-                    testID="complete-privacy-consent-checkbox"
-                    style={styles.consentRow}
-                  >
-                    <View
-                      style={[
-                        styles.checkboxBox,
-                        {
-                          borderColor: privacyConsentAccepted
-                            ? colors.circuitBlue
-                            : colors.crestRuleStrong,
-                          backgroundColor: privacyConsentAccepted
-                            ? colors.circuitBlue
-                            : colors.paperWhite,
-                        },
-                      ]}
-                    >
-                      {privacyConsentAccepted ? (
-                        <Text
-                          style={[
-                            styles.checkboxMark,
-                            {
-                              color: isDark
-                                ? colors.crestCanvas
-                                : CCS_CREST_COLORS.paperWhite,
-                            },
-                          ]}
-                        >
-                          ✓
-                        </Text>
-                      ) : null}
-                    </View>
-                    <Text
-                      style={[
-                        styles.consentText,
-                        { color: colors.inkPrimary },
-                      ]}
-                    >
-                      I consent to the processing of my Personal Information and
-                      Private Student ID under the Philippine Data Privacy Act
-                      (RA 10173).
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => setShowPrivacyPolicy(true)}
-                    accessibilityRole="link"
-                    accessibilityLabel="Read MyCCS Privacy Policy"
-                    testID="complete-privacy-policy-link"
-                    style={styles.consentLinkButton}
-                  >
-                    <Text
-                      style={[
-                        styles.consentLinkText,
-                        { color: colors.circuitBlue },
-                      ]}
-                    >
-                      Read Privacy Policy (v{PRIVACY_POLICY_VERSION})
-                    </Text>
-                  </Pressable>
-                </View>
+                {renderPrivacyConsentControl(
+                  'complete-privacy-consent-checkbox',
+                  'complete-privacy-policy-link'
+                )}
 
                 {errorMessage ? (
                   <View
@@ -1275,81 +1282,10 @@ export function AuthIdentityScreen({
                     </Text>
                   </View>
 
-                  <View
-                    style={[
-                      styles.consentBox,
-                      {
-                        backgroundColor: colors.slateWell,
-                        borderColor: colors.crestRule,
-                      },
-                    ]}
-                  >
-                    <Pressable
-                      onPress={() =>
-                        setPrivacyConsentAccepted((prev) => !prev)
-                      }
-                      accessibilityRole="checkbox"
-                      accessibilityLabel="Accept RA 10173 Privacy Policy and Sensitive Personal Information processing"
-                      accessibilityState={{ checked: privacyConsentAccepted }}
-                      testID="privacy-consent-checkbox"
-                      style={styles.consentRow}
-                    >
-                      <View
-                        style={[
-                          styles.checkboxBox,
-                          {
-                            borderColor: privacyConsentAccepted
-                              ? colors.circuitBlue
-                              : colors.crestRuleStrong,
-                            backgroundColor: privacyConsentAccepted
-                              ? colors.circuitBlue
-                              : colors.paperWhite,
-                          },
-                        ]}
-                      >
-                        {privacyConsentAccepted ? (
-                          <Text
-                            style={[
-                              styles.checkboxMark,
-                              {
-                                color: isDark
-                                  ? colors.crestCanvas
-                                  : CCS_CREST_COLORS.paperWhite,
-                              },
-                            ]}
-                          >
-                            ✓
-                          </Text>
-                        ) : null}
-                      </View>
-                      <Text
-                        style={[
-                          styles.consentText,
-                          { color: colors.inkPrimary },
-                        ]}
-                      >
-                        I consent to the processing of my Personal Information
-                        and Private Student ID under the Philippine Data Privacy
-                        Act (RA 10173).
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => setShowPrivacyPolicy(true)}
-                      accessibilityRole="link"
-                      accessibilityLabel="Read MyCCS Privacy Policy"
-                      testID="auth-privacy-policy-link"
-                      style={styles.consentLinkButton}
-                    >
-                      <Text
-                        style={[
-                          styles.consentLinkText,
-                          { color: colors.circuitBlue },
-                        ]}
-                      >
-                        Read Privacy Policy (v{PRIVACY_POLICY_VERSION})
-                      </Text>
-                    </Pressable>
-                  </View>
+                  {renderPrivacyConsentControl(
+                    'privacy-consent-checkbox',
+                    'auth-privacy-policy-link'
+                  )}
 
                   <AnimatedPressable
                     style={({ pressed }) => [
