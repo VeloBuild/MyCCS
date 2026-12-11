@@ -24,6 +24,9 @@ const normalizedBlockList = Array.isArray(existingBlockList)
 
 config.resolver = {
   ...config.resolver,
+  assetExts: [...(config.resolver?.assetExts ?? []), 'wasm'].filter(
+    (ext, i, all) => all.indexOf(ext) === i
+  ),
   blockList: [...normalizedBlockList, webAdminAbsolutePattern],
 };
 
