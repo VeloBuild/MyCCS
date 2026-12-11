@@ -667,6 +667,12 @@ function auditReleasePipeline(repoRoot) {
       const projectId = app?.expo?.extra?.eas?.projectId;
       const androidPackage = app?.expo?.android?.package;
       const scheme = app?.expo?.scheme;
+      const plugins = Array.isArray(app?.expo?.plugins) ? app.expo.plugins : [];
+      const hasSecureStorePlugin = plugins.some(
+        (entry) =>
+          entry === 'expo-secure-store' ||
+          (Array.isArray(entry) && entry[0] === 'expo-secure-store')
+      );
       const missing = [];
       if (typeof projectId !== 'string' || projectId.trim().length === 0) {
         missing.push('expo.extra.eas.projectId');
@@ -677,9 +683,12 @@ function auditReleasePipeline(repoRoot) {
       if (typeof scheme !== 'string' || scheme.trim().length === 0) {
         missing.push('expo.scheme');
       }
+      if (!hasSecureStorePlugin) {
+        missing.push('expo.plugins["expo-secure-store"]');
+      }
       appOk = missing.length === 0;
       appDetail = appOk
-        ? `app.json defines projectId, android.package (${androidPackage}), and scheme (${scheme}).`
+        ? `app.json defines projectId, android.package (${androidPackage}), scheme (${scheme}), and expo-secure-store plugin.`
         : `app.json missing: ${missing.join(', ')}`;
     } catch {
       appDetail = 'app.json is not valid JSON.';
