@@ -34,6 +34,8 @@ import {
   SECURE_STORE_CHUNK_BYTES,
   type SecureStoreLike,
 } from '../../src/lib/supabase';
+import * as authService from '../../src/services/auth';
+import { SESSION_REVOKED_MESSAGE } from '../../shared/auth';
 import { AuthIdentityScreen } from '../../src/screens/AuthIdentityScreen';
 import {
   type AuthSupabaseClient,
@@ -653,10 +655,13 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
         /SecureStore read failure/
       );
 
-      mocks.getSession.mockResolvedValueOnce({
+      const restoredSessionRes = {
         data: { session: { access_token: 'jwt-restored' } },
         error: null,
-      });
+      };
+      mocks.getSession
+        .mockResolvedValueOnce(restoredSessionRes)
+        .mockResolvedValueOnce(restoredSessionRes);
       mocks.rpc.mockResolvedValueOnce({ data: provisionedRow, error: null });
       await expect(restoreAuthenticatedSession(client)).resolves.toEqual({
         session: { access_token: 'jwt-restored' },
@@ -676,7 +681,7 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
       const { client, mocks } = createMockSupabaseClient();
       const qrToken = await generateOpaqueQrToken(TEST_PROFILE_ID, TEST_QR_SECRET);
 
-      mocks.getSession.mockResolvedValueOnce({
+      mocks.getSession.mockResolvedValue({
         data: {
           session: {
             access_token: 'jwt-persisted',
@@ -721,7 +726,7 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
 
     it('renders App, completes signup -> OTP -> opaque QR -> signout -> sign-in without exposing student_id, and handles UI errors', async () => {
       const appTree = await render(createElement(App));
-      expect(appTree.getByText('MyCCS Institutional Auth')).toBeTruthy();
+      expect(appTree.getByText('Welcome to MyCCS')).toBeTruthy();
 
       const { client, mocks } = createMockSupabaseClient();
       const qrToken = await generateOpaqueQrToken(TEST_PROFILE_ID, TEST_QR_SECRET);
@@ -779,6 +784,7 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
       await fireEvent.changeText(screen.getByTestId('password-input'), 'Password123!');
       await fireEvent.changeText(screen.getByTestId('fullname-input'), 'Student UI');
       await fireEvent.changeText(screen.getByTestId('student-id-input'), '2026-7777');
+      await fireEvent.press(screen.getByTestId('privacy-consent-checkbox'));
       await fireEvent.press(screen.getByTestId('signup-button'));
 
       await waitFor(() => {
@@ -799,6 +805,8 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
       await fireEvent.press(screen.getByTestId('signup-button'));
 
       await waitFor(() => {
+        expect(screen.getByTestId('otp-verification-screen')).toBeTruthy();
+        expect(screen.getByText('Check your email')).toBeTruthy();
         expect(screen.getByTestId('otp-input')).toBeTruthy();
       });
 
@@ -842,7 +850,7 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
         expect(screen.getByTestId('identity-card')).toBeTruthy();
       });
       expect(screen.getByTestId('qr-token-text').props.children).toBe(qrToken);
-    });
+    }, 15_000);
 
     it('recovers from interrupted OTP via enter-otp-link and from unprovisioned session via complete-profile-form', async () => {
       const qrToken = await generateOpaqueQrToken(TEST_PROFILE_ID, TEST_QR_SECRET);
@@ -873,6 +881,7 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
       const otpScreen = await render(
         createElement(AuthIdentityScreen, { client: otpFlow.client })
       );
+      await fireEvent.press(otpScreen.getByTestId('privacy-consent-checkbox'));
       await fireEvent.press(otpScreen.getByTestId('enter-otp-link'));
       await fireEvent.changeText(
         otpScreen.getByTestId('email-input'),
@@ -897,7 +906,7 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
 
       // Case B: Session restored on mount but profile is null (failed provision_profile earlier).
       const completeFlow = createMockSupabaseClient();
-      completeFlow.mocks.getSession.mockResolvedValueOnce({
+      completeFlow.mocks.getSession.mockResolvedValue({
         data: {
           session: {
             access_token: 'jwt-unprovisioned',
@@ -926,6 +935,9 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
         completeScreen.getByTestId('complete-student-id-input'),
         '2026-4321'
       );
+      await fireEvent.press(
+        completeScreen.getByTestId('complete-privacy-consent-checkbox')
+      );
       await fireEvent.press(completeScreen.getByTestId('complete-profile-button'));
       await waitFor(() => {
         expect(completeScreen.getByTestId('error-text').props.children).toBe(
@@ -939,6 +951,66 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
       });
       expect(completeScreen.getByTestId('qr-token-text').props.children).toBe(qrToken);
       expect(completeScreen.queryByText(/2026-4321/)).toBeNull();
+    });
+
+    it('supports 2D/3D pass mode switching, 2D flip, and full-screen ID pass modal', async () => {
+      const qrToken = await generateOpaqueQrToken(TEST_PROFILE_ID, TEST_QR_SECRET);
+      const { client, mocks } = createMockSupabaseClient();
+      mocks.getSession.mockResolvedValue({
+        data: {
+          session: {
+            access_token: 'jwt-pass-mode',
+            user: { id: TEST_PROFILE_ID, email: 'stu@lpunetwork.edu.ph' },
+          },
+        },
+        error: null,
+      });
+      mocks.rpc.mockResolvedValueOnce({
+        data: {
+          id: TEST_PROFILE_ID,
+          email: 'stu@lpunetwork.edu.ph',
+          fullName: 'Juan Dela Cruz',
+          role: 'student',
+          qrToken,
+          keyVersion: 1,
+        },
+        error: null,
+      });
+
+      const screen = await render(createElement(AuthIdentityScreen, { client }));
+      await waitFor(() => {
+        expect(screen.getByTestId('identity-card')).toBeTruthy();
+      });
+
+      // Default lightweight 2D card active for low-spec accessibility; can switch to 3D lanyard
+      expect(screen.getByTestId('pass-2d-card')).toBeTruthy();
+      expect(screen.getByTestId('qr-code-svg')).toBeTruthy();
+      expect(screen.queryByTestId('lanyard-interactive')).toBeNull();
+
+      // Flip 2D card shows verified back without raw PII
+      await fireEvent.press(screen.getByTestId('lanyard-flip-button'));
+      expect(screen.getByTestId('pass-2d-back')).toBeTruthy();
+      await fireEvent.press(screen.getByTestId('lanyard-flip-button'));
+      expect(screen.getByTestId('pass-2d-front')).toBeTruthy();
+
+      // Switch to 3D lanyard: dragging the 3D lanyard locks parent scroll
+      await fireEvent.press(screen.getByTestId('pass-mode-3d'));
+      expect(screen.getByTestId('lanyard-interactive')).toBeTruthy();
+      expect(screen.queryByTestId('pass-2d-card')).toBeNull();
+      expect(screen.getByTestId('identity-card').props.scrollEnabled).toBe(true);
+      await fireEvent(screen.getByTestId('lanyard-stage'), 'touchStart');
+      expect(screen.getByTestId('identity-card').props.scrollEnabled).toBe(false);
+      await fireEvent(screen.getByTestId('lanyard-stage'), 'touchEnd');
+      expect(screen.getByTestId('identity-card').props.scrollEnabled).toBe(true);
+      await fireEvent.press(screen.getByTestId('pass-mode-2d'));
+      expect(screen.getByTestId('pass-2d-card')).toBeTruthy();
+
+      // Open full-screen pass modal and close cleanly
+      await fireEvent.press(screen.getByTestId('pass-fullscreen-button'));
+      expect(screen.getByTestId('pass-fullscreen-modal')).toBeTruthy();
+      expect(screen.getByTestId('pass-2d-fullscreen-card')).toBeTruthy();
+      await fireEvent.press(screen.getByTestId('pass-fullscreen-close-button'));
+      expect(screen.queryByTestId('pass-fullscreen-modal')).toBeNull();
     });
   });
 
@@ -1026,5 +1098,130 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
       expect(ciYml).not.toMatch(/snyk\/actions\/node@master[\s\S]{0,200}continue-on-error:\s*true/);
       expect(gitattributes).toContain('.husky/* text eol=lf');
     });
+  });
+});
+
+describe('spec-10-app-splash-loading: session restore settles on every outcome', () => {
+  const SESSION_USER = { id: TEST_PROFILE_ID, email: 'restored@lpunetwork.edu.ph' };
+  const SESSION_TOKEN = 'jwt-restore-test';
+
+  it('keeps the boot loading state and does not settle while restore is pending', async () => {
+    const { client, mocks } = createMockSupabaseClient();
+    mocks.getSession.mockReturnValueOnce(new Promise(() => undefined));
+    const onSessionRestoreSettled = jest.fn();
+
+    const screen = await render(
+      createElement(AuthIdentityScreen, { client, onSessionRestoreSettled })
+    );
+
+    expect(screen.getByTestId('boot-loading-view')).toBeTruthy();
+    expect(screen.queryByText('Welcome to MyCCS')).toBeNull();
+    expect(onSessionRestoreSettled).not.toHaveBeenCalled();
+  });
+
+  it('settles once and shows sign-in when there is no session', async () => {
+    const { client, mocks } = createMockSupabaseClient();
+    mocks.getSession.mockResolvedValueOnce({ data: { session: null }, error: null });
+    const onSessionRestoreSettled = jest.fn();
+
+    const screen = await render(
+      createElement(AuthIdentityScreen, { client, onSessionRestoreSettled })
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('boot-loading-view')).toBeNull();
+    });
+    expect(screen.getByText('Welcome to MyCCS')).toBeTruthy();
+    expect(onSessionRestoreSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it('settles once and shows the revoked-session message on revocation', async () => {
+    const { client } = createMockSupabaseClient();
+    const restoreSpy = jest
+      .spyOn(authService, 'restoreAuthenticatedSession')
+      .mockResolvedValueOnce({ session: null, profile: null, sessionRevoked: true });
+    const onSessionRestoreSettled = jest.fn();
+
+    const screen = await render(
+      createElement(AuthIdentityScreen, { client, onSessionRestoreSettled })
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(SESSION_REVOKED_MESSAGE)).toBeTruthy();
+    });
+    expect(onSessionRestoreSettled).toHaveBeenCalledTimes(1);
+    restoreSpy.mockRestore();
+  });
+
+  it('settles once and leaves the screen in the MFA step when MFA is pending', async () => {
+    const { client } = createMockSupabaseClient();
+    const restoreSpy = jest
+      .spyOn(authService, 'restoreAuthenticatedSession')
+      .mockResolvedValueOnce({
+        session: { access_token: SESSION_TOKEN, user: SESSION_USER } as never,
+        profile: null,
+        mfaRequired: true,
+        mfaFactorId: 'factor-totp-1',
+      });
+    const onSessionRestoreSettled = jest.fn();
+
+    const screen = await render(
+      createElement(AuthIdentityScreen, { client, onSessionRestoreSettled })
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('boot-loading-view')).toBeNull();
+    });
+    expect(screen.queryByText('Welcome to MyCCS')).toBeNull();
+    expect(onSessionRestoreSettled).toHaveBeenCalledTimes(1);
+    restoreSpy.mockRestore();
+  });
+
+  it('settles once and renders the identity card when restore authenticates', async () => {
+    const { client, mocks } = createMockSupabaseClient();
+    const qrToken = await generateOpaqueQrToken(TEST_PROFILE_ID, TEST_QR_SECRET);
+    mocks.getSession.mockResolvedValue({
+      data: { session: { access_token: SESSION_TOKEN, user: SESSION_USER } },
+      error: null,
+    });
+    mocks.rpc.mockResolvedValueOnce({
+      data: {
+        id: TEST_PROFILE_ID,
+        email: SESSION_USER.email,
+        fullName: 'Restored Student',
+        role: 'student',
+        qrToken,
+        keyVersion: 1,
+      },
+      error: null,
+    });
+    const onSessionRestoreSettled = jest.fn();
+
+    const screen = await render(
+      createElement(AuthIdentityScreen, { client, onSessionRestoreSettled })
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('identity-card')).toBeTruthy();
+    });
+    expect(onSessionRestoreSettled).toHaveBeenCalledTimes(1);
+  });
+
+  it('settles once and leaves boot loading when restore errors', async () => {
+    const { client, mocks } = createMockSupabaseClient();
+    mocks.getSession.mockResolvedValueOnce({
+      data: { session: null },
+      error: { message: 'Corrupted keystore session' },
+    });
+    const onSessionRestoreSettled = jest.fn();
+
+    const screen = await render(
+      createElement(AuthIdentityScreen, { client, onSessionRestoreSettled })
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('boot-loading-view')).toBeNull();
+    });
+    expect(onSessionRestoreSettled).toHaveBeenCalledTimes(1);
   });
 });

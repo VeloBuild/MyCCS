@@ -20,14 +20,16 @@ on:
       - main
       - develop
 
-# Cancel in-flight runs for the same PR or branch
+permissions:
+  contents: read
+
+# Cancel in-flight PR runs; never cancel post-merge push builds or deploys
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   NODE_VERSION: "22"
-  EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
 
 # =============================================================================
 # PHASE 1 — JIRA TICKET VALIDATION (PR CI)
@@ -82,8 +84,7 @@ jobs:
         uses: github/codeql-action/init@v4
         with:
           languages: javascript-typescript
-          # TODO: Add custom CodeQL query suites if needed
-          # queries: +security-extended,security-and-quality
+          queries: +security-extended
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
@@ -111,15 +112,24 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # TODO: Add SNYK_TOKEN to repository secrets
-      # Get your token from: https://app.snyk.io/account
-      - name: Run Snyk to check for vulnerabilities
+      - name: Install Web Admin dependencies
+        run: npm --prefix web-admin ci
+
+      - name: Run Snyk on root mobile workspace
         if: env.HAS_SNYK_TOKEN == 'true'
-        uses: snyk/actions/node@master
+        uses: snyk/actions/node@11b673cfb4b0dc0d860a1323caa199d54950dcce # master
         env:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
         with:
           args: --severity-threshold=high
+
+      - name: Run Snyk on standalone web-admin workspace
+        if: env.HAS_SNYK_TOKEN == 'true'
+        uses: snyk/actions/node@11b673cfb4b0dc0d860a1323caa199d54950dcce # master
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        with:
+          args: --file=web-admin/package.json --severity-threshold=high
 
       - name: Warn when SNYK_TOKEN is not configured
         if: env.HAS_SNYK_TOKEN != 'true'
@@ -151,12 +161,16 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # TODO: Configure Jest in package.json or jest.config.ts
-      # Add test scripts: "test": "jest --coverage"
+      - name: Run TypeScript typecheck
+        run: npx tsc --noEmit
+
       - name: Run Jest tests
         run: npm test -- --coverage --ci --reporters=default --reporters=jest-junit
         env:
           JEST_JUNIT_OUTPUT_DIR: ./reports/junit
+
+      - name: Run security and release audit
+        run: node scripts/verify/security-release-audit.mjs
 
       - name: Upload test results
         if: always()
@@ -194,24 +208,15 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Install Newman
-        run: npm install -g newman newman-reporter-htmlextra
+      - name: Install pinned Newman CLI
+        run: npm install -g --no-audit --no-fund newman@6.2.3 newman-reporter-htmlextra@1.23.1
 
-      # TODO: Create Postman collection exports in /tests/api/
-      # Export collections from Postman and place them at:
-      #   tests/api/collection.json
-      #   tests/api/environment.json
       - name: Run Newman API tests
-        run: |
-          echo "🔧 Newman API tests placeholder"
-          echo "   To activate, create Postman collections at:"
-          echo "   tests/api/collection.json"
-          echo "   tests/api/environment.json"
-          # newman run tests/api/collection.json \
-          #   -e tests/api/environment.json \
-          #   -r htmlextra,cli,junit \
-          #   --reporter-htmlextra-export ./reports/newman/report.html \
-          #   --reporter-junit-export ./reports/newman/junit.xml
+        env:
+          SUPABASE_URL: ${{ github.event_name == 'push' && secrets.SUPABASE_URL || '' }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ github.event_name == 'push' && secrets.SUPABASE_PUBLISHABLE_KEY || '' }}
+          NEWMAN_ENV_FILE: ${{ github.event_name == 'push' && secrets.NEWMAN_ENV_FILE || '' }}
+        run: node scripts/run-newman-suite.mjs
 
       - name: Upload Newman results
         if: always()
@@ -241,18 +246,19 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # TODO: Install Playwright and configure tests
-      # npx playwright install --with-deps
-      # Create tests in /tests/e2e/
+      - name: Install Web Admin dependencies
+        run: npm --prefix web-admin ci
+
+      - name: Typecheck and build Web Admin
+        run: npm --prefix web-admin run build
+
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
-        continue-on-error: true
 
       - name: Run Playwright E2E tests
-        run: |
-          echo "🔧 Playwright E2E tests placeholder"
-          echo "   To activate, create test files at: tests/e2e/"
-          # npx playwright test --reporter=html
+        env:
+          STAGING_WEB_ADMIN_URL: ${{ secrets.STAGING_WEB_ADMIN_URL }}
+        run: npx playwright test
 
       - name: Upload Playwright report
         if: always()
@@ -271,11 +277,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: [jest, newman, playwright]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
+    env:
+      HAS_EXPO_TOKEN: ${{ secrets.EXPO_TOKEN != '' }}
     strategy:
       matrix:
         platform: [android]
-        # TODO: Add 'ios' when Apple Developer account is configured
-        # platform: [android, ios]
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -290,39 +296,43 @@ jobs:
         run: npm ci
 
       - name: Setup Expo & EAS CLI
-        uses: expo/expo-github-action@v9
+        if: env.HAS_EXPO_TOKEN == 'true'
+        uses: expo/expo-github-action@5273c2136bd09c2a341fe3340d3e767ce5a13015 # v9
         with:
           eas-version: latest
           token: ${{ secrets.EXPO_TOKEN }}
 
-      # TODO: Configure eas.json with build profiles
-      # Run: eas build:configure
-      # Profiles: development, preview, production
       - name: Run EAS Build (${{ matrix.platform }})
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
-          echo "🔧 EAS Build placeholder for ${{ matrix.platform }}"
-          echo "   To activate:"
-          echo "   1. Run: npx eas-cli build:configure"
-          echo "   2. Add EXPO_TOKEN to repository secrets"
-          echo "   3. Uncomment the eas build command below"
-          # eas build \
-          #   --platform ${{ matrix.platform }} \
-          #   --profile preview \
-          #   --non-interactive \
-          #   --no-wait
+          if [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            PROFILE="production"
+          else
+            PROFILE="preview"
+          fi
 
-      # TODO: Download and upload the built binary as a GitHub Artifact
-      # After EAS build completes, the binary URL is available in the output
-      - name: Upload build artifact
-        if: success()
-        uses: actions/upload-artifact@v7
-        with:
-          name: app-${{ matrix.platform }}-${{ github.sha }}
-          path: |
-            *.apk
-            *.ipa
-          retention-days: 90
-          if-no-files-found: warn
+          if [ "$HAS_EXPO_TOKEN" != "true" ]; then
+            if [ "${{ github.ref }}" = "refs/heads/main" ]; then
+              echo "::error::EXPO_TOKEN secret is required for production EAS builds on main."
+              exit 1
+            fi
+            echo "::warning::EXPO_TOKEN is not configured — skipping preview EAS build on develop."
+            exit 0
+          fi
+
+          if [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            eas build \
+              --platform ${{ matrix.platform }} \
+              --profile "$PROFILE" \
+              --non-interactive
+          else
+            eas build \
+              --platform ${{ matrix.platform }} \
+              --profile "$PROFILE" \
+              --non-interactive \
+              --no-wait
+          fi
 
   # =============================================================================
   # PHASE 5 — CONTINUOUS DEPLOYMENT (Post-Merge to main ONLY)
@@ -349,32 +359,44 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # ----- Web Admin Deployment (Vercel / Netlify) -----
-      # TODO: Choose deployment platform and configure
-      # Option A — Vercel:
-      #   1. Install Vercel CLI: npm i -g vercel
-      #   2. Add VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID to secrets
-      #   3. Run: vercel --prod --token=${{ secrets.VERCEL_TOKEN }}
-      # Option B — Netlify:
-      #   1. Install Netlify CLI: npm i -g netlify-cli
-      #   2. Add NETLIFY_AUTH_TOKEN, NETLIFY_SITE_ID to secrets
-      #   3. Run: netlify deploy --prod
-      - name: "Placeholder: Deploy Web Admin"
-        id: deploy-web
+      - name: Deploy Supabase Migrations and Edge Functions
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_ID: ${{ secrets.SUPABASE_PROJECT_ID }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
-          echo "🔧 Web admin deployment placeholder"
-          echo "   Configure Vercel or Netlify secrets to activate"
-          echo "url=https://myccs.example.com" >> $GITHUB_OUTPUT
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ] || [ -z "$SUPABASE_PROJECT_ID" ] || [ -z "$SUPABASE_DB_PASSWORD" ]; then
+            echo "::error::SUPABASE_ACCESS_TOKEN, SUPABASE_PROJECT_ID, and SUPABASE_DB_PASSWORD secrets are required for Supabase deployment."
+            exit 1
+          fi
+          npx supabase link --project-ref "$SUPABASE_PROJECT_ID"
+          npx supabase db push
+          npx supabase functions deploy compress-image
+          npx supabase functions deploy import-gmetrix-keys
+          npx supabase functions deploy my-certification-keys
+          npx supabase functions deploy sync-attendance-scans
 
-      # ----- Supabase Database Migrations -----
-      # TODO: Add SUPABASE_ACCESS_TOKEN, SUPABASE_DB_PASSWORD,
-      #       SUPABASE_PROJECT_ID to repository secrets
-      - name: "Placeholder: Supabase Migrations"
+      - name: Build Web Admin
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
         run: |
-          echo "🔧 Supabase migration placeholder"
-          echo "   To activate:"
-          echo "   1. Add SUPABASE_ACCESS_TOKEN to secrets"
-          echo "   2. Add SUPABASE_PROJECT_ID to secrets"
-          echo "   3. Uncomment the migration commands below"
-          # npx supabase link --project-ref ${{ secrets.SUPABASE_PROJECT_ID }}
-          # npx supabase db push
+          if [ -z "$VITE_SUPABASE_URL" ] || [ -z "$VITE_SUPABASE_PUBLISHABLE_KEY" ]; then
+            echo "::error::VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY secrets are required to build web-admin."
+            exit 1
+          fi
+          npm --prefix web-admin ci
+          npm --prefix web-admin run build
+
+      - name: Deploy Web Admin to Cloudflare Pages
+        id: deploy-web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets are required to deploy web-admin."
+            exit 1
+          fi
+          npx --no-install wrangler pages deploy web-admin/dist --project-name=myccs-web-admin --branch=main
+          echo "url=https://myccs-web-admin.pages.dev" >> "$GITHUB_OUTPUT"

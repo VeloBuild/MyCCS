@@ -1,0 +1,88 @@
+{
+  "capturedAt": "2026-12-04T10:42:01.725Z",
+  "lastMigrationBeforePush": "20261203000001",
+  "functions": [
+    {
+      "proname": "current_user_role",
+      "args": "",
+      "def": "CREATE OR REPLACE FUNCTION public.current_user_role()\n RETURNS text\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\n  SELECT role\n  FROM public.profiles\n  WHERE id = auth.uid()\n    AND deleted_at IS NULL\n  LIMIT 1;\n$function$\n",
+      "acl": [
+        "postgres=X/postgres",
+        "authenticated=X/postgres"
+      ]
+    },
+    {
+      "proname": "get_my_profile",
+      "args": "",
+      "def": "CREATE OR REPLACE FUNCTION public.get_my_profile()\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'extensions'\nAS $function$\nDECLARE\n  v_uid uuid := auth.uid();\n  v_pii_key text;\n  v_row public.profiles%ROWTYPE;\nBEGIN\n  IF v_uid IS NULL THEN\n    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';\n  END IF;\n\n  SELECT *\n    INTO v_row\n  FROM public.profiles\n  WHERE id = v_uid\n    AND deleted_at IS NULL;\n\n  IF NOT FOUND THEN\n    RETURN NULL;\n  END IF;\n\n  v_pii_key := public.get_identity_secret('myccs_pii_encryption_key');\n\n  RETURN jsonb_build_object(\n    'id', v_row.id,\n    'email', extensions.pgp_sym_decrypt(v_row.email_enc, v_pii_key),\n    'fullName', extensions.pgp_sym_decrypt(v_row.full_name_enc, v_pii_key),\n    'role', v_row.role,\n    'qrToken', v_row.qr_token,\n    'keyVersion', v_row.key_version\n  );\nEND;\n$function$\n",
+      "acl": [
+        "postgres=X/postgres",
+        "authenticated=X/postgres"
+      ]
+    },
+    {
+      "proname": "get_pii_encryption_key_for_version",
+      "args": "p_key_version integer",
+      "def": "CREATE OR REPLACE FUNCTION public.get_pii_encryption_key_for_version(p_key_version integer)\n RETURNS text\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\r\nDECLARE\r\n  v_version integer := COALESCE(p_key_version, 1);\r\n  v_versioned_secret text;\r\nBEGIN\r\n  IF v_version < 1 THEN\r\n    RAISE EXCEPTION 'Invalid PII key_version: %', v_version\r\n      USING ERRCODE = '22023';\r\n  END IF;\r\n\r\n  IF to_regclass('vault.decrypted_secrets') IS NOT NULL THEN\r\n    SELECT decrypted_secret\r\n      INTO v_versioned_secret\r\n    FROM vault.decrypted_secrets\r\n    WHERE name = 'myccs_pii_encryption_key_v' || v_version::text\r\n    LIMIT 1;\r\n\r\n    IF v_versioned_secret IS NOT NULL AND length(v_versioned_secret) >= 16 THEN\r\n      RETURN v_versioned_secret;\r\n    END IF;\r\n  END IF;\r\n\r\n  RETURN public.get_identity_secret('myccs_pii_encryption_key');\r\nEND;\r\n$function$\n",
+      "acl": [
+        "postgres=X/postgres"
+      ]
+    },
+    {
+      "proname": "is_active_profile",
+      "args": "",
+      "def": "CREATE OR REPLACE FUNCTION public.is_active_profile()\n RETURNS boolean\n LANGUAGE sql\n STABLE SECURITY DEFINER\n SET search_path TO 'public'\nAS $function$\n  SELECT EXISTS (\n    SELECT 1\n    FROM public.profiles\n    WHERE id = auth.uid()\n      AND deleted_at IS NULL\n  );\n$function$\n",
+      "acl": [
+        "postgres=X/postgres",
+        "authenticated=X/postgres"
+      ]
+    },
+    {
+      "proname": "provision_profile",
+      "args": "p_full_name text, p_student_id text",
+      "def": "CREATE OR REPLACE FUNCTION public.provision_profile(p_full_name text, p_student_id text)\n RETURNS jsonb\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public', 'extensions'\nAS $function$\nDECLARE\n  v_uid uuid := auth.uid();\n  v_email text;\n  v_confirmed_at timestamptz;\n  v_deleted_at timestamptz;\n  v_full_name text := btrim(COALESCE(p_full_name, ''));\n  v_student_id text := btrim(COALESCE(p_student_id, ''));\n  v_pii_key text;\n  v_blind_pepper text;\n  v_qr_secret text;\n  v_blind_index text;\n  v_qr_token text;\n  v_role text;\n  v_key_version integer := 1;\nBEGIN\n  IF v_uid IS NULL THEN\n    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';\n  END IF;\n\n  SELECT lower(btrim(email)), email_confirmed_at\n    INTO v_email, v_confirmed_at\n  FROM auth.users\n  WHERE id = v_uid;\n\n  IF v_email IS NULL OR v_confirmed_at IS NULL THEN\n    RAISE EXCEPTION 'Verified institutional email is required before provisioning profile' USING ERRCODE = '42501';\n  END IF;\n\n  IF v_email !~ '^[a-z0-9._%+-]+@lpunetwork\\.edu\\.ph$' THEN\n    RAISE EXCEPTION 'Institutional @lpunetwork.edu.ph email required' USING ERRCODE = '42501';\n  END IF;\n\n  IF length(v_full_name) < 2 OR length(v_student_id) < 4 THEN\n    RAISE EXCEPTION 'Valid full name and private student ID are required' USING ERRCODE = '22023';\n  END IF;\n\n  SELECT deleted_at\n    INTO v_deleted_at\n  FROM public.profiles\n  WHERE id = v_uid;\n\n  IF v_deleted_at IS NOT NULL THEN\n    RAISE EXCEPTION 'Deleted profile cannot be provisioned' USING ERRCODE = '42501';\n  END IF;\n\n  v_pii_key := public.get_identity_secret('myccs_pii_encryption_key');\n  v_blind_pepper := public.get_identity_secret('myccs_email_blind_pepper');\n  v_qr_secret := public.get_identity_secret('myccs_qr_hmac_secret');\n\n  v_blind_index := encode(\n    extensions.hmac(convert_to(v_email, 'UTF8'), convert_to(v_blind_pepper, 'UTF8'), 'sha256'),\n    'hex'\n  );\n  v_qr_token := 'v1.' || v_uid::text || '.' || substr(\n    encode(\n      extensions.hmac(convert_to('v1:' || v_uid::text, 'UTF8'), convert_to(v_qr_secret, 'UTF8'), 'sha256'),\n      'hex'\n    ),\n    1,\n    24\n  );\n\n  INSERT INTO public.profiles (\n    id,\n    student_id_enc,\n    full_name_enc,\n    email_enc,\n    email_blind_index,\n    key_version,\n    qr_token,\n    role\n  )\n  VALUES (\n    v_uid,\n    extensions.pgp_sym_encrypt(v_student_id, v_pii_key, 'cipher-algo=aes256'),\n    extensions.pgp_sym_encrypt(v_full_name, v_pii_key, 'cipher-algo=aes256'),\n    extensions.pgp_sym_encrypt(v_email, v_pii_key, 'cipher-algo=aes256'),\n    v_blind_index,\n    v_key_version,\n    v_qr_token,\n    'student'\n  )\n  ON CONFLICT (id) DO UPDATE\n  SET full_name_enc = EXCLUDED.full_name_enc,\n      student_id_enc = EXCLUDED.student_id_enc,\n      email_enc = EXCLUDED.email_enc,\n      email_blind_index = EXCLUDED.email_blind_index,\n      key_version = EXCLUDED.key_version,\n      updated_at = now()\n  WHERE public.profiles.deleted_at IS NULL\n  RETURNING role, qr_token, key_version INTO v_role, v_qr_token, v_key_version;\n\n  IF NOT FOUND THEN\n    RAISE EXCEPTION 'Deleted profile cannot be provisioned' USING ERRCODE = '42501';\n  END IF;\n\n  RETURN jsonb_build_object(\n    'id', v_uid,\n    'email', v_email,\n    'fullName', v_full_name,\n    'role', v_role,\n    'qrToken', v_qr_token,\n    'keyVersion', v_key_version\n  );\nEND;\n$function$\n",
+      "acl": [
+        "postgres=X/postgres",
+        "authenticated=X/postgres"
+      ]
+    }
+  ],
+  "profilesPolicies": [
+    {
+      "policyname": "profiles_select_admin",
+      "cmd": "SELECT",
+      "qual": "(is_admin() AND (deleted_at IS NULL))",
+      "with_check": null,
+      "roles": [
+        "authenticated"
+      ]
+    },
+    {
+      "policyname": "profiles_select_own",
+      "cmd": "SELECT",
+      "qual": "((auth.uid() = id) AND (deleted_at IS NULL))",
+      "with_check": null,
+      "roles": [
+        "authenticated"
+      ]
+    },
+    {
+      "policyname": "profiles_update_admin",
+      "cmd": "UPDATE",
+      "qual": "(is_admin() AND (deleted_at IS NULL))",
+      "with_check": "is_admin()",
+      "roles": [
+        "authenticated"
+      ]
+    },
+    {
+      "policyname": "profiles_update_own",
+      "cmd": "UPDATE",
+      "qual": "((auth.uid() = id) AND (deleted_at IS NULL))",
+      "with_check": "((auth.uid() = id) AND (role = current_user_role()))",
+      "roles": [
+        "authenticated"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+name: Create Production Builds (Android)
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  build_android:
+    name: Build Android Production AAB
+    type: build
+    params:
+      platform: android
+      profile: production

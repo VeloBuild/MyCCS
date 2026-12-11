@@ -29,6 +29,109 @@ export const OtpCodeSchema = z
   .trim()
   .regex(OTP_CODE_REGEX, 'OTP must be a 6-digit numeric code.');
 
+export const TotpCodeSchema = z
+  .string()
+  .trim()
+  .regex(OTP_CODE_REGEX, 'Authenticator code must be a 6-digit numeric code.');
+
+export const MfaAssuranceLevelSchema = z.enum(['aal1', 'aal2']);
+export type MfaAssuranceLevel = z.infer<typeof MfaAssuranceLevelSchema>;
+
+export const MfaFactorSummarySchema = z
+  .object({
+    id: z.string().uuid(),
+    friendlyName: z.string().trim().min(1).max(80).nullable(),
+    factorType: z.literal('totp'),
+    status: z.enum(['verified', 'unverified']),
+  })
+  .strict();
+export type MfaFactorSummary = z.infer<typeof MfaFactorSummarySchema>;
+
+export const ActiveSessionClaimSchema = z
+  .object({
+    profileId: z.string().uuid(),
+    activeSessionId: z.string().uuid(),
+    deviceLabel: z.string().trim().min(1).max(64),
+    claimedAt: z.string().min(1),
+  })
+  .strict();
+export type ActiveSessionClaim = z.infer<typeof ActiveSessionClaimSchema>;
+
+export const ActiveSessionStatusSchema = z
+  .object({
+    active: z.boolean(),
+    reason: z.enum(['ok', 'session_revoked', 'mfa_required']),
+    activeSessionId: z.string().uuid().nullable(),
+  })
+  .strict();
+export type ActiveSessionStatus = z.infer<typeof ActiveSessionStatusSchema>;
+
+export const SESSION_REVOKED_MESSAGE =
+  'You were signed out because your account was logged in on another device.';
+
+export const MFA_REQUIRED_MESSAGE =
+  'Enter the 6-digit code from your authenticator app to continue.';
+
+const JWT_UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function extractSessionIdFromAccessToken(
+  accessToken: string | null | undefined
+): string | null {
+  if (!accessToken || typeof accessToken !== 'string') {
+    return null;
+  }
+  const parts = accessToken.split('.');
+  if (parts.length !== 3 || !parts[1]) {
+    return null;
+  }
+  try {
+    const normalized = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized.padEnd(
+      normalized.length + ((4 - (normalized.length % 4)) % 4),
+      '='
+    );
+    const decoded =
+      typeof atob === 'function'
+        ? atob(padded)
+        : Buffer.from(padded, 'base64').toString('utf8');
+    const payload = JSON.parse(decoded) as Record<string, unknown>;
+    const rawSessionId = payload.session_id;
+    if (typeof rawSessionId === 'string' && JWT_UUID_REGEX.test(rawSessionId.trim())) {
+      return rawSessionId.trim().toLowerCase();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function isSessionRevokedError(err: unknown): boolean {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code ?? '')
+      : '';
+  const message =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'object' && err !== null && 'message' in err
+        ? String((err as { message?: unknown }).message ?? '')
+        : String(err ?? '');
+  return /session revoked|signed in on another device|session_revoked|session_not_found|session from session_id claim in jwt does not exist/i.test(
+    `${code} ${message}`
+  );
+}
+
+export function isMfaRequiredError(err: unknown): boolean {
+  const message =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'object' && err !== null && 'message' in err
+        ? String((err as { message?: unknown }).message ?? '')
+        : String(err ?? '');
+  return /two-factor authentication verification required|mfa_required|aal2/i.test(message);
+}
+
 export const QrTokenSchema = z
   .string()
   .regex(OPAQUE_QR_TOKEN_REGEX, 'Invalid opaque QR token format.');
