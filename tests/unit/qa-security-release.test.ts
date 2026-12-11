@@ -718,5 +718,57 @@ describe('spec-08 QA, security key rotation, and release readiness', () => {
         fs.rmSync(tmpApi, { recursive: true, force: true });
       }
     });
+
+    it('validates expo-secure-store plugin registration (string, tuple, and missing) in release-app-json-config', () => {
+      const auditScript = path.join(REPO_ROOT, 'scripts', 'verify', 'security-release-audit.mjs');
+      const auditScriptUrl = `file:///${auditScript.replace(/\\/g, '/')}`;
+
+      const runCase = (plugins: unknown[]) => {
+        const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'myccs-appjson-audit-'));
+        try {
+          fs.writeFileSync(
+            path.join(tmpRoot, 'app.json'),
+            JSON.stringify({
+              expo: {
+                scheme: 'myccs',
+                android: { package: 'com.alexisrellon.MyCCS' },
+                extra: { eas: { projectId: '00000000-0000-0000-0000-000000000001' } },
+                plugins,
+              },
+            }),
+            'utf8'
+          );
+          const stdout = execFileSync(
+            process.execPath,
+            [
+              '-e',
+              'import(process.argv[1]).then(async (m) => { const r = await m.runSecurityReleaseAudit(process.argv[2]); console.log(JSON.stringify(r)); });',
+              auditScriptUrl,
+              tmpRoot,
+            ],
+            { cwd: REPO_ROOT, encoding: 'utf8' }
+          );
+          const report = JSON.parse(stdout) as {
+            checks: Array<{ id: string; passed: boolean; detail: string }>;
+          };
+          return report.checks.find((c) => c.id === 'release-app-json-config');
+        } finally {
+          fs.rmSync(tmpRoot, { recursive: true, force: true });
+        }
+      };
+
+      const stringResult = runCase(['expo-status-bar', 'expo-secure-store']);
+      expect(stringResult?.passed).toBe(true);
+
+      const tupleResult = runCase([
+        'expo-status-bar',
+        ['expo-secure-store', { configureAndroidBackup: false }],
+      ]);
+      expect(tupleResult?.passed).toBe(true);
+
+      const missingResult = runCase(['expo-status-bar']);
+      expect(missingResult?.passed).toBe(false);
+      expect(missingResult?.detail).toContain('expo-secure-store');
+    });
   });
 });
