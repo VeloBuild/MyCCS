@@ -9,6 +9,7 @@ import {
 } from 'react-native-safe-area-context';
 import { AuthIdentityScreen } from './src/screens/AuthIdentityScreen';
 import { MyCcsHubScreen } from './src/screens/MyCcsHubScreen';
+import { createExpoOfflineAttendanceStore } from './src/services/expoSqliteDriver';
 import {
   AppPreferencesProvider,
   useAppPreferences,
@@ -18,6 +19,8 @@ import {
   persistOptions,
   queryClient,
 } from './src/lib/queryClient';
+
+const offlineAttendanceStore = createExpoOfflineAttendanceStore();
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -69,6 +72,7 @@ export default function App() {
                 onSignOut={onSignOut}
                 onUpdateProfileName={onUpdateFullName}
                 onDeleteAccount={onDeleteAccount}
+                offlineAttendanceStore={offlineAttendanceStore}
               />
             )}
           />
