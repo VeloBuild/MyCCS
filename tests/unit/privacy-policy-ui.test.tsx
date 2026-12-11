@@ -391,6 +391,14 @@ describe('RA 10173 Privacy Policy & In-App Disclosures', () => {
       expect(screen.getByTestId('signin-button')).toBeTruthy();
     });
 
+    // Verify sign-out itself reset consent independently before second-account sign-in
+    await fireEvent.press(screen.getByTestId('switch-signup-tab'));
+    expect(
+      screen.getByTestId('privacy-consent-checkbox').props.accessibilityState
+        .checked
+    ).toBe(false);
+    await fireEvent.press(screen.getByTestId('switch-signin-tab'));
+
     // Second account signs in -> complete-privacy-consent-checkbox MUST start unchecked
     await fireEvent.changeText(
       screen.getByTestId('email-input'),
