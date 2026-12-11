@@ -1,0 +1,7 @@
+{
+  "imports": {
+    "../_shared/cors": "../_shared/cors.ts",
+    "../_shared/edge-auth": "../_shared/edge-auth.ts",
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2.119.2"
+  }
+}
