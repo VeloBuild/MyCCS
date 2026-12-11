@@ -629,11 +629,14 @@ describe('spec-08 QA, security key rotation, and release readiness', () => {
         );
 
         const auditScript = path.join(REPO_ROOT, 'scripts', 'verify', 'security-release-audit.mjs');
+        const auditScriptUrl = `file:///${auditScript.replace(/\\/g, '/')}`;
         const stdout = execFileSync(
           process.execPath,
           [
             '-e',
-            `import(${JSON.stringify(`file:///${auditScript.replace(/\\/g, '/')}`)}).then(async (m) => { const r = await m.runSecurityReleaseAudit(${JSON.stringify(tmpRoot)}); console.log(JSON.stringify(r)); });`,
+            'import(process.argv[1]).then(async (m) => { const r = await m.runSecurityReleaseAudit(process.argv[2]); console.log(JSON.stringify(r)); });',
+            auditScriptUrl,
+            tmpRoot,
           ],
           { cwd: REPO_ROOT, encoding: 'utf8' }
         );
@@ -694,13 +697,16 @@ describe('spec-08 QA, security key rotation, and release readiness', () => {
         );
 
         const newmanScript = path.join(REPO_ROOT, 'scripts', 'run-newman-suite.mjs');
+        const newmanScriptUrl = `file:///${newmanScript.replace(/\\/g, '/')}`;
         let errorMessage = '';
         try {
           execFileSync(
             process.execPath,
             [
               '-e',
-              `import(${JSON.stringify(`file:///${newmanScript.replace(/\\/g, '/')}`)}).then((m) => m.validatePostmanCollections(${JSON.stringify(tmpApi)}));`,
+              'import(process.argv[1]).then((m) => m.validatePostmanCollections(process.argv[2]));',
+              newmanScriptUrl,
+              tmpApi,
             ],
             { cwd: REPO_ROOT, encoding: 'utf8' }
           );

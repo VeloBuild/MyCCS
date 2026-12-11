@@ -305,6 +305,7 @@ jobs:
       - name: Run EAS Build (${{ matrix.platform }})
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EAS_BUILD_NO_EXPO_GO_WARNING: "true"
         run: |
           if [ "${{ github.ref }}" = "refs/heads/main" ]; then
             PROFILE="production"

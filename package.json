@@ -3,26 +3,26 @@
   "version": "1.0.0",
   "main": "index.ts",
   "dependencies": {
-    "@expo/ui": "~58.1.0",
+    "@expo/ui": "~58.1.1",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@supabase/supabase-js": "^2.120.0",
     "@tanstack/query-async-storage-persister": "^5.108.4",
     "@tanstack/react-query": "^5.108.4",
     "@tanstack/react-query-persist-client": "^5.108.4",
     "@types/qrcode": "^1.5.6",
-    "expo": "^58.1.1",
+    "expo": "~58.1.2",
     "expo-brightness": "~58.0.3",
     "expo-image-manipulator": "^58.0.16",
-    "expo-secure-store": "^58.0.3",
+    "expo-secure-store": "~58.0.4",
     "expo-splash-screen": "~58.0.15",
-    "expo-status-bar": "~58.0.5",
+    "expo-status-bar": "~58.0.6",
     "lottie-react-native": "~7.5.0",
     "qrcode": "^1.5.4",
     "react": "19.3.0",
-    "react-native": "0.88.1",
+    "react-native": "0.88.2",
     "react-native-animated-splash-screen": "2.0.5",
     "react-native-safe-area-context": "~5.11.1",
-    "react-native-svg": "15.16.2",
+    "react-native-svg": "15.16.0",
     "react-native-webview": "14.0.1",
     "three": "^0.187.0",
     "zod": "^4.6.7"
@@ -74,6 +74,13 @@
     "web-admin:typecheck": "npm --prefix web-admin run typecheck",
     "web-admin:build": "npm --prefix web-admin run build",
     "db:test": "npx supabase db reset && psql \"$SUPABASE_DB_URL\" -v ON_ERROR_STOP=1 -f tests/api/auth-identity-rls.sql && psql \"$SUPABASE_DB_URL\" -v ON_ERROR_STOP=1 -f tests/api/core-schema-rls.sql && psql \"$SUPABASE_DB_URL\" -v ON_ERROR_STOP=1 -f tests/api/org-media-storage.sql && psql \"$SUPABASE_DB_URL\" -v ON_ERROR_STOP=1 -f tests/api/gmetrix-csv-push-rls.sql && psql \"$SUPABASE_DB_URL\" -v ON_ERROR_STOP=1 -f tests/api/events-offline-qr-rls.sql && psql \"$SUPABASE_DB_URL\" -v ON_ERROR_STOP=1 -f tests/api/forms-metrics-rls.sql && psql \"$SUPABASE_DB_URL\" -v ON_ERROR_STOP=1 -f tests/api/security-key-rotation-rls.sql && psql \"$SUPABASE_DB_URL\" -v ON_ERROR_STOP=1 -f tests/api/single-session-mfa-rls.sql"
+  },
+  "expo": {
+    "install": {
+      "exclude": [
+        "expo-mcp"
+      ]
+    }
   },
   "private": true
 }
