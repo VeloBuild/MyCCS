@@ -60,6 +60,7 @@ export default function App() {
               errorMessage,
               onSignOut,
               onUpdateFullName,
+              onDeleteAccount,
             }) => (
               <MyCcsHubScreen
                 profile={profile}
@@ -67,6 +68,7 @@ export default function App() {
                 errorMessage={errorMessage}
                 onSignOut={onSignOut}
                 onUpdateProfileName={onUpdateFullName}
+                onDeleteAccount={onDeleteAccount}
               />
             )}
           />

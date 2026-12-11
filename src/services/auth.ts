@@ -782,3 +782,47 @@ export async function updateAccountPassword(
     throw new Error(error.message);
   }
 }
+
+export async function deleteCurrentAccount(
+  client: AuthSupabaseClient,
+  config: { supabaseUrl: string; publishableKey: string },
+  fetchFn: typeof fetch = fetch
+): Promise<void> {
+  const { data: sessionData, error: sessionError } =
+    await client.auth.getSession();
+  const accessToken = sessionData?.session?.access_token;
+  if (sessionError || !accessToken) {
+    throw new Error('Please sign in again before deleting your account.');
+  }
+
+  const baseUrl = config.supabaseUrl.trim().replace(/\/+$/, '');
+  const response = await fetchFn(`${baseUrl}/functions/v1/delete-my-account`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      apikey: config.publishableKey,
+      'Content-Type': 'application/json',
+    },
+  });
+
+  if (!response.ok) {
+    let serverMessage = 'Unable to delete your account right now. Please try again.';
+    try {
+      const body = (await response.json()) as { error?: unknown };
+      if (typeof body.error === 'string' && body.error.trim().length > 0) {
+        serverMessage = body.error.trim();
+      }
+    } catch {
+      // Fall back to default error message.
+    }
+    throw new Error(serverMessage);
+  }
+
+  try {
+    await client.auth.signOut({ scope: 'local' });
+  } catch {
+    // Ignore local sign-out failure after server-side user deletion.
+  } finally {
+    await clearPersistedQueryCache();
+  }
+}

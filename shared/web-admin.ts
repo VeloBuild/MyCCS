@@ -69,8 +69,30 @@ export const AdminProfileDtoSchema = PublicProfileDtoSchema.extend({
 }).strict();
 export type AdminProfileDto = z.infer<typeof AdminProfileDtoSchema>;
 
-export const WebAdminRouteSchema = z.enum(['/', '/login', '/access-denied']);
+export const PublicLegalRouteSchema = z.enum([
+  '/privacy',
+  '/terms',
+  '/delete-account',
+]);
+export type PublicLegalRoute = z.infer<typeof PublicLegalRouteSchema>;
+
+export const WebAdminRouteSchema = z.enum([
+  '/',
+  '/login',
+  '/access-denied',
+  '/privacy',
+  '/terms',
+  '/delete-account',
+]);
 export type WebAdminRoute = z.infer<typeof WebAdminRouteSchema>;
+
+export function resolvePublicLegalRoute(
+  pathname: string
+): PublicLegalRoute | null {
+  const normalized = normalizePathname(pathname);
+  const parsed = PublicLegalRouteSchema.safeParse(normalized);
+  return parsed.success ? parsed.data : null;
+}
 
 export type BlockedAdminRole = 'student' | 'officer' | 'unprovisioned';
 
@@ -258,6 +280,14 @@ export function resolveWebAdminRoute(
   const normalized = normalizePathname(pathname);
   const parsedRoute = WebAdminRouteSchema.safeParse(normalized);
   const knownRoute: WebAdminRoute | null = parsedRoute.success ? parsedRoute.data : null;
+
+  if (
+    knownRoute === '/privacy' ||
+    knownRoute === '/terms' ||
+    knownRoute === '/delete-account'
+  ) {
+    return { route: knownRoute, redirectTo: null };
+  }
 
   switch (state.status) {
     case 'loading':

@@ -405,6 +405,9 @@ verify_jwt = false
 [functions.sync-attendance-scans]
 verify_jwt = false
 
+[functions.delete-my-account]
+verify_jwt = false
+
 [analytics]
 enabled = true
 port = 54327

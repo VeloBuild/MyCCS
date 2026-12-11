@@ -65,7 +65,14 @@ describe('spec-03-web-admin-scaffold (SCRUM-12)', () => {
       );
       expect(typeof DepartmentInfoSchema.parse).toBe('function');
       expect(typeof generateOpaqueQrToken).toBe('function');
-      expect(WebAdminRouteSchema.options).toEqual(['/', '/login', '/access-denied']);
+      expect(WebAdminRouteSchema.options).toEqual([
+        '/',
+        '/login',
+        '/access-denied',
+        '/privacy',
+        '/terms',
+        '/delete-account',
+      ]);
     });
 
     it('accepts valid Supabase-hosted HTTPS and local HTTP env configs with publishable or anon keys', () => {

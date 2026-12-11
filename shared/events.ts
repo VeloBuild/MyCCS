@@ -250,7 +250,7 @@ export const AttendanceRecordSchema = z
   .object({
     id: z.string().uuid(),
     event_id: z.string().uuid(),
-    student_profile_id: z.string().uuid(),
+    student_profile_id: z.string().uuid().nullable(),
     checked_in_at: IsoTimestampSchema,
     checked_out_at: IsoTimestampSchema.nullable(),
     checkout_source: CheckoutSourceSchema.nullable(),

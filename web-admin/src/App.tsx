@@ -4,12 +4,14 @@ import {
   type AdminSessionState,
   type WebAdminRoute,
   formatWebAdminError,
+  resolvePublicLegalRoute,
   resolveWebAdminRoute,
 } from '@shared/web-admin';
 import { AccessDeniedView } from './components/AccessDeniedView';
 import { AdminDashboardShell } from './components/AdminDashboardShell';
 import { BrandMark } from './components/BrandMark';
 import { LoginView } from './components/LoginView';
+import { PublicLegalView } from './components/PublicLegalView';
 import {
   getWebAdminSupabaseClient,
   getWebAdminSupabaseConfig,
@@ -39,6 +41,7 @@ function syncBrowserPath(target: WebAdminRoute, replace: boolean): void {
 
 export function App() {
   const [pathname, setPathname] = useState<string>(() => window.location.pathname);
+  const publicLegalRoute = resolvePublicLegalRoute(pathname);
   const [sessionState, setSessionState] = useState<AdminSessionState>({ status: 'loading' });
   const [isBusy, setIsBusy] = useState(false);
   const authOpIdRef = useRef(0);
@@ -82,6 +85,9 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (publicLegalRoute) {
+      return;
+    }
     const client = clientResult.client;
     if (!client) {
       return;
@@ -125,7 +131,7 @@ export function App() {
       active = false;
       subscription.unsubscribe();
     };
-  }, [clientResult.client]);
+  }, [clientResult.client, publicLegalRoute]);
 
   useEffect(() => {
     const client = clientResult.client;
@@ -221,7 +227,7 @@ export function App() {
   const resolution = resolveWebAdminRoute(pathname, sessionState);
 
   useEffect(() => {
-    if (!clientResult.client) {
+    if (publicLegalRoute || !clientResult.client) {
       return;
     }
     if (resolution.redirectTo) {
@@ -230,7 +236,19 @@ export function App() {
     } else if (sessionState.status !== 'loading' && window.location.pathname !== resolution.route) {
       syncBrowserPath(resolution.route, true);
     }
-  }, [clientResult.client, resolution.redirectTo, resolution.route, sessionState.status]);
+  }, [clientResult.client, publicLegalRoute, resolution.redirectTo, resolution.route, sessionState.status]);
+
+  if (publicLegalRoute) {
+    return (
+      <PublicLegalView
+        route={publicLegalRoute}
+        onNavigate={(target) => {
+          syncBrowserPath(target, false);
+          setPathname(target);
+        }}
+      />
+    );
+  }
 
   if (clientResult.error || !clientResult.client || !clientResult.config) {
     return (

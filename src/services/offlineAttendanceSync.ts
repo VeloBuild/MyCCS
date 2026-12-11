@@ -472,10 +472,12 @@ export async function flushPendingScansForEvent(
     rejectedScans.push(...response.rejectedScans);
 
     for (const record of response.reconciledRecords) {
-      reconciledByStudentId.set(
-        record.student_profile_id.toLowerCase(),
-        record
-      );
+      if (record.student_profile_id) {
+        reconciledByStudentId.set(
+          record.student_profile_id.toLowerCase(),
+          record
+        );
+      }
     }
   }
 

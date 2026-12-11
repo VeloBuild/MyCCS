@@ -138,6 +138,7 @@ export interface MyCcsHubScreenProps {
   onSyncAttendanceBatch?: UploadAttendanceScanBatchFn;
   formsClient?: FormsSupabaseClient;
   onUpdateProfileName?: (fullName: string) => Promise<PublicProfileDto>;
+  onDeleteAccount?: () => Promise<void>;
 }
 
 type HubTabId = MobileHubRoute['tab'];
@@ -353,6 +354,7 @@ export function MyCcsHubScreen({
   errorMessage,
   onSignOut,
   onUpdateProfileName,
+  onDeleteAccount,
   deptOrgClient,
   onUploadOrgMedia,
   certificationsClient,
@@ -1732,6 +1734,7 @@ export function MyCcsHubScreen({
           onBack={() => setOverlayView('none')}
           onSignOut={() => void handleSignOutWithPushCleanup()}
           authClient={authClient}
+          onDeleteAccount={onDeleteAccount}
         />
       );
     }
