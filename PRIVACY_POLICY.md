@@ -34,7 +34,7 @@
 
 This Privacy Policy explains how **`[INSERT PIC LEGAL ENTITY / DEVELOPER NAME]`** ("**we**", "**us**", or "**MyCCS**"), acting as the **Personal Information Controller (PIC)** under the **Philippine Data Privacy Act of 2012 (Republic Act No. 10173)** and its Implementing Rules and Regulations (**IRR**), collects, uses, stores, protects, shares, and disposes of your personal data when you use:
 
-1. The **MyCCS Mobile Application** (iOS and Android, package `com.alexisrellon.MyCCS`); and
+1. The **MyCCS Mobile Application** (iOS and Android, package `com.velobuild.myccs`); and
 2. The **MyCCS Web Admin Portal** (for authorized College of Computer Studies faculty and administrators).
 
 We process all personal data strictly in accordance with the three General Data Privacy Principles under **Section 11 of RA 10173** and **Section 18 of its IRR**:
