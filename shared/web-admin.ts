@@ -123,8 +123,10 @@ const WEB_ADMIN_INTERNAL_DB_REGEX =
 const WEB_ADMIN_NETWORK_REGEX =
   /network request failed|failed to fetch|\bload failed\b|the internet connection appears to be offline|request timed?\s*out/i;
 
-const WEB_ADMIN_RUNTIME_OR_STACK_REGEX =
-  /^(?:TypeError|RangeError|SyntaxError|ReferenceError|AbortError|FetchError)\s*:\s*|\n\s+at\s+\S+/i;
+const WEB_ADMIN_RUNTIME_ERROR_REGEX =
+  /^(?:TypeError|RangeError|SyntaxError|ReferenceError|AbortError|FetchError)\s*:\s*/i;
+
+const WEB_ADMIN_STACK_TRACE_REGEX = /\n\s+at\s+\S+/i;
 
 function mapWebAdminStatusError(raw: string): string | null {
   if (/\b401\b/.test(raw)) {
@@ -163,7 +165,8 @@ export function formatWebAdminError(err: unknown, fallback: string): string {
     WEB_ADMIN_NETWORK_REGEX.test(trimmed) ||
     WEB_ADMIN_HTTP_STATUS_REGEX.test(trimmed) ||
     WEB_ADMIN_INTERNAL_DB_REGEX.test(trimmed) ||
-    WEB_ADMIN_RUNTIME_OR_STACK_REGEX.test(trimmed)
+    WEB_ADMIN_RUNTIME_ERROR_REGEX.test(trimmed) ||
+    WEB_ADMIN_STACK_TRACE_REGEX.test(trimmed)
   ) {
     if (typeof process === 'undefined' || process.env?.NODE_ENV !== 'test') {
       console.warn('[MyCCS:WebAdmin]', err);
