@@ -49,6 +49,7 @@ import { IdentityCard } from '../components/IdentityCard';
 import { NotificationBellButton } from '../components/NotificationBellButton';
 import { NotificationsScreen } from '../components/NotificationsScreen';
 import { OfficerQrScannerView } from '../components/OfficerQrScannerView';
+import { QrCameraSlot } from '../components/QrCameraSlot';
 import { OrgDetailView } from '../components/OrgDetailView';
 import { OrgDirectoryView } from '../components/OrgDirectoryView';
 import { SettingsView } from '../components/SettingsView';
@@ -1964,6 +1965,9 @@ export function MyCcsHubScreen({
                 handleOfflineScan(scannerEventId, rawQrToken)
               }
               onSyncPending={() => handleSyncPendingScans(scannerEventId)}
+              renderCameraSlot={(onScanned) => (
+                <QrCameraSlot onScanned={onScanned} />
+              )}
             />
           );
         }
