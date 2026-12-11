@@ -9,8 +9,9 @@ import {
 export async function openExpoSqliteDatabase(
   databaseName: string
 ): Promise<SqliteDatabaseDriver> {
-  // Dynamic import keeps the native module out of module-load (and Jest) paths.
-  const SQLite = await import('expo-sqlite');
+  // Lazy require keeps the native module out of module-load (and Jest) paths.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const SQLite = require('expo-sqlite') as typeof import('expo-sqlite');
   const db = await SQLite.openDatabaseAsync(databaseName);
   return {
     execAsync: (sql) => db.execAsync(sql),
