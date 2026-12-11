@@ -1,7 +1,7 @@
 # MyCCS App Store Connect & Google Play Console — Privacy Submission Guide
 
 > **Source of Truth:** Mapped directly to the MyCCS codebase audit (`supabase/migrations/`, `supabase/functions/`, `package.json`, `app.json`, `src/`) and [PRIVACY_POLICY.md](./PRIVACY_POLICY.md) (`v1.0.0`, December 10, 2026).  
-> **App Identifiers:** Expo slug `MyCCS` · Android package `com.alexisrellon.MyCCS` · Web Admin `https://myccs-web-admin.pages.dev`
+> **App Identifiers:** Expo slug `MyCCS` · Android package `com.velobuild.myccs` · Web Admin `https://myccs-web-admin.pages.dev`
 
 ---
 
