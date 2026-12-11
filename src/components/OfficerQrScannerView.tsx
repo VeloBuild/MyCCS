@@ -50,7 +50,10 @@ export interface OfficerQrScannerViewProps {
   onBootstrap: () => Promise<void> | void;
   onScan: (rawQrToken: string) => Promise<boolean | void> | boolean | void;
   onSyncPending: () => Promise<void> | void;
-  renderCameraSlot?: (onScanned: (token: string) => void) => ReactNode;
+  renderCameraSlot?: (
+    onScanned: (token: string) => void,
+    busy: boolean
+  ) => ReactNode;
 }
 
 interface FeedbackAppearance {
@@ -352,7 +355,7 @@ export function OfficerQrScannerView({
           ) : (
             <>
               {renderCameraSlot
-                ? renderCameraSlot((token) => void submitToken(token))
+                ? renderCameraSlot((token) => void submitToken(token), busy)
                 : null}
 
               <Text style={styles.fieldLabel}>Student QR Token</Text>

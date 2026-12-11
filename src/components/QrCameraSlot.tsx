@@ -11,6 +11,7 @@ import {
 
 export interface QrCameraSlotProps {
   onScanned: (token: string) => void;
+  busy?: boolean;
 }
 
 /**
@@ -19,7 +20,7 @@ export interface QrCameraSlotProps {
  * QR presentation can never create both a check-in and a check-out, and a read
  * is never silently dropped while a previous scan is processing.
  */
-export function QrCameraSlot({ onScanned }: QrCameraSlotProps) {
+export function QrCameraSlot({ onScanned, busy = false }: QrCameraSlotProps) {
   const [permission, requestPermission, getPermission] =
     useCameraPermissions();
   const [paused, setPaused] = useState(false);
@@ -35,10 +36,13 @@ export function QrCameraSlot({ onScanned }: QrCameraSlotProps) {
 
   const handleScan = useCallback(
     ({ data }: { data: string }) => {
+      if (busy) {
+        return;
+      }
       setPaused(true);
       onScanned(data);
     },
-    [onScanned]
+    [onScanned, busy]
   );
 
   if (!permission) {
@@ -82,13 +86,15 @@ export function QrCameraSlot({ onScanned }: QrCameraSlotProps) {
           style={StyleSheet.absoluteFill}
           facing="back"
           barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-          onBarcodeScanned={paused ? undefined : handleScan}
+          onBarcodeScanned={paused || busy ? undefined : handleScan}
         />
       </View>
       {paused ? (
         <AnimatedPressable
           style={styles.button}
           onPress={() => setPaused(false)}
+          disabled={busy}
+          accessibilityState={{ disabled: busy }}
           accessibilityRole="button"
           accessibilityLabel="Scan next QR"
           testID="qr-camera-rearm-button"
