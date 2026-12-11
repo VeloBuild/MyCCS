@@ -1965,8 +1965,8 @@ export function MyCcsHubScreen({
                 handleOfflineScan(scannerEventId, rawQrToken)
               }
               onSyncPending={() => handleSyncPendingScans(scannerEventId)}
-              renderCameraSlot={(onScanned) => (
-                <QrCameraSlot onScanned={onScanned} />
+              renderCameraSlot={(onScanned, busy) => (
+                <QrCameraSlot onScanned={onScanned} busy={busy} />
               )}
             />
           );

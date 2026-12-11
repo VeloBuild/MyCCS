@@ -1,5 +1,5 @@
-import { useRef } from 'react';
-import { Linking, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { AppState, Linking, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { AnimatedPressable } from './MotionPrimitives';
 import {
@@ -9,16 +9,41 @@ import {
   CCS_CREST_TYPOGRAPHY,
 } from '../theme/ccsCrest';
 
-const RESCAN_GUARD_MS = 1500;
-
 export interface QrCameraSlotProps {
   onScanned: (token: string) => void;
+  busy?: boolean;
 }
 
-/** Native device camera QR reader; permission is requested only on user tap. */
-export function QrCameraSlot({ onScanned }: QrCameraSlotProps) {
-  const [permission, requestPermission] = useCameraPermissions();
-  const lastRef = useRef<{ data: string; at: number } | null>(null);
+/**
+ * Native device camera QR reader. Permission is requested only on user tap.
+ * After each read the camera pauses until the officer taps "Scan Next", so one
+ * QR presentation can never create both a check-in and a check-out, and a read
+ * is never silently dropped while a previous scan is processing.
+ */
+export function QrCameraSlot({ onScanned, busy = false }: QrCameraSlotProps) {
+  const [permission, requestPermission, getPermission] =
+    useCameraPermissions();
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void getPermission();
+      }
+    });
+    return () => sub.remove();
+  }, [getPermission]);
+
+  const handleScan = useCallback(
+    ({ data }: { data: string }) => {
+      if (busy) {
+        return;
+      }
+      setPaused(true);
+      onScanned(data);
+    },
+    [onScanned, busy]
+  );
 
   if (!permission) {
     return (
@@ -55,21 +80,28 @@ export function QrCameraSlot({ onScanned }: QrCameraSlotProps) {
   }
 
   return (
-    <View style={styles.cameraWrap} testID="qr-camera-view">
-      <CameraView
-        style={StyleSheet.absoluteFill}
-        facing="back"
-        barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-        onBarcodeScanned={({ data }) => {
-          const now = Date.now();
-          const last = lastRef.current;
-          if (last && last.data === data && now - last.at < RESCAN_GUARD_MS) {
-            return;
-          }
-          lastRef.current = { data, at: now };
-          onScanned(data);
-        }}
-      />
+    <View style={styles.box} testID="qr-camera-view">
+      <View style={styles.cameraWrap}>
+        <CameraView
+          style={StyleSheet.absoluteFill}
+          facing="back"
+          barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+          onBarcodeScanned={paused || busy ? undefined : handleScan}
+        />
+      </View>
+      {paused ? (
+        <AnimatedPressable
+          style={styles.button}
+          onPress={() => setPaused(false)}
+          disabled={busy}
+          accessibilityState={{ disabled: busy }}
+          accessibilityRole="button"
+          accessibilityLabel="Scan next QR"
+          testID="qr-camera-rearm-button"
+        >
+          <Text style={styles.buttonText}>Scan Next</Text>
+        </AnimatedPressable>
+      ) : null}
     </View>
   );
 }
