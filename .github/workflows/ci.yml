@@ -305,6 +305,7 @@ jobs:
       - name: Run EAS Build (${{ matrix.platform }})
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EAS_BUILD_NO_EXPO_GO_WARNING: "true"
         run: |
           if [ "${{ github.ref }}" = "refs/heads/main" ]; then
             PROFILE="production"
@@ -370,11 +371,12 @@ jobs:
             exit 1
           fi
           npx supabase link --project-ref "$SUPABASE_PROJECT_ID"
-          npx supabase db push
-          npx supabase functions deploy compress-image
-          npx supabase functions deploy import-gmetrix-keys
-          npx supabase functions deploy my-certification-keys
-          npx supabase functions deploy sync-attendance-scans
+          npx supabase db push --remote --yes
+          npx supabase functions deploy compress-image --project-ref "$SUPABASE_PROJECT_ID"
+          npx supabase functions deploy import-gmetrix-keys --project-ref "$SUPABASE_PROJECT_ID"
+          npx supabase functions deploy my-certification-keys --project-ref "$SUPABASE_PROJECT_ID"
+          npx supabase functions deploy sync-attendance-scans --project-ref "$SUPABASE_PROJECT_ID"
+          npx supabase functions deploy delete-my-account --project-ref "$SUPABASE_PROJECT_ID"
 
       - name: Build Web Admin
         env:
