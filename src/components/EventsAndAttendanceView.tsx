@@ -55,6 +55,11 @@ import {
 import { ConditionalFormBuilder } from './ConditionalFormBuilder';
 import { ConditionalFormRenderer } from './ConditionalFormRenderer';
 import { EventEvaluationMetricsPanel } from './EventEvaluationMetricsPanel';
+import {
+  ArchivedItemsPanel,
+  EventArchiveActions,
+  type EventArchiveBinding,
+} from './EventArchiveControls';
 import { AnimatedPressable } from './MotionPrimitives';
 import { RollingCounter } from './RollingCounter';
 import { TimeScrubberSheet } from './TimeScrubber';
@@ -149,6 +154,7 @@ export interface EventsAndAttendanceViewProps {
   detailPendingCount?: number;
   onFinalizeAutoCheckout: (eventId: string) => Promise<void> | void;
   evaluationForms?: EventEvaluationFormsBinding;
+  eventArchive?: EventArchiveBinding;
 }
 
 type ModalityFilter = 'all' | EventModality;
@@ -1194,8 +1200,10 @@ export function EventsAndAttendanceView({
   detailPendingCount = 0,
   onFinalizeAutoCheckout,
   evaluationForms,
+  eventArchive,
 }: EventsAndAttendanceViewProps) {
   const { colors, isDark } = useAppPreferences();
+  const [showArchived, setShowArchived] = useState(false);
   const accentColor = isDark ? colors.circuitBlue : colors.heroBlue;
   const primaryActionBg = isDark ? colors.circuitBlue : colors.heroBlue;
   const primaryActionPressedBg = isDark
@@ -1888,6 +1896,16 @@ export function EventsAndAttendanceView({
                 </View>
               ) : null}
 
+              {canManage && eventArchive ? (
+                <EventArchiveActions
+                  event={event}
+                  actor={actor}
+                  binding={eventArchive}
+                  disabled={mutating}
+                  onArchived={() => onNavigate({ kind: 'list' })}
+                />
+              ) : null}
+
               {canManage && evaluationForms ? (
                 <View style={styles.manageActionRow}>
                   <Pressable
@@ -2282,6 +2300,50 @@ export function EventsAndAttendanceView({
                 Registered
               </Text>
             </Pressable>
+            {eventArchive ? (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.quickChip,
+                  {
+                    backgroundColor: colors.paperWhite,
+                    borderColor: colors.crestRuleStrong,
+                  },
+                  showArchived && [
+                    styles.quickChipActive,
+                    {
+                      backgroundColor: colors.circuitTint,
+                      borderColor: colors.circuitBorder,
+                    },
+                  ],
+                  pressed && styles.pressed,
+                ]}
+                onPress={() => {
+                  const next = !showArchived;
+                  setShowArchived(next);
+                  if (next) {
+                    void eventArchive.onRefresh();
+                  }
+                }}
+                hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
+                accessibilityRole="button"
+                accessibilityLabel="Show archived events and announcements"
+                accessibilityState={{ selected: showArchived }}
+                testID="events-filter-archived"
+              >
+                <Text
+                  style={[
+                    styles.quickChipText,
+                    { color: colors.inkSecondary },
+                    showArchived && [
+                      styles.quickChipTextActive,
+                      { color: accentColor },
+                    ],
+                  ]}
+                >
+                  Archived
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
           {canCreateEvents ? (
             <AnimatedPressable
@@ -2335,7 +2397,13 @@ export function EventsAndAttendanceView({
           />
         ) : null}
 
-        {loading && events.length === 0 ? (
+        {showArchived && eventArchive ? (
+          <ArchivedItemsPanel
+            actor={actor}
+            organizations={organizations}
+            binding={eventArchive}
+          />
+        ) : loading && events.length === 0 ? (
           <View style={styles.eventCardsStack} testID="events-loading">
             <SkeletonCard label="Loading events" />
             <SkeletonCard label="Loading events" />

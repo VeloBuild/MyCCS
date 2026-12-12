@@ -56,6 +56,7 @@ import { SettingsView } from '../components/SettingsView';
 import { UndoToast } from '../components/UndoToast';
 import { useEventEvaluationForms } from '../hooks/useEventEvaluationForms';
 import { useEventsAndAttendance } from '../hooks/useEventsAndAttendance';
+import { useEventArchive } from '../hooks/useEventArchive';
 import { useKeysAndAlerts } from '../hooks/useKeysAndAlerts';
 import { useOrgMembershipForms } from '../hooks/useOrgMembershipForms';
 import { useUndoableActions } from '../hooks/useUndoableActions';
@@ -516,6 +517,18 @@ export function MyCcsHubScreen({
     offlineStore: offlineAttendanceStore,
     onUploadEventFlyer,
     onSyncAttendanceBatch,
+  });
+
+  const eventArchiveAvailable =
+    Boolean(eventsClient) || (!deptOrgClient && isSupabaseConfigured());
+  const eventArchiveState = useEventArchive({
+    profileId: profile.id,
+    eventsClient,
+    enabled:
+      eventArchiveAvailable &&
+      route.tab === 'events' &&
+      route.view.kind === 'list',
+    onEventsChanged: refreshEvents,
   });
 
   const resolveClient = useCallback((): DeptOrgSupabaseClient => {
@@ -2002,6 +2015,23 @@ export function MyCcsHubScreen({
             scannerStorageAvailable={Boolean(offlineAttendanceStore)}
             detailPendingCount={detailPendingCount}
             onFinalizeAutoCheckout={handleFinalizeAutoCheckout}
+            eventArchive={
+              eventArchiveAvailable
+                ? {
+                    archivedEvents: eventArchiveState.archivedEvents,
+                    archivedAnnouncements:
+                      eventArchiveState.archivedAnnouncements,
+                    loading: eventArchiveState.loading,
+                    mutating: eventArchiveState.mutating,
+                    errorMessage: eventArchiveState.errorMessage,
+                    actionMessage: eventArchiveState.actionMessage,
+                    onRefresh: eventArchiveState.refresh,
+                    onArchive: eventArchiveState.archive,
+                    onUnarchive: eventArchiveState.unarchive,
+                    onDelete: eventArchiveState.remove,
+                  }
+                : undefined
+            }
             evaluationForms={
               resolvedFormsClient
                 ? {
