@@ -6,6 +6,7 @@ import {
   type AttendanceStatus,
 } from '../../shared/attendance-engine';
 import { IsoTimestampSchema } from '../../shared/core-schema';
+import type { NameCipher } from './offlineNameCipher';
 import {
   AttendanceStatusSchema,
   EventRosterEntrySchema,
@@ -508,7 +509,10 @@ function mapEventCacheRow(row: RawEventCacheRow): CachedEventAttendanceConfig {
   };
 }
 
-function mapAttendanceScanRow(row: RawAttendanceScanRow): LocalAttendanceScanRow {
+function mapAttendanceScanRow(
+  row: RawAttendanceScanRow,
+  decName: (value: string) => string = (v) => v
+): LocalAttendanceScanRow {
   return {
     clientScanId: String(row.client_scan_id),
     eventId: String(row.event_id),
@@ -521,7 +525,8 @@ function mapAttendanceScanRow(row: RawAttendanceScanRow): LocalAttendanceScanRow
       row.provisional_status ?? null
     ),
     verifiedOffline: Number(row.verified_offline) === 1,
-    displayName: row.display_name === null ? null : String(row.display_name),
+    displayName:
+      row.display_name === null ? null : decName(String(row.display_name)),
     syncState: LocalScanSyncStateSchema.parse(row.sync_state),
     rejectionReason: RejectedAttendanceScanReasonSchema.nullable().parse(
       row.rejection_reason ?? null
@@ -537,9 +542,27 @@ export class OfflineAttendanceStore {
   private initPromise: Promise<void> | null = null;
   private txQueue: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly driver: SqliteDatabaseDriver) {}
+  constructor(
+    private readonly driver: SqliteDatabaseDriver,
+    private readonly nameCipher: NameCipher | null = null
+  ) {}
+
+  private encName(value: string): string {
+    return this.nameCipher ? this.nameCipher.encrypt(value) : value;
+  }
+
+  private decName(value: string): string {
+    return this.nameCipher ? this.nameCipher.decrypt(value) : value;
+  }
+
+  /** Waits for schema init and any queued write transactions (no torn reads). */
+  private async readyForRead(): Promise<void> {
+    await this.init();
+    await this.txQueue;
+  }
 
   private async initializeSchema(): Promise<void> {
+    await this.nameCipher?.prepare();
     await this.driver.execAsync(OFFLINE_ATTENDANCE_SCHEMA_SQL);
     const columns = await this.driver.getAllAsync<{ name: string }>(
       'PRAGMA table_info(local_event_cache)'
@@ -647,7 +670,7 @@ export class OfflineAttendanceStore {
           params.push(
             eventId,
             normalizeUuid(entry.profileId),
-            entry.displayName,
+            this.encName(entry.displayName),
             entry.qrTokenDigest.trim().toLowerCase(),
             entry.isRegistered ? 1 : 0
           );
@@ -683,14 +706,14 @@ export class OfflineAttendanceStore {
   async getEventCache(
     eventId: string
   ): Promise<CachedEventAttendanceConfig | null> {
-    await this.init();
+    await this.readyForRead();
     return this.readEventCache(normalizeUuid(eventId));
   }
 
   async getEventRosterMap(
     eventId: string
   ): Promise<Map<string, LocalEventRosterEntry>> {
-    await this.init();
+    await this.readyForRead();
     const normalizedEventId = normalizeUuid(eventId);
     const rows = await this.driver.getAllAsync<RawEventRosterRow>(
       SELECT_EVENT_ROSTER_SQL,
@@ -700,7 +723,7 @@ export class OfflineAttendanceStore {
     const map = new Map<string, LocalEventRosterEntry>();
     for (const row of rows) {
       map.set(String(row.profile_id).toLowerCase(), {
-        displayName: String(row.display_name),
+        displayName: this.decName(String(row.display_name)),
         qrTokenDigest: String(row.qr_token_digest),
         isRegistered: Number(row.is_registered) === 1,
       });
@@ -720,7 +743,7 @@ export class OfflineAttendanceStore {
       return null;
     }
     return {
-      displayName: String(row.display_name),
+      displayName: this.decName(String(row.display_name)),
       qrTokenDigest: String(row.qr_token_digest),
       isRegistered: Number(row.is_registered) === 1,
     };
@@ -730,7 +753,7 @@ export class OfflineAttendanceStore {
     eventId: string,
     profileId: string
   ): Promise<LocalEventRosterEntry | null> {
-    await this.init();
+    await this.readyForRead();
     return this.readRosterEntry(
       normalizeUuid(eventId),
       normalizeUuid(profileId)
@@ -761,7 +784,7 @@ export class OfflineAttendanceStore {
     eventId: string,
     studentProfileId: string
   ): Promise<string | null> {
-    await this.init();
+    await this.readyForRead();
     return this.readLastAcceptedScanAt(
       normalizeUuid(eventId),
       normalizeUuid(studentProfileId)
@@ -785,7 +808,7 @@ export class OfflineAttendanceStore {
       [clientScanId]
     );
     if (existing) {
-      const mappedExisting = mapAttendanceScanRow(existing);
+      const mappedExisting = mapAttendanceScanRow(existing, (v) => this.decName(v));
       if (mappedExisting.eventId.toLowerCase() !== eventId) {
         throw new Error(
           `Scan ${clientScanId} already exists for a different event (${mappedExisting.eventId}).`
@@ -834,7 +857,7 @@ export class OfflineAttendanceStore {
       parsed.scanKind,
       parsed.provisionalStatus,
       parsed.verifiedOffline ? 1 : 0,
-      parsed.displayName,
+      parsed.displayName === null ? null : this.encName(parsed.displayName),
       createdAt,
     ]);
 
@@ -846,7 +869,7 @@ export class OfflineAttendanceStore {
       throw new Error('Failed to persist attendance scan in local SQLite queue.');
     }
 
-    return mapAttendanceScanRow(stored);
+    return mapAttendanceScanRow(stored, (v) => this.decName(v));
   }
 
   async enqueueScan(
@@ -861,7 +884,7 @@ export class OfflineAttendanceStore {
     limit = MAX_SYNC_SCANS_PER_BATCH,
     offset = 0
   ): Promise<LocalAttendanceScanRow[]> {
-    await this.init();
+    await this.readyForRead();
     const normalizedEventId = normalizeUuid(eventId);
     const effectiveLimit =
       Number.isInteger(limit) && limit > 0
@@ -873,24 +896,24 @@ export class OfflineAttendanceStore {
       SELECT_PENDING_SCANS_SQL,
       [normalizedEventId, effectiveLimit, effectiveOffset]
     );
-    return rows.map(mapAttendanceScanRow);
+    return rows.map((r) => mapAttendanceScanRow(r, (v) => this.decName(v)));
   }
 
   async listScansForEvent(eventId: string): Promise<LocalAttendanceScanRow[]> {
-    await this.init();
+    await this.readyForRead();
     const normalizedEventId = normalizeUuid(eventId);
     const rows = await this.driver.getAllAsync<RawAttendanceScanRow>(
       SELECT_EVENT_SCANS_SQL,
       [normalizedEventId]
     );
-    return rows.map(mapAttendanceScanRow);
+    return rows.map((r) => mapAttendanceScanRow(r, (v) => this.decName(v)));
   }
 
   async listRecentScansForEvent(
     eventId: string,
     limit = 10
   ): Promise<LocalAttendanceScanRow[]> {
-    await this.init();
+    await this.readyForRead();
     const normalizedEventId = normalizeUuid(eventId);
     const effectiveLimit =
       Number.isInteger(limit) && limit > 0
@@ -900,7 +923,7 @@ export class OfflineAttendanceStore {
       SELECT_RECENT_EVENT_SCANS_SQL,
       [normalizedEventId, effectiveLimit]
     );
-    return rows.map(mapAttendanceScanRow);
+    return rows.map((r) => mapAttendanceScanRow(r, (v) => this.decName(v)));
   }
 
   async listRejectedScansForEvent(
@@ -908,7 +931,7 @@ export class OfflineAttendanceStore {
     limit = 50,
     offset = 0
   ): Promise<LocalAttendanceScanRow[]> {
-    await this.init();
+    await this.readyForRead();
     const normalizedEventId = normalizeUuid(eventId);
     const effectiveLimit =
       Number.isInteger(limit) && limit > 0
@@ -919,7 +942,7 @@ export class OfflineAttendanceStore {
       SELECT_REJECTED_EVENT_SCANS_SQL,
       [normalizedEventId, effectiveLimit, effectiveOffset]
     );
-    return rows.map(mapAttendanceScanRow);
+    return rows.map((r) => mapAttendanceScanRow(r, (v) => this.decName(v)));
   }
 
   private async readPendingScansCount(
@@ -940,7 +963,7 @@ export class OfflineAttendanceStore {
   }
 
   async countPendingScans(eventId?: string): Promise<number> {
-    await this.init();
+    await this.readyForRead();
     return this.readPendingScansCount(
       eventId !== undefined ? normalizeUuid(eventId) : undefined
     );
@@ -1059,7 +1082,8 @@ export async function openDefaultOfflineAttendanceDriver(
 }
 
 export function createOfflineAttendanceStore(
-  driver: SqliteDatabaseDriver
+  driver: SqliteDatabaseDriver,
+  nameCipher: NameCipher | null = null
 ): OfflineAttendanceStore {
-  return new OfflineAttendanceStore(driver);
+  return new OfflineAttendanceStore(driver, nameCipher);
 }

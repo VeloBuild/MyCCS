@@ -12,6 +12,11 @@ const mockDb = {
 };
 const mockOpen = jest.fn();
 
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: jest.fn(async () => null),
+  setItemAsync: jest.fn(async () => undefined),
+}));
+
 jest.mock('expo-sqlite', () => ({
   openDatabaseAsync: (...args: unknown[]) => mockOpen(...args),
 }));
@@ -54,7 +59,7 @@ describe('expoSqliteDriver', () => {
     mockDb.execAsync.mockResolvedValue(undefined);
     mockDb.getFirstAsync.mockResolvedValue(null);
     mockDb.getAllAsync.mockResolvedValue([]);
-    await Promise.allSettled([store.init(), store.init()]);
+    await Promise.all([store.init(), store.init()]);
     expect(mockOpen).toHaveBeenCalledTimes(1);
   });
 
@@ -65,7 +70,7 @@ describe('expoSqliteDriver', () => {
     mockDb.execAsync.mockResolvedValue(undefined);
     mockDb.getFirstAsync.mockResolvedValue(null);
     mockDb.getAllAsync.mockResolvedValue([]);
-    await store.init().catch(() => undefined);
+    await expect(store.init()).resolves.toBeUndefined();
     expect(mockOpen).toHaveBeenCalledTimes(2);
   });
 });
