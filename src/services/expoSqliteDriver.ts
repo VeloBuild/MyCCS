@@ -1,3 +1,5 @@
+import * as SecureStore from 'expo-secure-store';
+import { createNameCipher } from './offlineNameCipher';
 import {
   createOfflineAttendanceStore,
   openDefaultOfflineAttendanceDriver,
@@ -55,5 +57,11 @@ export function createExpoOfflineAttendanceStore(): OfflineAttendanceStore {
     withTransactionAsync: async (fn) =>
       (await open()).withTransactionAsync(fn),
   };
-  return createOfflineAttendanceStore(lazyDriver);
+  return createOfflineAttendanceStore(
+    lazyDriver,
+    createNameCipher({
+      getItemAsync: (k) => SecureStore.getItemAsync(k),
+      setItemAsync: (k, v) => SecureStore.setItemAsync(k, v),
+    })
+  );
 }
