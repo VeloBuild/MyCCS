@@ -61,6 +61,11 @@ import { useKeysAndAlerts } from '../hooks/useKeysAndAlerts';
 import { useOrgMembershipForms } from '../hooks/useOrgMembershipForms';
 import { useUndoableActions } from '../hooks/useUndoableActions';
 import {
+  useRealtimeRefresh,
+  type RealtimeBinding,
+  type RealtimeClientLike,
+} from '../hooks/useRealtimeRefresh';
+import {
   archiveAnnouncement,
   softDeleteAnnouncement,
 } from '../services/announcementActions';
@@ -199,6 +204,10 @@ function getHeaderTitle(route: MobileHubRoute): string {
       return 'Identity';
   }
 }
+
+const ANNOUNCEMENTS_REALTIME_BINDINGS: ReadonlyArray<RealtimeBinding> = [
+  { type: 'postgres_changes', table: 'announcements' },
+];
 
 function compareAnnouncementsNewestFirst(
   a: Announcement,
@@ -594,6 +603,30 @@ export function MyCcsHubScreen({
       return { posts, startSeq, mountId: currentMountId };
     },
     enabled: Boolean(activeOrgId) && canFetchDeptOrg,
+  });
+
+  // SCRUM-19: live announcement refresh (shared app client only).
+  useRealtimeRefresh({
+    getClient: () =>
+      deptOrgClient || !isSupabaseConfigured()
+        ? null
+        : (getSupabaseClient() as unknown as RealtimeClientLike),
+    enabled: canFetchDeptOrg && !deptOrgClient,
+    channelName: `announcements-refresh:${profile.id}`,
+    bindings: ANNOUNCEMENTS_REALTIME_BINDINGS,
+    onChange: () => {
+      void queryClientInstance
+        .refetchQueries({ queryKey: hubSnapshotQueryKey, exact: true })
+        .catch(() => undefined);
+      if (activeOrgId) {
+        void queryClientInstance
+          .refetchQueries({
+            queryKey: getOrgPostsQueryKey(activeOrgId),
+            exact: true,
+          })
+          .catch(() => undefined);
+      }
+    },
   });
 
   const applySnapshot = useCallback(

@@ -58,6 +58,17 @@ import {
 import { formatUserFacingError } from '../utils/userFacingError';
 import { AppState } from 'react-native';
 import * as Network from 'expo-network';
+import {
+  useRealtimeRefresh,
+  type RealtimeBinding,
+  type RealtimeClientLike,
+} from './useRealtimeRefresh';
+
+const EVENTS_REALTIME_BINDINGS: ReadonlyArray<RealtimeBinding> = [
+  { type: 'postgres_changes', table: 'events' },
+  { type: 'postgres_changes', table: 'event_registrations' },
+  { type: 'postgres_changes', table: 'attendance_records' },
+];
 
 export interface UseEventsAndAttendanceParams {
   actor: RbacActor;
@@ -256,6 +267,31 @@ export function useEventsAndAttendance({
       return fetchVisibleEvents(resolveEventsClient());
     },
     enabled: isEventsTab && canQueryEvents,
+  });
+
+  // SCRUM-19: live refresh on event/registration/attendance changes. Only the
+  // shared app client subscribes (injected test clients opt out).
+  const realtimeDetailEventIdRef = useRef<string | null>(null);
+  const loadEventAttendanceRef = useRef<
+    ((eventId: string) => Promise<void>) | null
+  >(null);
+  useRealtimeRefresh({
+    getClient: () =>
+      eventsClient || !isSupabaseConfigured()
+        ? null
+        : (getSupabaseClient() as unknown as RealtimeClientLike),
+    enabled: isEventsTab && canQueryEvents && !eventsClient,
+    channelName: `events-refresh:${actor.profileId}`,
+    bindings: EVENTS_REALTIME_BINDINGS,
+    onChange: () => {
+      void queryClientInstance
+        .refetchQueries({ queryKey: ['events', actor.profileId] })
+        .catch(() => undefined);
+      const detailId = realtimeDetailEventIdRef.current;
+      if (detailId) {
+        void loadEventAttendanceRef.current?.(detailId);
+      }
+    },
   });
 
   const prevActorProfileIdRef = useRef(actor.profileId);
@@ -519,6 +555,7 @@ export function useEventsAndAttendance({
     },
     [canQueryEvents, resolveEventsClient]
   );
+  loadEventAttendanceRef.current = loadEventAttendance;
 
   const refreshEvents = useCallback(async (): Promise<void> => {
     const currentRoute = routeRef.current;
@@ -558,6 +595,7 @@ export function useEventsAndAttendance({
     ? (events.find((item) => item.id === activeDetailEventId) ?? null)
     : null;
   const activeDetailModality = activeDetailEvent?.modality ?? null;
+  realtimeDetailEventIdRef.current = activeDetailEventId;
   const activeScannerEventId =
     route.tab === 'events' && route.view.kind === 'scanner'
       ? route.view.eventId
