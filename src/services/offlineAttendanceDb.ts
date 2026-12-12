@@ -7,6 +7,7 @@ import {
 } from '../../shared/attendance-engine';
 import { IsoTimestampSchema } from '../../shared/core-schema';
 import type { NameCipher } from './offlineNameCipher';
+import { encryptLegacyNames } from './offlineNameMigration';
 import {
   AttendanceStatusSchema,
   EventRosterEntrySchema,
@@ -574,6 +575,9 @@ export class OfflineAttendanceStore {
       await this.driver.execAsync(
         'ALTER TABLE local_event_cache ADD COLUMN calibration_valid INTEGER NOT NULL DEFAULT 1 CHECK (calibration_valid IN (0, 1))'
       );
+    }
+    if (this.nameCipher) {
+      await encryptLegacyNames(this.driver, this.nameCipher);
     }
   }
 
