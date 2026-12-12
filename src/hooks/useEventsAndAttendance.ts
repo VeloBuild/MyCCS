@@ -56,6 +56,8 @@ import {
   type UploadAttendanceScanBatchFn,
 } from '../services/offlineAttendanceSync';
 import { formatUserFacingError } from '../utils/userFacingError';
+import { AppState } from 'react-native';
+import * as Network from 'expo-network';
 
 export interface UseEventsAndAttendanceParams {
   actor: RbacActor;
@@ -90,6 +92,8 @@ export interface UseEventsAndAttendanceResult {
   scannerBusy: boolean;
   scannerError: string | null;
   lastSyncSummary: FlushPendingScansResult | null;
+  networkOnline: boolean;
+  autoSyncStatus: AutoSyncStatus;
   refreshEvents: () => Promise<void>;
   handleRegisterEvent: (eventId: string) => Promise<void>;
   handleRetryMeetingUrl: (eventId: string) => Promise<void>;
@@ -112,6 +116,17 @@ export interface UseEventsAndAttendanceResult {
 }
 
 const EMPTY_SCANNER_SCANS: LocalAttendanceScanRow[] = [];
+
+export type AutoSyncStatus = 'idle' | 'syncing' | 'synced' | 'failed';
+const AUTO_SYNC_BACKOFF_BASE_MS = 5_000;
+const AUTO_SYNC_BACKOFF_MAX_MS = 5 * 60_000;
+
+function isNetworkStateOnline(state: {
+  isConnected?: boolean;
+  isInternetReachable?: boolean;
+}): boolean {
+  return state.isConnected !== false && state.isInternetReachable !== false;
+}
 
 async function readScannerHistory(
   store: OfflineAttendanceStore,
@@ -193,6 +208,18 @@ export function useEventsAndAttendance({
   const eventMutatingRef = useRef(false);
   const scanInFlightRef = useRef(false);
   const syncInFlightEventsRef = useRef<Set<string>>(new Set());
+  const syncPromisesRef = useRef<Map<string, Promise<boolean>>>(new Map());
+  const [networkOnline, setNetworkOnline] = useState(true);
+  const networkOnlineRef = useRef(true);
+  const [autoSyncStatus, setAutoSyncStatus] = useState<AutoSyncStatus>('idle');
+  const autoSyncFailuresRef = useRef(0);
+  const autoSyncBlockedUntilRef = useRef(0);
+  const autoSyncRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
+  const triggerAutoSyncRef = useRef<(eventId?: string) => Promise<void>>(
+    async () => {}
+  );
   const storePromiseRef = useRef<Promise<OfflineAttendanceStore> | null>(null);
   const eventsViewKey =
     route.tab === 'events'
@@ -407,6 +434,7 @@ export function useEventsAndAttendance({
           setScannerRejectedScans([]);
           setLastScanResult(null);
           setLastSyncSummary(null);
+          setAutoSyncStatus('idle');
         }
       }
 
@@ -1076,6 +1104,12 @@ export function useEventsAndAttendance({
           }
         }
 
+        if (scanResult.queuedScan) {
+          // Runs after the finally block releases scanInFlightRef.
+          void Promise.resolve().then(() =>
+            triggerAutoSyncRef.current(eventId)
+          );
+        }
         return true;
       } catch (err) {
         if (mountedRef.current && scannerReqIdRef.current === requestId) {
@@ -1094,18 +1128,23 @@ export function useEventsAndAttendance({
     [nowMs, resolveOfflineStore]
   );
 
-  const handleSyncPendingScans = useCallback(
-    async (eventId: string): Promise<void> => {
+  const runScannerSync = useCallback(
+    async (eventId: string, mode: 'manual' | 'auto'): Promise<boolean> => {
       const normalizedEventId = eventId.toLowerCase();
-      if (syncInFlightEventsRef.current.has(normalizedEventId)) {
-        return;
-      }
-      syncInFlightEventsRef.current.add(normalizedEventId);
-      if (mountedRef.current) {
-        setSyncingScanner(true);
-        setScannerError(null);
+      if (mode === 'manual') {
+        syncInFlightEventsRef.current.add(normalizedEventId);
+        if (mountedRef.current) {
+          setSyncingScanner(true);
+          setScannerError(null);
+        }
+      } else if (
+        mountedRef.current &&
+        activeScannerEventIdRef.current === normalizedEventId
+      ) {
+        setAutoSyncStatus('syncing');
       }
 
+      let succeeded = false;
       let store: OfflineAttendanceStore | null = null;
       try {
         store = await resolveOfflineStore();
@@ -1136,8 +1175,9 @@ export function useEventsAndAttendance({
           uploadBatch,
           nowMs,
         });
+        succeeded = true;
         if (!mountedRef.current) {
-          return;
+          return true;
         }
         if (activeScannerEventIdRef.current === normalizedEventId) {
           scannerSnapshotEventIdRef.current = normalizedEventId;
@@ -1208,11 +1248,42 @@ export function useEventsAndAttendance({
           }
         }
       } finally {
-        syncInFlightEventsRef.current.delete(normalizedEventId);
-        if (mountedRef.current) {
-          setSyncingScanner(syncInFlightEventsRef.current.size > 0);
+        if (mode === 'manual') {
+          syncInFlightEventsRef.current.delete(normalizedEventId);
+          if (mountedRef.current) {
+            setSyncingScanner(syncInFlightEventsRef.current.size > 0);
+          }
+        }
+        if (succeeded) {
+          autoSyncFailuresRef.current = 0;
+          autoSyncBlockedUntilRef.current = 0;
+        } else {
+          autoSyncFailuresRef.current += 1;
+          const delayMs = Math.min(
+            AUTO_SYNC_BACKOFF_BASE_MS *
+              2 ** (autoSyncFailuresRef.current - 1),
+            AUTO_SYNC_BACKOFF_MAX_MS
+          );
+          autoSyncBlockedUntilRef.current = Date.now() + delayMs;
+          if (autoSyncRetryTimerRef.current) {
+            clearTimeout(autoSyncRetryTimerRef.current);
+            autoSyncRetryTimerRef.current = null;
+          }
+          if (mountedRef.current && networkOnlineRef.current) {
+            autoSyncRetryTimerRef.current = setTimeout(() => {
+              autoSyncRetryTimerRef.current = null;
+              void triggerAutoSyncRef.current();
+            }, delayMs);
+          }
+        }
+        if (
+          mountedRef.current &&
+          activeScannerEventIdRef.current === normalizedEventId
+        ) {
+          setAutoSyncStatus(succeeded ? 'synced' : 'failed');
         }
       }
+      return succeeded;
     },
     [
       canQueryEvents,
@@ -1223,6 +1294,130 @@ export function useEventsAndAttendance({
       resolveOfflineStore,
     ]
   );
+
+  // Single in-flight sync per event: concurrent callers (manual taps, auto
+  // triggers) share one promise so pending scans are never uploaded twice.
+  const startScannerSync = useCallback(
+    (eventId: string, mode: 'manual' | 'auto'): Promise<boolean> => {
+      const key = eventId.toLowerCase();
+      const existing = syncPromisesRef.current.get(key);
+      if (existing) {
+        return existing;
+      }
+      const promise = runScannerSync(eventId, mode).finally(() => {
+        syncPromisesRef.current.delete(key);
+      });
+      syncPromisesRef.current.set(key, promise);
+      return promise;
+    },
+    [runScannerSync]
+  );
+
+  const handleSyncPendingScans = useCallback(
+    async (eventId: string): Promise<void> => {
+      await startScannerSync(eventId, 'manual');
+    },
+    [startScannerSync]
+  );
+
+  const triggerAutoSync = useCallback(
+    async (eventId?: string): Promise<void> => {
+      const currentRoute = routeRef.current;
+      const routeScannerEventId =
+        currentRoute.tab === 'events' && currentRoute.view.kind === 'scanner'
+          ? currentRoute.view.eventId
+          : null;
+      const target = eventId ?? routeScannerEventId;
+      if (
+        !target ||
+        !mountedRef.current ||
+        !networkOnlineRef.current ||
+        Date.now() < autoSyncBlockedUntilRef.current
+      ) {
+        return;
+      }
+      try {
+        const store = await resolveOfflineStore();
+        if ((await store.countPendingScans(target)) === 0) {
+          return;
+        }
+      } catch {
+        return;
+      }
+      await startScannerSync(target, 'auto');
+    },
+    [resolveOfflineStore, startScannerSync]
+  );
+  triggerAutoSyncRef.current = triggerAutoSync;
+
+  // Track connectivity; treat unknown state as offline until confirmed so the
+  // manual sync fallback stays available.
+  useEffect(() => {
+    let cancelled = false;
+    const apply = (online: boolean) => {
+      if (cancelled || !mountedRef.current) {
+        return;
+      }
+      const wasOnline = networkOnlineRef.current;
+      networkOnlineRef.current = online;
+      setNetworkOnline(online);
+      if (online && !wasOnline) {
+        autoSyncBlockedUntilRef.current = 0;
+        void triggerAutoSyncRef.current();
+      }
+    };
+    networkOnlineRef.current = false;
+    setNetworkOnline(false);
+    Network.getNetworkStateAsync()
+      .then((state) => apply(Boolean(state) && isNetworkStateOnline(state)))
+      .catch(() => apply(false));
+    let subscription: { remove: () => void } | null = null;
+    try {
+      subscription = Network.addNetworkStateListener((state) =>
+        apply(isNetworkStateOnline(state))
+      );
+    } catch {
+      subscription = null;
+    }
+    return () => {
+      cancelled = true;
+      if (typeof subscription?.remove === 'function') {
+        subscription.remove();
+      }
+    };
+  }, []);
+
+  // Foreground: retry pending scans when the app returns to the active state.
+  useEffect(() => {
+    if (typeof AppState?.addEventListener !== 'function') {
+      return;
+    }
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void triggerAutoSyncRef.current();
+      }
+    });
+    return () => {
+      if (typeof sub?.remove === 'function') {
+        sub.remove();
+      }
+    };
+  }, []);
+
+  // Screen focus: auto-sync whenever the scanner view is opened.
+  useEffect(() => {
+    if (activeScannerEventId) {
+      void triggerAutoSyncRef.current(activeScannerEventId);
+    }
+  }, [activeScannerEventId]);
+
+  useEffect(() => {
+    return () => {
+      if (autoSyncRetryTimerRef.current) {
+        clearTimeout(autoSyncRetryTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleFinalizeAutoCheckout = useCallback(
     async (eventId: string): Promise<void> => {
@@ -1288,6 +1483,8 @@ export function useEventsAndAttendance({
     scannerBusy: scannerBusy || syncingScanner,
     scannerError,
     lastSyncSummary: hasMatchingScannerSnapshot ? lastSyncSummary : null,
+    networkOnline,
+    autoSyncStatus: hasMatchingScannerSnapshot ? autoSyncStatus : 'idle',
     refreshEvents,
     handleRegisterEvent,
     handleRetryMeetingUrl,

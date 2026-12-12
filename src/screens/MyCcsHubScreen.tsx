@@ -494,6 +494,8 @@ export function MyCcsHubScreen({
     scannerBusy,
     scannerError,
     lastSyncSummary,
+    networkOnline,
+    autoSyncStatus,
     refreshEvents,
     handleRegisterEvent,
     handleRetryMeetingUrl,
@@ -1949,6 +1951,8 @@ export function MyCcsHubScreen({
               rejectedScans={scannerRejectedScans}
               lastScanResult={lastScanResult}
               lastSyncSummary={lastSyncSummary}
+              networkOnline={networkOnline}
+              autoSyncStatus={autoSyncStatus}
               busy={scannerBusy}
               refreshing={refreshing}
               onRefresh={() => void refreshHub()}
