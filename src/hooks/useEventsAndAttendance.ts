@@ -244,6 +244,7 @@ export function useEventsAndAttendance({
   // regardless of which screen is open.
   const autoSyncPendingEventsRef = useRef<Set<string>>(new Set());
   const syncRerunRef = useRef<Set<string>>(new Set());
+  const syncErrorMessageRef = useRef<string | null>(null);
   const triggerAutoSyncRef = useRef<(eventId?: string) => Promise<void>>(
     async () => {}
   );
@@ -1239,7 +1240,10 @@ export function useEventsAndAttendance({
           setLastSyncSummary(summary);
           setScannerPendingCount(summary.remainingPendingCount);
           if (mode === 'auto') {
-            setScannerError(null);
+            setScannerError((cur) =>
+              cur !== null && cur === syncErrorMessageRef.current ? null : cur
+            );
+            syncErrorMessageRef.current = null;
           }
         }
         {
@@ -1290,9 +1294,12 @@ export function useEventsAndAttendance({
           mountedRef.current &&
           activeScannerEventIdRef.current === normalizedEventId
         ) {
-          setScannerError(
-            getErrorMessage(err, 'Failed to sync pending attendance scans.')
+          const syncMessage = getErrorMessage(
+            err,
+            'Failed to sync pending attendance scans.'
           );
+          syncErrorMessageRef.current = syncMessage;
+          setScannerError(syncMessage);
           if (store) {
             try {
               const [pendingCount, [scans, rejectedScans]] = await Promise.all([
@@ -1388,9 +1395,36 @@ export function useEventsAndAttendance({
       const promise = runScannerSync(eventId, mode)
         .then(async (ok) => {
           if (ok && syncRerunRef.current.delete(key)) {
-            const store = await resolveOfflineStore();
-            if ((await store.countPendingScans(eventId)) > 0) {
-              return runScannerSync(eventId, mode);
+            try {
+              const store = await resolveOfflineStore();
+              if ((await store.countPendingScans(eventId)) > 0) {
+                return runScannerSync(eventId, mode);
+              }
+            } catch {
+              autoSyncPendingEventsRef.current.add(key);
+              const failures =
+                (autoSyncFailuresRef.current.get(key) ?? 0) + 1;
+              autoSyncFailuresRef.current.set(key, failures);
+              const delayMs = Math.min(
+                AUTO_SYNC_BACKOFF_BASE_MS * 2 ** (failures - 1),
+                AUTO_SYNC_BACKOFF_MAX_MS
+              );
+              autoSyncBlockedUntilRef.current.set(key, Date.now() + delayMs);
+              if (mountedRef.current) {
+                setAutoSyncStatusFor(key, 'failed');
+                if (networkOnlineRef.current) {
+                  const prev = autoSyncRetryTimersRef.current.get(key);
+                  if (prev) clearTimeout(prev);
+                  autoSyncRetryTimersRef.current.set(
+                    key,
+                    setTimeout(() => {
+                      autoSyncRetryTimersRef.current.delete(key);
+                      void triggerAutoSyncRef.current(eventId);
+                    }, delayMs)
+                  );
+                }
+              }
+              return false;
             }
           }
           return ok;
@@ -1402,7 +1436,7 @@ export function useEventsAndAttendance({
       syncPromisesRef.current.set(key, promise);
       return promise;
     },
-    [resolveOfflineStore, runScannerSync]
+    [resolveOfflineStore, runScannerSync, setAutoSyncStatusFor]
   );
 
   const handleSyncPendingScans = useCallback(

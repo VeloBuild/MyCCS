@@ -540,6 +540,19 @@ export function MyCcsHubScreen({
     onEventsChanged: refreshEvents,
   });
 
+  // Events list changed (restore, realtime, mutation): keep an open archive in sync.
+  const archiveRefresh = eventArchiveState.refresh;
+  const archiveListOpen = route.tab === 'events' && route.view.kind === 'list';
+  const prevEventsRef = useRef(events);
+  useEffect(() => {
+    if (prevEventsRef.current === events) {
+      return;
+    }
+    prevEventsRef.current = events;
+    if (eventArchiveAvailable && archiveListOpen) {
+      void archiveRefresh();
+    }
+  }, [events, eventArchiveAvailable, archiveListOpen, archiveRefresh]);
   const resolveClient = useCallback((): DeptOrgSupabaseClient => {
     return deptOrgClient ?? adaptSupabaseClient(getSupabaseClient());
   }, [deptOrgClient]);

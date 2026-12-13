@@ -1206,6 +1206,13 @@ export function EventsAndAttendanceView({
   const [showArchived, setShowArchived] = useState(false);
   const viewRef = useRef(view);
   viewRef.current = view;
+  const viewMountedRef = useRef(true);
+  useEffect(() => {
+    viewMountedRef.current = true;
+    return () => {
+      viewMountedRef.current = false;
+    };
+  }, []);
   const accentColor = isDark ? colors.circuitBlue : colors.heroBlue;
   const primaryActionBg = isDark ? colors.circuitBlue : colors.heroBlue;
   const primaryActionPressedBg = isDark
@@ -1907,6 +1914,7 @@ export function EventsAndAttendanceView({
                   onArchived={() => {
                     const current = viewRef.current;
                     if (
+                      viewMountedRef.current &&
                       current.kind === 'detail' &&
                       current.eventId === event.id
                     ) {
