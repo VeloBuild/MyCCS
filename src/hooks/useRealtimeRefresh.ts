@@ -85,8 +85,6 @@ export function useRealtimeRefresh({
     let disposed = false;
     let channel: RealtimeChannelLike | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    let hasSubscribedOnce = false;
-    let needsResync = false;
 
     const schedule = () => {
       if (disposed) {
@@ -132,18 +130,9 @@ export function useRealtimeRefresh({
           return;
         }
         if (status === 'SUBSCRIBED') {
-          // Changes may have been missed while disconnected; resync once.
-          if (hasSubscribedOnce || needsResync) {
-            needsResync = false;
-            schedule();
-          }
-          hasSubscribedOnce = true;
-        } else if (
-          status === 'CHANNEL_ERROR' ||
-          status === 'TIMED_OUT' ||
-          status === 'CLOSED'
-        ) {
-          needsResync = true;
+          // Catch up on changes missed before the subscription was live or
+          // while disconnected.
+          schedule();
         }
       });
     };
@@ -170,7 +159,6 @@ export function useRealtimeRefresh({
         ? AppState.addEventListener('change', (nextState: AppStateStatus) => {
             if (nextState === 'active') {
               if (!channel) {
-                needsResync = true;
                 subscribe();
               }
             } else if (nextState === 'background') {

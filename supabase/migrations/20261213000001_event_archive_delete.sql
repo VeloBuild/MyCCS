@@ -445,7 +445,7 @@ BEGIN
        JOIN public.forms f ON f.id = fs.form_id
        WHERE f.event_id = v_event.id
      ) THEN
-    RAISE EXCEPTION 'This event has registrations or attendance history and cannot be deleted. Archive it instead.'
+    RAISE EXCEPTION 'This event has registrations, attendance, or evaluation history and cannot be deleted. Archive it instead.'
       USING ERRCODE = 'P0001';
   END IF;
 

@@ -199,7 +199,9 @@ export function OfficerQrScannerView({
       ? 'Syncing…'
       : pendingCount > 0
         ? 'Waiting to sync…'
-        : 'Auto-synced';
+        : autoSyncStatus === 'synced'
+          ? 'Auto-synced'
+          : 'No pending scans';
 
   const title = event?.title ?? cache?.title ?? `Event ${eventId.slice(0, 8)}`;
   const feedback = lastScanResult

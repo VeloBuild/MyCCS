@@ -95,7 +95,7 @@ export function EventArchiveActions({
   const handleDelete = () =>
     confirm(
       'Delete this event permanently?',
-      'This cannot be undone. Events with registrations or attendance cannot be deleted; archive them instead.',
+      'This cannot be undone. Events with registrations, attendance, or evaluations cannot be deleted; archive them instead.',
       'Delete',
       () => {
         void Promise.resolve(binding.onDelete(event.id)).then((ok) => {
@@ -312,7 +312,7 @@ export function ArchivedItemsPanel({
             <Text style={[styles.cardTitle, { color: colors.inkPrimary }]}>
               {item.title}
             </Text>
-            <Text style={[styles.meta, { color: colors.inkSecondary }]} numberOfLines={3}>
+            <Text style={[styles.meta, { color: colors.inkSecondary }]}>
               {item.content}
             </Text>
             <Text style={[styles.meta, { color: colors.inkMuted }]}>

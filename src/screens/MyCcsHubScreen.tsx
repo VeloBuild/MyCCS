@@ -615,6 +615,9 @@ export function MyCcsHubScreen({
     channelName: `announcements-refresh:${profile.id}`,
     bindings: ANNOUNCEMENTS_REALTIME_BINDINGS,
     onChange: () => {
+      if (route.tab === 'events' && route.view.kind === 'list') {
+        void eventArchiveState.refresh();
+      }
       void queryClientInstance
         .refetchQueries({ queryKey: hubSnapshotQueryKey, exact: true })
         .catch(() => undefined);

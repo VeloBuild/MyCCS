@@ -164,7 +164,7 @@ describe('SCRUM-19 event archive services', () => {
   it('surfaces the server block message when delete is unsafe', async () => {
     const d = rpcClient({
       data: null,
-      error: { message: 'This event has registrations or attendance history and cannot be deleted. Archive it instead.' },
+      error: { message: 'This event has registrations, attendance, or evaluation history and cannot be deleted. Archive it instead.' },
     });
     await expect(deleteEvent(d.client, EVENT_ID)).rejects.toThrow(/Archive it instead/);
   });

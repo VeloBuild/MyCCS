@@ -1204,6 +1204,8 @@ export function EventsAndAttendanceView({
 }: EventsAndAttendanceViewProps) {
   const { colors, isDark } = useAppPreferences();
   const [showArchived, setShowArchived] = useState(false);
+  const viewRef = useRef(view);
+  viewRef.current = view;
   const accentColor = isDark ? colors.circuitBlue : colors.heroBlue;
   const primaryActionBg = isDark ? colors.circuitBlue : colors.heroBlue;
   const primaryActionPressedBg = isDark
@@ -1902,8 +1904,25 @@ export function EventsAndAttendanceView({
                   actor={actor}
                   binding={eventArchive}
                   disabled={mutating}
-                  onArchived={() => onNavigate({ kind: 'list' })}
+                  onArchived={() => {
+                    const current = viewRef.current;
+                    if (
+                      current.kind === 'detail' &&
+                      current.eventId === event.id
+                    ) {
+                      onNavigate({ kind: 'list' });
+                    }
+                  }}
                 />
+              ) : null}
+              {canManage && eventArchive?.errorMessage ? (
+                <Text
+                  style={[styles.warningText, { color: colors.absentCrimson }]}
+                  accessibilityRole="alert"
+                  testID="event-archive-error"
+                >
+                  {eventArchive.errorMessage}
+                </Text>
               ) : null}
 
               {canManage && evaluationForms ? (
@@ -2211,27 +2230,39 @@ export function EventsAndAttendanceView({
       style={{ backgroundColor: colors.crestCanvas }}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
-      refreshControl={buildRefreshControl(refreshing, onRefresh)}
+      refreshControl={
+        showArchived && eventArchive
+          ? buildRefreshControl(eventArchive.loading, () => {
+              void eventArchive.onRefresh();
+            })
+          : buildRefreshControl(refreshing, onRefresh)
+      }
       testID="events-list-view"
     >
       <View style={styles.innerColumn}>
         <View style={styles.filterGroup}>
-          <SegmentedControl
-            value={modalityFilter}
-            onChange={setModalityFilter}
-            options={MODALITY_FILTERS.map((f) => ({
-              id: f.id,
-              label: f.label,
-              testID: `events-filter-${f.id}`,
-            }))}
-          />
-          <SearchField
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="Search events or host orgs..."
-            testID="events-search-input"
-          />
+          {!showArchived ? (
+            <>
+              <SegmentedControl
+                value={modalityFilter}
+                onChange={setModalityFilter}
+                options={MODALITY_FILTERS.map((f) => ({
+                  id: f.id,
+                  label: f.label,
+                  testID: `events-filter-${f.id}`,
+                }))}
+              />
+              <SearchField
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder="Search events or host orgs..."
+                testID="events-search-input"
+              />
+            </>
+          ) : null}
           <View style={styles.quickFilterRow}>
+            {!showArchived ? (
+            <>
             <Pressable
               style={({ pressed }) => [
                 styles.quickChip,
@@ -2300,6 +2331,8 @@ export function EventsAndAttendanceView({
                 Registered
               </Text>
             </Pressable>
+            </>
+            ) : null}
             {eventArchive ? (
               <Pressable
                 style={({ pressed }) => [

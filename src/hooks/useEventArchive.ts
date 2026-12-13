@@ -46,7 +46,9 @@ export function useEventArchive({
   >([]);
   const [loading, setLoading] = useState(false);
   const [mutating, setMutating] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [mutationError, setMutationError] = useState<string | null>(null);
+  const errorMessage = mutationError ?? listError;
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const mountedRef = useRef(true);
   const mutatingRef = useRef(false);
@@ -82,11 +84,11 @@ export function useEventArchive({
       if (mountedRef.current && reqIdRef.current === reqId) {
         setArchivedEvents(events);
         setArchivedAnnouncements(announcements);
-        setErrorMessage(null);
+        setListError(null);
       }
     } catch (err) {
       if (mountedRef.current && reqIdRef.current === reqId) {
-        setErrorMessage(
+        setListError(
           formatUserFacingError(
             err,
             'We could not load archived items. Pull down to try again.',
@@ -105,7 +107,8 @@ export function useEventArchive({
     reqIdRef.current += 1;
     setArchivedEvents([]);
     setArchivedAnnouncements([]);
-    setErrorMessage(null);
+    setListError(null);
+    setMutationError(null);
     setActionMessage(null);
   }, [profileId]);
 
@@ -126,7 +129,7 @@ export function useEventArchive({
       }
       mutatingRef.current = true;
       setMutating(true);
-      setErrorMessage(null);
+      setMutationError(null);
       setActionMessage(null);
       try {
         await work(resolveClient());
@@ -140,7 +143,7 @@ export function useEventArchive({
         return true;
       } catch (err) {
         if (mountedRef.current) {
-          setErrorMessage(formatUserFacingError(err, fallbackError, 'events-archive'));
+          setMutationError(formatUserFacingError(err, fallbackError, 'events-archive'));
         }
         return false;
       } finally {
@@ -184,7 +187,7 @@ export function useEventArchive({
   );
 
   const clearMessages = useCallback(() => {
-    setErrorMessage(null);
+    setMutationError(null);
     setActionMessage(null);
   }, []);
 

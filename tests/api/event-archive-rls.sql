@@ -98,7 +98,7 @@ BEGIN
   IF (v_json->>'deleted')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'delete_event must delete empty events'; END IF;
 
   v_json := public.archive_event(v_event_reg);
-  IF v_json->>'status' <> 'archived' OR v_json->>'archived_at' IS NULL THEN
+  IF v_json->>'status' IS DISTINCT FROM 'archived' OR v_json->>'archived_at' IS NULL THEN
     RAISE EXCEPTION 'archive_event must set status archived and archived_at';
   END IF;
   SELECT jsonb_array_length(public.list_visible_events(NULL::uuid)) INTO v_count;
@@ -137,7 +137,7 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', v_officer::text, true);
   SET LOCAL ROLE authenticated;
   v_json := public.unarchive_event(v_event_reg);
-  IF v_json->>'status' <> 'published' THEN RAISE EXCEPTION 'unarchive_event must restore prior status'; END IF;
+  IF v_json->>'status' IS DISTINCT FROM 'published' THEN RAISE EXCEPTION 'unarchive_event must restore prior status'; END IF;
   RESET ROLE;
 
   IF has_function_privilege('anon', 'public.list_archived_announcements()', 'EXECUTE')

@@ -161,13 +161,13 @@ describe('useRealtimeRefresh', () => {
       mock.status('SUBSCRIBED');
       jest.advanceTimersByTime(400);
     });
-    expect(onChange).not.toHaveBeenCalled();
+    expect(onChange).toHaveBeenCalledTimes(1);
     await act(async () => {
       mock.status('CHANNEL_ERROR');
       mock.status('SUBSCRIBED');
       jest.advanceTimersByTime(400);
     });
-    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledTimes(2);
   });
 
   it('unsubscribes when toggled to disabled', async () => {

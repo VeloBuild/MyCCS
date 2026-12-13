@@ -208,7 +208,9 @@ export function useEventsAndAttendance({
   // no mutation committed after the fetch started (its data predates it).
   const lastMutationSeqRef = useRef(0);
   const eventsFetchBaselineRef = useRef(0);
-  const eventsErrorSourceRef = useRef<'fetch' | 'action' | null>(null);
+  const eventsErrorSourceRef = useRef<'fetch' | 'action' | 'attendance' | null>(
+    null
+  );
   const attendanceReqIdRef = useRef(0);
   const detailPendingReqIdRef = useRef(0);
   const prevDetailPendingEventIdRef = useRef<string | null>(null);
@@ -222,12 +224,26 @@ export function useEventsAndAttendance({
   const syncPromisesRef = useRef<Map<string, Promise<boolean>>>(new Map());
   const [networkOnline, setNetworkOnline] = useState(true);
   const networkOnlineRef = useRef(true);
-  const [autoSyncStatus, setAutoSyncStatus] = useState<AutoSyncStatus>('idle');
-  const autoSyncFailuresRef = useRef(0);
-  const autoSyncBlockedUntilRef = useRef(0);
-  const autoSyncRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null
+  const [autoSyncStatusByEvent, setAutoSyncStatusByEvent] = useState<
+    Record<string, AutoSyncStatus>
+  >({});
+  const setAutoSyncStatusFor = useCallback(
+    (key: string, status: AutoSyncStatus) => {
+      setAutoSyncStatusByEvent((prev) =>
+        prev[key] === status ? prev : { ...prev, [key]: status }
+      );
+    },
+    []
   );
+  const autoSyncFailuresRef = useRef<Map<string, number>>(new Map());
+  const autoSyncBlockedUntilRef = useRef<Map<string, number>>(new Map());
+  const autoSyncRetryTimersRef = useRef<
+    Map<string, ReturnType<typeof setTimeout>>
+  >(new Map());
+  // Event ids whose scans failed to upload; retried on reconnect/foreground
+  // regardless of which screen is open.
+  const autoSyncPendingEventsRef = useRef<Set<string>>(new Set());
+  const syncRerunRef = useRef<Set<string>>(new Set());
   const triggerAutoSyncRef = useRef<(eventId?: string) => Promise<void>>(
     async () => {}
   );
@@ -470,7 +486,6 @@ export function useEventsAndAttendance({
           setScannerRejectedScans([]);
           setLastScanResult(null);
           setLastSyncSummary(null);
-          setAutoSyncStatus('idle');
         }
       }
 
@@ -540,9 +555,13 @@ export function useEventsAndAttendance({
           return;
         }
         setSelectedEventAttendance(records);
+        if (eventsErrorSourceRef.current === 'attendance') {
+          eventsErrorSourceRef.current = null;
+          setEventsError(null);
+        }
       } catch (err) {
         if (mountedRef.current && attendanceReqIdRef.current === requestId) {
-          eventsErrorSourceRef.current = 'action';
+          eventsErrorSourceRef.current = 'attendance';
           setEventsError(
             getErrorMessage(err, 'Failed to load attendance records.')
           );
@@ -1175,11 +1194,8 @@ export function useEventsAndAttendance({
           setSyncingScanner(true);
           setScannerError(null);
         }
-      } else if (
-        mountedRef.current &&
-        activeScannerEventIdRef.current === normalizedEventId
-      ) {
-        setAutoSyncStatus('syncing');
+      } else if (mountedRef.current) {
+        setAutoSyncStatusFor(normalizedEventId, 'syncing');
       }
 
       let succeeded = false;
@@ -1222,6 +1238,19 @@ export function useEventsAndAttendance({
           setScannerSnapshotEventId(normalizedEventId);
           setLastSyncSummary(summary);
           setScannerPendingCount(summary.remainingPendingCount);
+          if (mode === 'auto') {
+            setScannerError(null);
+          }
+        }
+        {
+          const detailRoute = routeRef.current;
+          if (
+            detailRoute.tab === 'events' &&
+            detailRoute.view.kind === 'detail' &&
+            detailRoute.view.eventId.toLowerCase() === normalizedEventId
+          ) {
+            setDetailPendingCount(summary.remainingPendingCount);
+          }
         }
         try {
           const [scans, rejectedScans] = await readScannerHistory(
@@ -1292,33 +1321,45 @@ export function useEventsAndAttendance({
             setSyncingScanner(syncInFlightEventsRef.current.size > 0);
           }
         }
+        const existingTimer = autoSyncRetryTimersRef.current.get(
+          normalizedEventId
+        );
+        if (existingTimer) {
+          clearTimeout(existingTimer);
+          autoSyncRetryTimersRef.current.delete(normalizedEventId);
+        }
         if (succeeded) {
-          autoSyncFailuresRef.current = 0;
-          autoSyncBlockedUntilRef.current = 0;
+          autoSyncFailuresRef.current.delete(normalizedEventId);
+          autoSyncBlockedUntilRef.current.delete(normalizedEventId);
+          autoSyncPendingEventsRef.current.delete(normalizedEventId);
         } else {
-          autoSyncFailuresRef.current += 1;
+          const failures =
+            (autoSyncFailuresRef.current.get(normalizedEventId) ?? 0) + 1;
+          autoSyncFailuresRef.current.set(normalizedEventId, failures);
+          autoSyncPendingEventsRef.current.add(normalizedEventId);
           const delayMs = Math.min(
-            AUTO_SYNC_BACKOFF_BASE_MS *
-              2 ** (autoSyncFailuresRef.current - 1),
+            AUTO_SYNC_BACKOFF_BASE_MS * 2 ** (failures - 1),
             AUTO_SYNC_BACKOFF_MAX_MS
           );
-          autoSyncBlockedUntilRef.current = Date.now() + delayMs;
-          if (autoSyncRetryTimerRef.current) {
-            clearTimeout(autoSyncRetryTimerRef.current);
-            autoSyncRetryTimerRef.current = null;
-          }
+          autoSyncBlockedUntilRef.current.set(
+            normalizedEventId,
+            Date.now() + delayMs
+          );
           if (mountedRef.current && networkOnlineRef.current) {
-            autoSyncRetryTimerRef.current = setTimeout(() => {
-              autoSyncRetryTimerRef.current = null;
-              void triggerAutoSyncRef.current();
-            }, delayMs);
+            autoSyncRetryTimersRef.current.set(
+              normalizedEventId,
+              setTimeout(() => {
+                autoSyncRetryTimersRef.current.delete(normalizedEventId);
+                void triggerAutoSyncRef.current(eventId);
+              }, delayMs)
+            );
           }
         }
-        if (
-          mountedRef.current &&
-          activeScannerEventIdRef.current === normalizedEventId
-        ) {
-          setAutoSyncStatus(succeeded ? 'synced' : 'failed');
+        if (mountedRef.current) {
+          setAutoSyncStatusFor(
+            normalizedEventId,
+            succeeded ? 'synced' : 'failed'
+          );
         }
       }
       return succeeded;
@@ -1340,15 +1381,28 @@ export function useEventsAndAttendance({
       const key = eventId.toLowerCase();
       const existing = syncPromisesRef.current.get(key);
       if (existing) {
+        // A scan queued mid-upload may miss the in-flight batch; drain again.
+        syncRerunRef.current.add(key);
         return existing;
       }
-      const promise = runScannerSync(eventId, mode).finally(() => {
-        syncPromisesRef.current.delete(key);
-      });
+      const promise = runScannerSync(eventId, mode)
+        .then(async (ok) => {
+          if (ok && syncRerunRef.current.delete(key)) {
+            const store = await resolveOfflineStore();
+            if ((await store.countPendingScans(eventId)) > 0) {
+              return runScannerSync(eventId, mode);
+            }
+          }
+          return ok;
+        })
+        .finally(() => {
+          syncRerunRef.current.delete(key);
+          syncPromisesRef.current.delete(key);
+        });
       syncPromisesRef.current.set(key, promise);
       return promise;
     },
-    [runScannerSync]
+    [resolveOfflineStore, runScannerSync]
   );
 
   const handleSyncPendingScans = useCallback(
@@ -1365,26 +1419,52 @@ export function useEventsAndAttendance({
         currentRoute.tab === 'events' && currentRoute.view.kind === 'scanner'
           ? currentRoute.view.eventId
           : null;
-      const target = eventId ?? routeScannerEventId;
-      if (
-        !target ||
-        !mountedRef.current ||
-        !networkOnlineRef.current ||
-        Date.now() < autoSyncBlockedUntilRef.current
-      ) {
-        return;
-      }
-      try {
-        const store = await resolveOfflineStore();
-        if ((await store.countPendingScans(target)) === 0) {
-          return;
+      const targets = new Map<string, string>();
+      if (eventId) {
+        targets.set(eventId.toLowerCase(), eventId);
+      } else {
+        if (routeScannerEventId) {
+          targets.set(routeScannerEventId.toLowerCase(), routeScannerEventId);
         }
-      } catch {
-        return;
+        for (const id of autoSyncPendingEventsRef.current) {
+          if (!targets.has(id)) {
+            targets.set(id, id);
+          }
+        }
       }
-      await startScannerSync(target, 'auto');
+      const eligible = (key: string): boolean =>
+        mountedRef.current &&
+        networkOnlineRef.current &&
+        Date.now() >= (autoSyncBlockedUntilRef.current.get(key) ?? 0);
+      for (const [key, target] of targets) {
+        if (!eligible(key)) {
+          continue;
+        }
+        try {
+          const store = await resolveOfflineStore();
+          if ((await store.countPendingScans(target)) === 0) {
+            autoSyncPendingEventsRef.current.delete(key);
+            continue;
+          }
+        } catch (err) {
+          autoSyncPendingEventsRef.current.add(key);
+          if (mountedRef.current) {
+            setAutoSyncStatusFor(key, 'failed');
+            if (activeScannerEventIdRef.current === key) {
+              setScannerError(
+                getErrorMessage(err, 'Failed to read pending attendance scans.')
+              );
+            }
+          }
+          continue;
+        }
+        if (!eligible(key)) {
+          continue;
+        }
+        await startScannerSync(target, 'auto');
+      }
     },
-    [resolveOfflineStore, startScannerSync]
+    [resolveOfflineStore, setAutoSyncStatusFor, startScannerSync]
   );
   triggerAutoSyncRef.current = triggerAutoSync;
 
@@ -1392,6 +1472,7 @@ export function useEventsAndAttendance({
   // manual sync fallback stays available.
   useEffect(() => {
     let cancelled = false;
+    let listenerFired = false;
     const apply = (online: boolean) => {
       if (cancelled || !mountedRef.current) {
         return;
@@ -1400,20 +1481,29 @@ export function useEventsAndAttendance({
       networkOnlineRef.current = online;
       setNetworkOnline(online);
       if (online && !wasOnline) {
-        autoSyncBlockedUntilRef.current = 0;
+        autoSyncBlockedUntilRef.current.clear();
         void triggerAutoSyncRef.current();
       }
     };
     networkOnlineRef.current = false;
     setNetworkOnline(false);
     Network.getNetworkStateAsync()
-      .then((state) => apply(Boolean(state) && isNetworkStateOnline(state)))
-      .catch(() => apply(false));
+      .then((state) => {
+        if (!listenerFired) {
+          apply(Boolean(state) && isNetworkStateOnline(state));
+        }
+      })
+      .catch(() => {
+        if (!listenerFired) {
+          apply(false);
+        }
+      });
     let subscription: { remove: () => void } | null = null;
     try {
-      subscription = Network.addNetworkStateListener((state) =>
-        apply(isNetworkStateOnline(state))
-      );
+      subscription = Network.addNetworkStateListener((state) => {
+        listenerFired = true;
+        apply(isNetworkStateOnline(state));
+      });
     } catch {
       subscription = null;
     }
@@ -1450,10 +1540,12 @@ export function useEventsAndAttendance({
   }, [activeScannerEventId]);
 
   useEffect(() => {
+    const timers = autoSyncRetryTimersRef.current;
     return () => {
-      if (autoSyncRetryTimerRef.current) {
-        clearTimeout(autoSyncRetryTimerRef.current);
+      for (const timer of timers.values()) {
+        clearTimeout(timer);
       }
+      timers.clear();
     };
   }, []);
 
@@ -1522,7 +1614,9 @@ export function useEventsAndAttendance({
     scannerError,
     lastSyncSummary: hasMatchingScannerSnapshot ? lastSyncSummary : null,
     networkOnline,
-    autoSyncStatus: hasMatchingScannerSnapshot ? autoSyncStatus : 'idle',
+    autoSyncStatus: hasMatchingScannerSnapshot
+      ? (autoSyncStatusByEvent[normalizedActiveScannerEventId] ?? 'idle')
+      : 'idle',
     refreshEvents,
     handleRegisterEvent,
     handleRetryMeetingUrl,

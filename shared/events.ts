@@ -463,7 +463,7 @@ export const DeleteEventResponseSchema = z
 export type DeleteEventResponse = z.infer<typeof DeleteEventResponseSchema>;
 
 export const EVENT_DELETE_BLOCKED_MESSAGE =
-  'This event has registrations or attendance history and cannot be deleted. Archive it instead.';
+  'This event has registrations, attendance, or evaluation history and cannot be deleted. Archive it instead.';
 
 /**
  * Client-side hint only; the delete_event RPC is authoritative. An event is a
