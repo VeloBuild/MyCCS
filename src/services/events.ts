@@ -1,7 +1,20 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
-import { IsoTimestampSchema, SafeHttpUrlSchema } from '../../shared/core-schema';
 import {
+  AnnouncementSchema,
+  IsoTimestampSchema,
+  SafeHttpUrlSchema,
+  type Announcement,
+} from '../../shared/core-schema';
+import {
+  ArchiveEventResponseSchema,
+  ArchivedEventSchema,
+  DeleteEventResponseSchema,
+  UnarchiveEventResponseSchema,
+  type ArchiveEventResponse,
+  type ArchivedEvent,
+  type DeleteEventResponse,
+  type UnarchiveEventResponse,
   AttendanceRecordSchema,
   EventBootstrapResponseSchema,
   EventCreateInputSchema,
@@ -484,4 +497,69 @@ export async function finalizeEventAutoCheckout(
   }
 
   return FinalizeEventAutoCheckoutResponseSchema.parse(data);
+}
+
+const ArchivedEventsArraySchema = z.array(ArchivedEventSchema);
+const ArchivedAnnouncementsArraySchema = z.array(AnnouncementSchema);
+
+export async function fetchArchivedEvents(
+  client: EventsSupabaseClient
+): Promise<ArchivedEvent[]> {
+  const { data, error } = await client.rpc('list_archived_events');
+  if (error) {
+    throw new Error(error.message);
+  }
+  return ArchivedEventsArraySchema.parse(data ?? []);
+}
+
+export async function archiveEvent(
+  client: EventsSupabaseClient,
+  eventId: string
+): Promise<ArchiveEventResponse> {
+  const parsedEventId = UuidSchema.parse(eventId);
+  const { data, error } = await client.rpc('archive_event', {
+    p_event_id: parsedEventId,
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+  return ArchiveEventResponseSchema.parse(data);
+}
+
+export async function unarchiveEvent(
+  client: EventsSupabaseClient,
+  eventId: string
+): Promise<UnarchiveEventResponse> {
+  const parsedEventId = UuidSchema.parse(eventId);
+  const { data, error } = await client.rpc('unarchive_event', {
+    p_event_id: parsedEventId,
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+  return UnarchiveEventResponseSchema.parse(data);
+}
+
+export async function deleteEvent(
+  client: EventsSupabaseClient,
+  eventId: string
+): Promise<DeleteEventResponse> {
+  const parsedEventId = UuidSchema.parse(eventId);
+  const { data, error } = await client.rpc('delete_event', {
+    p_event_id: parsedEventId,
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+  return DeleteEventResponseSchema.parse(data);
+}
+
+export async function fetchArchivedAnnouncements(
+  client: EventsSupabaseClient
+): Promise<Announcement[]> {
+  const { data, error } = await client.rpc('list_archived_announcements');
+  if (error) {
+    throw new Error(error.message);
+  }
+  return ArchivedAnnouncementsArraySchema.parse(data ?? []);
 }

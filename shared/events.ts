@@ -413,3 +413,64 @@ export function canScanEventAttendance(
 
   return actor.role === 'admin' || isApprovedOrgOfficer(actor, event.organization_id);
 }
+
+// SCRUM-19: event archive (soft-hide) + safe hard delete.
+
+export const ArchivedEventSchema = z
+  .object({
+    ...EventBaseShape,
+    archived_at: IsoTimestampSchema,
+    registration_count: z.number().int().min(0),
+    is_registered: z.boolean(),
+  })
+  .strict()
+  .superRefine((event, ctx) => {
+    validateEventTimingAndModality(event, ctx, { requireOnlineMeetingUrl: false });
+    if (event.status !== 'archived') {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Archived event rows must have status "archived".',
+        path: ['status'],
+      });
+    }
+  });
+export type ArchivedEvent = z.infer<typeof ArchivedEventSchema>;
+
+export const ArchiveEventResponseSchema = z
+  .object({
+    id: z.string().uuid(),
+    status: z.literal('archived'),
+    archived_at: IsoTimestampSchema,
+  })
+  .strict();
+export type ArchiveEventResponse = z.infer<typeof ArchiveEventResponseSchema>;
+
+export const UnarchiveEventResponseSchema = z
+  .object({
+    id: z.string().uuid(),
+    status: EventStatusSchema.exclude(['archived']),
+    archived_at: z.null(),
+  })
+  .strict();
+export type UnarchiveEventResponse = z.infer<typeof UnarchiveEventResponseSchema>;
+
+export const DeleteEventResponseSchema = z
+  .object({
+    id: z.string().uuid(),
+    deleted: z.literal(true),
+  })
+  .strict();
+export type DeleteEventResponse = z.infer<typeof DeleteEventResponseSchema>;
+
+export const EVENT_DELETE_BLOCKED_MESSAGE =
+  'This event has registrations, attendance, or evaluation history and cannot be deleted. Archive it instead.';
+
+/**
+ * Client-side hint only; the delete_event RPC is authoritative. An event is a
+ * hard-delete candidate when nobody registered.
+ */
+export function isEventHardDeleteCandidate(
+  event: Pick<VisibleEvent, 'registration_count'>
+): boolean {
+  return event.registration_count === 0;
+}

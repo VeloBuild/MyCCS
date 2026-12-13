@@ -1,15 +1,13 @@
-// shortcut: QR barcode scanning uses an injectable cameraScanSlot / manual QR token input without installing the native expo-camera plugin yet; wire expo-camera config plugin and permissions in spec-08-qa-security-release.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import {
   Animated,
   Easing,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
-import { BackIcon, RefreshIcon, ScanIcon } from './AppIcons';
+import { BackIcon, RefreshIcon } from './AppIcons';
 import { AnimatedPressable } from './MotionPrimitives';
 import { buildRefreshControl } from './UiPrimitives';
 import type { VisibleEvent } from '../../shared/events';
@@ -22,6 +20,7 @@ import type {
   OfflineScanDecision,
   ScanStudentQrOfflineResult,
 } from '../services/offlineAttendanceSync';
+import type { AutoSyncStatus } from '../hooks/useEventsAndAttendance';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
@@ -41,6 +40,8 @@ export interface OfficerQrScannerViewProps {
   rejectedScans?: readonly LocalAttendanceScanRow[];
   lastScanResult: ScanStudentQrOfflineResult | null;
   lastSyncSummary: FlushPendingScansResult | null;
+  networkOnline?: boolean;
+  autoSyncStatus?: AutoSyncStatus;
   busy: boolean;
   refreshing?: boolean;
   onRefresh?: () => void;
@@ -142,6 +143,8 @@ export function OfficerQrScannerView({
   rejectedScans,
   lastScanResult,
   lastSyncSummary,
+  networkOnline = false,
+  autoSyncStatus = 'idle',
   busy,
   refreshing = false,
   onRefresh,
@@ -153,7 +156,6 @@ export function OfficerQrScannerView({
   onSyncPending,
   renderCameraSlot,
 }: OfficerQrScannerViewProps) {
-  const [qrInput, setQrInput] = useState('');
   const beamAnim = useRef(new Animated.Value(0.45)).current;
   const isSyncOnly = syncOnly || event?.status === 'completed';
 
@@ -180,19 +182,26 @@ export function OfficerQrScannerView({
     };
   }, [beamAnim]);
 
-  const submitToken = async (token: string) => {
+  const submitToken = (token: string) => {
     if (busy || isSyncOnly) {
       return;
     }
     const trimmed = token.trim();
-    if (trimmed.length === 0) {
-      return;
-    }
-    const handled = await onScan(trimmed);
-    if (handled !== false) {
-      setQrInput((current) => (current.trim() === trimmed ? '' : current));
+    if (trimmed.length > 0) {
+      void onScan(trimmed);
     }
   };
+
+  const showManualSync =
+    !networkOnline || (autoSyncStatus === 'failed' && pendingCount > 0);
+  const autoSyncLabel =
+    autoSyncStatus === 'syncing'
+      ? 'Syncing…'
+      : pendingCount > 0
+        ? 'Waiting to sync…'
+        : autoSyncStatus === 'synced'
+          ? 'Auto-synced'
+          : 'No pending scans';
 
   const title = event?.title ?? cache?.title ?? `Event ${eventId.slice(0, 8)}`;
   const feedback = lastScanResult
@@ -332,7 +341,7 @@ export function OfficerQrScannerView({
               accessibilityElementsHidden
             />
             <Text style={styles.mutedText}>
-              Ready to scan permanent student QR tokens (v1.&lt;profile_id&gt;.&lt;hmac&gt;).
+              Ready to scan student QR codes.
             </Text>
           </View>
         ) : null}
@@ -355,39 +364,9 @@ export function OfficerQrScannerView({
           ) : (
             <>
               {renderCameraSlot
-                ? renderCameraSlot((token) => void submitToken(token), busy)
+                ? renderCameraSlot(submitToken, busy)
                 : null}
 
-              <Text style={styles.fieldLabel}>Student QR Token</Text>
-              <View style={styles.scanRow}>
-                <TextInput
-                  style={styles.scanInput}
-                  value={qrInput}
-                  onChangeText={setQrInput}
-                  placeholder="v1.<profile_id>.<hmac>"
-                  placeholderTextColor={CCS_CREST_COLORS.darkInkMuted}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  testID="scanner-qr-input"
-                />
-                <AnimatedPressable
-                  style={({ pressed }) => [
-                    styles.primaryButton,
-                    pressed && styles.primaryButtonPressed,
-                    busy && styles.buttonDisabled,
-                  ]}
-                  onPress={() => void submitToken(qrInput)}
-                  disabled={busy}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: busy }}
-                  testID="scanner-submit-button"
-                >
-                  <View style={styles.buttonInlineRow}>
-                    <ScanIcon size={15} color={CCS_CREST_COLORS.paperWhite} />
-                    <Text style={styles.primaryButtonText}>Scan QR</Text>
-                  </View>
-                </AnimatedPressable>
-              </View>
             </>
           )}
         </View>
@@ -403,23 +382,38 @@ export function OfficerQrScannerView({
             </View>
           </View>
 
-          <AnimatedPressable
-            style={({ pressed }) => [
-              styles.secondaryButton,
-              pressed && styles.secondaryButtonPressed,
-              (busy || pendingCount === 0) && styles.buttonDisabled,
-            ]}
-            onPress={() => void onSyncPending()}
-            disabled={busy || pendingCount === 0}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: busy || pendingCount === 0 }}
-            testID="scanner-sync-button"
-          >
-            <View style={styles.buttonInlineRow}>
-              <RefreshIcon size={15} color={CCS_CREST_COLORS.darkInk} />
-              <Text style={styles.secondaryButtonText}>Sync Pending Scans</Text>
-            </View>
-          </AnimatedPressable>
+          {showManualSync ? (
+            <AnimatedPressable
+              style={({ pressed }) => [
+                styles.secondaryButton,
+                pressed && styles.secondaryButtonPressed,
+                (busy || pendingCount === 0) && styles.buttonDisabled,
+              ]}
+              onPress={() => void onSyncPending()}
+              disabled={busy || pendingCount === 0}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: busy || pendingCount === 0 }}
+              testID="scanner-sync-button"
+            >
+              <View style={styles.buttonInlineRow}>
+                <RefreshIcon size={15} color={CCS_CREST_COLORS.darkInk} />
+                <Text style={styles.secondaryButtonText}>Sync Pending Scans</Text>
+              </View>
+            </AnimatedPressable>
+          ) : (
+            <Text
+              style={styles.mutedText}
+              accessibilityLiveRegion="polite"
+              testID="scanner-auto-sync-status"
+            >
+              {autoSyncLabel}
+            </Text>
+          )}
+          {!networkOnline ? (
+            <Text style={styles.mutedText} testID="scanner-offline-note">
+              Offline — scans are saved on this device and sync automatically when you reconnect.
+            </Text>
+          ) : null}
 
           {lastSyncSummary ? (
             <View style={styles.summaryBox} testID="scanner-sync-summary">
@@ -570,10 +564,6 @@ const styles = StyleSheet.create({
     ...CCS_CREST_TYPOGRAPHY.microLabel,
     color: CCS_CREST_COLORS.darkInkMuted,
   },
-  fieldLabel: {
-    ...CCS_CREST_TYPOGRAPHY.microLabel,
-    color: CCS_CREST_COLORS.darkInkMuted,
-  },
   metricText: {
     fontSize: 13,
     fontWeight: '600',
@@ -655,23 +645,6 @@ const styles = StyleSheet.create({
     ...CCS_CREST_TYPOGRAPHY.dataMono,
     color: CCS_CREST_COLORS.inkSecondary,
     fontVariant: ['tabular-nums'],
-  },
-  scanRow: {
-    flexDirection: 'row',
-    gap: CCS_CREST_SPACING.sm,
-    alignItems: 'center',
-  },
-  scanInput: {
-    flex: 1,
-    borderWidth: 1,
-    borderColor: CCS_CREST_COLORS.auditoriumBorder,
-    borderRadius: CCS_CREST_RADII.md,
-    backgroundColor: CCS_CREST_COLORS.auditoriumNavy,
-    paddingHorizontal: CCS_CREST_SPACING.md,
-    paddingVertical: CCS_CREST_SPACING.sm,
-    ...CCS_CREST_TYPOGRAPHY.dataMono,
-    color: CCS_CREST_COLORS.darkInk,
-    minHeight: CCS_CREST_SIZES.inputHeight,
   },
   pendingPill: {
     flexDirection: 'row',

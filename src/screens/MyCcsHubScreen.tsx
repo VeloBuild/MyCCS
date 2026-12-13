@@ -56,9 +56,15 @@ import { SettingsView } from '../components/SettingsView';
 import { UndoToast } from '../components/UndoToast';
 import { useEventEvaluationForms } from '../hooks/useEventEvaluationForms';
 import { useEventsAndAttendance } from '../hooks/useEventsAndAttendance';
+import { useEventArchive } from '../hooks/useEventArchive';
 import { useKeysAndAlerts } from '../hooks/useKeysAndAlerts';
 import { useOrgMembershipForms } from '../hooks/useOrgMembershipForms';
 import { useUndoableActions } from '../hooks/useUndoableActions';
+import {
+  useRealtimeRefresh,
+  type RealtimeBinding,
+  type RealtimeClientLike,
+} from '../hooks/useRealtimeRefresh';
 import {
   archiveAnnouncement,
   softDeleteAnnouncement,
@@ -198,6 +204,10 @@ function getHeaderTitle(route: MobileHubRoute): string {
       return 'Identity';
   }
 }
+
+const ANNOUNCEMENTS_REALTIME_BINDINGS: ReadonlyArray<RealtimeBinding> = [
+  { type: 'postgres_changes', table: 'announcements' },
+];
 
 function compareAnnouncementsNewestFirst(
   a: Announcement,
@@ -494,6 +504,8 @@ export function MyCcsHubScreen({
     scannerBusy,
     scannerError,
     lastSyncSummary,
+    networkOnline,
+    autoSyncStatus,
     refreshEvents,
     handleRegisterEvent,
     handleRetryMeetingUrl,
@@ -516,6 +528,31 @@ export function MyCcsHubScreen({
     onSyncAttendanceBatch,
   });
 
+  const eventArchiveAvailable =
+    Boolean(eventsClient) || (!deptOrgClient && isSupabaseConfigured());
+  const eventArchiveState = useEventArchive({
+    profileId: profile.id,
+    eventsClient,
+    enabled:
+      eventArchiveAvailable &&
+      route.tab === 'events' &&
+      route.view.kind === 'list',
+    onEventsChanged: refreshEvents,
+  });
+
+  // Events list changed (restore, realtime, mutation): keep an open archive in sync.
+  const archiveRefresh = eventArchiveState.refresh;
+  const archiveListOpen = route.tab === 'events' && route.view.kind === 'list';
+  const prevEventsRef = useRef(events);
+  useEffect(() => {
+    if (prevEventsRef.current === events) {
+      return;
+    }
+    prevEventsRef.current = events;
+    if (eventArchiveAvailable && archiveListOpen) {
+      void archiveRefresh();
+    }
+  }, [events, eventArchiveAvailable, archiveListOpen, archiveRefresh]);
   const resolveClient = useCallback((): DeptOrgSupabaseClient => {
     return deptOrgClient ?? adaptSupabaseClient(getSupabaseClient());
   }, [deptOrgClient]);
@@ -579,6 +616,33 @@ export function MyCcsHubScreen({
       return { posts, startSeq, mountId: currentMountId };
     },
     enabled: Boolean(activeOrgId) && canFetchDeptOrg,
+  });
+
+  // SCRUM-19: live announcement refresh (shared app client only).
+  useRealtimeRefresh({
+    getClient: () =>
+      deptOrgClient || !isSupabaseConfigured()
+        ? null
+        : (getSupabaseClient() as unknown as RealtimeClientLike),
+    enabled: canFetchDeptOrg && !deptOrgClient,
+    channelName: `announcements-refresh:${profile.id}`,
+    bindings: ANNOUNCEMENTS_REALTIME_BINDINGS,
+    onChange: () => {
+      if (route.tab === 'events' && route.view.kind === 'list') {
+        void eventArchiveState.refresh();
+      }
+      void queryClientInstance
+        .refetchQueries({ queryKey: hubSnapshotQueryKey, exact: true })
+        .catch(() => undefined);
+      if (activeOrgId) {
+        void queryClientInstance
+          .refetchQueries({
+            queryKey: getOrgPostsQueryKey(activeOrgId),
+            exact: true,
+          })
+          .catch(() => undefined);
+      }
+    },
   });
 
   const applySnapshot = useCallback(
@@ -1949,6 +2013,8 @@ export function MyCcsHubScreen({
               rejectedScans={scannerRejectedScans}
               lastScanResult={lastScanResult}
               lastSyncSummary={lastSyncSummary}
+              networkOnline={networkOnline}
+              autoSyncStatus={autoSyncStatus}
               busy={scannerBusy}
               refreshing={refreshing}
               onRefresh={() => void refreshHub()}
@@ -1998,6 +2064,23 @@ export function MyCcsHubScreen({
             scannerStorageAvailable={Boolean(offlineAttendanceStore)}
             detailPendingCount={detailPendingCount}
             onFinalizeAutoCheckout={handleFinalizeAutoCheckout}
+            eventArchive={
+              eventArchiveAvailable
+                ? {
+                    archivedEvents: eventArchiveState.archivedEvents,
+                    archivedAnnouncements:
+                      eventArchiveState.archivedAnnouncements,
+                    loading: eventArchiveState.loading,
+                    mutating: eventArchiveState.mutating,
+                    errorMessage: eventArchiveState.errorMessage,
+                    actionMessage: eventArchiveState.actionMessage,
+                    onRefresh: eventArchiveState.refresh,
+                    onArchive: eventArchiveState.archive,
+                    onUnarchive: eventArchiveState.unarchive,
+                    onDelete: eventArchiveState.remove,
+                  }
+                : undefined
+            }
             evaluationForms={
               resolvedFormsClient
                 ? {

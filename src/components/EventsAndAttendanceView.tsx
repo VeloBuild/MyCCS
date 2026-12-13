@@ -17,6 +17,13 @@ import {
 } from '../../shared/core-schema';
 import { formatManilaDate, formatManilaDateTime } from '../../shared/dept-org';
 import {
+  applyEventTimeOfDay,
+  defaultEventWindow,
+  parseManilaWallClock,
+  shiftEndWithStart,
+  toManilaIso,
+} from '../utils/eventTime';
+import {
   canManageEvent,
   canScanEventAttendance,
   EventCreateInputSchema,
@@ -48,6 +55,11 @@ import {
 import { ConditionalFormBuilder } from './ConditionalFormBuilder';
 import { ConditionalFormRenderer } from './ConditionalFormRenderer';
 import { EventEvaluationMetricsPanel } from './EventEvaluationMetricsPanel';
+import {
+  ArchivedItemsPanel,
+  EventArchiveActions,
+  type EventArchiveBinding,
+} from './EventArchiveControls';
 import { AnimatedPressable } from './MotionPrimitives';
 import { RollingCounter } from './RollingCounter';
 import { TimeScrubberSheet } from './TimeScrubber';
@@ -142,6 +154,7 @@ export interface EventsAndAttendanceViewProps {
   detailPendingCount?: number;
   onFinalizeAutoCheckout: (eventId: string) => Promise<void> | void;
   evaluationForms?: EventEvaluationFormsBinding;
+  eventArchive?: EventArchiveBinding;
 }
 
 type ModalityFilter = 'all' | EventModality;
@@ -195,36 +208,6 @@ function getEventDateParts(iso: string): {
   return { month, day, time: `${hh}:${mm} PHT` };
 }
 
-interface ManilaWallClock {
-  year: number;
-  month: number;
-  day: number;
-  hours: number;
-  minutes: number;
-}
-
-function parseManilaWallClock(iso: string): ManilaWallClock | null {
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) {
-    return null;
-  }
-  const shifted = new Date(ms + MANILA_OFFSET_MS);
-  return {
-    year: shifted.getUTCFullYear(),
-    month: shifted.getUTCMonth(),
-    day: shifted.getUTCDate(),
-    hours: shifted.getUTCHours(),
-    minutes: shifted.getUTCMinutes(),
-  };
-}
-
-function toManilaIso(wall: ManilaWallClock): string {
-  return new Date(
-    Date.UTC(wall.year, wall.month, wall.day, wall.hours, wall.minutes) -
-      MANILA_OFFSET_MS
-  ).toISOString();
-}
-
 function formatManilaTime(iso: string): string {
   const wall = parseManilaWallClock(iso);
   if (!wall) {
@@ -238,8 +221,6 @@ function formatManilaTime(iso: string): string {
 type EventDateField = 'starts' | 'ends';
 type EventDatePart = 'date' | 'time';
 
-const DEFAULT_EVENT_START_ISO = '2026-12-10T09:00:00+08:00';
-const DEFAULT_EVENT_END_ISO = '2026-12-10T12:00:00+08:00';
 
 function parseStrictIntField(raw: string, label: string): number {
   const trimmed = raw.trim();
@@ -379,11 +360,12 @@ function EventFormView({
   const [status, setStatus] = useState<EventStatus>(
     initialEvent?.status ?? 'published'
   );
+  const [defaultWindow] = useState(() => defaultEventWindow(Date.now()));
   const [startsAt, setStartsAt] = useState(
-    initialEvent?.starts_at ?? DEFAULT_EVENT_START_ISO
+    initialEvent?.starts_at ?? defaultWindow.startsAt
   );
   const [endsAt, setEndsAt] = useState(
-    initialEvent?.ends_at ?? DEFAULT_EVENT_END_ISO
+    initialEvent?.ends_at ?? defaultWindow.endsAt
   );
   const [openPicker, setOpenPicker] = useState<{
     field: EventDateField;
@@ -453,7 +435,7 @@ function EventFormView({
     const wall =
       parseManilaWallClock(field === 'starts' ? startsAt : endsAt) ??
       parseManilaWallClock(
-        field === 'starts' ? DEFAULT_EVENT_START_ISO : DEFAULT_EVENT_END_ISO
+        field === 'starts' ? defaultWindow.startsAt : defaultWindow.endsAt
       );
     if (!wall) return 540;
     return wall.hours * 60 + wall.minutes;
@@ -463,25 +445,10 @@ function EventFormView({
     field: EventDateField,
     totalMinutes: number
   ) => {
-    const base =
-      parseManilaWallClock(field === 'starts' ? startsAt : endsAt) ??
-      parseManilaWallClock(
-        field === 'starts' ? DEFAULT_EVENT_START_ISO : DEFAULT_EVENT_END_ISO
-      );
-    if (!base) {
-      setOpenPicker(null);
-      return;
-    }
-    const normalized = ((Math.round(totalMinutes) % 1440) + 1440) % 1440;
-    const nextIso = toManilaIso({
-      ...base,
-      hours: Math.floor(normalized / 60),
-      minutes: normalized % 60,
-    });
-    if (field === 'starts') {
-      setStartsAt(nextIso);
-    } else {
-      setEndsAt(nextIso);
+    const next = applyEventTimeOfDay(field, totalMinutes, startsAt, endsAt);
+    if (next) {
+      setStartsAt(next.startsAt);
+      setEndsAt(next.endsAt);
     }
     setOpenPicker(null);
   };
@@ -494,30 +461,38 @@ function EventFormView({
     const base =
       parseManilaWallClock(field === 'starts' ? startsAt : endsAt) ??
       parseManilaWallClock(
-        field === 'starts' ? DEFAULT_EVENT_START_ISO : DEFAULT_EVENT_END_ISO
+        field === 'starts' ? defaultWindow.startsAt : defaultWindow.endsAt
       );
     const pickedWall = parseManilaWallClock(picked.toISOString());
     if (!base || !pickedWall) {
       return;
     }
-    const merged: ManilaWallClock =
-      part === 'date'
-        ? {
-            ...base,
-            year: pickedWall.year,
-            month: pickedWall.month,
-            day: pickedWall.day,
-          }
-        : {
-            ...base,
-            hours: pickedWall.hours,
-            minutes: pickedWall.minutes,
-          };
-    const nextIso = toManilaIso(merged);
-    if (field === 'starts') {
-      setStartsAt(nextIso);
+    if (part === 'time') {
+      const next = applyEventTimeOfDay(
+        field,
+        pickedWall.hours * 60 + pickedWall.minutes,
+        startsAt,
+        endsAt
+      );
+      if (next) {
+        setStartsAt(next.startsAt);
+        setEndsAt(next.endsAt);
+      }
     } else {
-      setEndsAt(nextIso);
+      const nextIso = toManilaIso({
+        ...base,
+        year: pickedWall.year,
+        month: pickedWall.month,
+        day: pickedWall.day,
+      });
+      if (field === 'starts') {
+        // Move the end with the start so the duration (and any
+        // midnight crossing) is preserved on the new date.
+        setEndsAt(shiftEndWithStart(startsAt, endsAt, nextIso));
+        setStartsAt(nextIso);
+      } else {
+        setEndsAt(nextIso);
+      }
     }
     if (Platform.OS === 'android') {
       setOpenPicker(null);
@@ -1225,8 +1200,19 @@ export function EventsAndAttendanceView({
   detailPendingCount = 0,
   onFinalizeAutoCheckout,
   evaluationForms,
+  eventArchive,
 }: EventsAndAttendanceViewProps) {
   const { colors, isDark } = useAppPreferences();
+  const [showArchived, setShowArchived] = useState(false);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const viewMountedRef = useRef(true);
+  useEffect(() => {
+    viewMountedRef.current = true;
+    return () => {
+      viewMountedRef.current = false;
+    };
+  }, []);
   const accentColor = isDark ? colors.circuitBlue : colors.heroBlue;
   const primaryActionBg = isDark ? colors.circuitBlue : colors.heroBlue;
   const primaryActionPressedBg = isDark
@@ -1919,6 +1905,34 @@ export function EventsAndAttendanceView({
                 </View>
               ) : null}
 
+              {canManage && eventArchive ? (
+                <EventArchiveActions
+                  event={event}
+                  actor={actor}
+                  binding={eventArchive}
+                  disabled={mutating}
+                  onArchived={() => {
+                    const current = viewRef.current;
+                    if (
+                      viewMountedRef.current &&
+                      current.kind === 'detail' &&
+                      current.eventId === event.id
+                    ) {
+                      onNavigate({ kind: 'list' });
+                    }
+                  }}
+                />
+              ) : null}
+              {canManage && eventArchive?.errorMessage ? (
+                <Text
+                  style={[styles.warningText, { color: colors.absentCrimson }]}
+                  accessibilityRole="alert"
+                  testID="event-archive-error"
+                >
+                  {eventArchive.errorMessage}
+                </Text>
+              ) : null}
+
               {canManage && evaluationForms ? (
                 <View style={styles.manageActionRow}>
                   <Pressable
@@ -2224,27 +2238,39 @@ export function EventsAndAttendanceView({
       style={{ backgroundColor: colors.crestCanvas }}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
-      refreshControl={buildRefreshControl(refreshing, onRefresh)}
+      refreshControl={
+        showArchived && eventArchive
+          ? buildRefreshControl(eventArchive.loading, () => {
+              void eventArchive.onRefresh();
+            })
+          : buildRefreshControl(refreshing, onRefresh)
+      }
       testID="events-list-view"
     >
       <View style={styles.innerColumn}>
         <View style={styles.filterGroup}>
-          <SegmentedControl
-            value={modalityFilter}
-            onChange={setModalityFilter}
-            options={MODALITY_FILTERS.map((f) => ({
-              id: f.id,
-              label: f.label,
-              testID: `events-filter-${f.id}`,
-            }))}
-          />
-          <SearchField
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="Search events or host orgs..."
-            testID="events-search-input"
-          />
+          {!showArchived ? (
+            <>
+              <SegmentedControl
+                value={modalityFilter}
+                onChange={setModalityFilter}
+                options={MODALITY_FILTERS.map((f) => ({
+                  id: f.id,
+                  label: f.label,
+                  testID: `events-filter-${f.id}`,
+                }))}
+              />
+              <SearchField
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder="Search events or host orgs..."
+                testID="events-search-input"
+              />
+            </>
+          ) : null}
           <View style={styles.quickFilterRow}>
+            {!showArchived ? (
+            <>
             <Pressable
               style={({ pressed }) => [
                 styles.quickChip,
@@ -2313,6 +2339,52 @@ export function EventsAndAttendanceView({
                 Registered
               </Text>
             </Pressable>
+            </>
+            ) : null}
+            {eventArchive ? (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.quickChip,
+                  {
+                    backgroundColor: colors.paperWhite,
+                    borderColor: colors.crestRuleStrong,
+                  },
+                  showArchived && [
+                    styles.quickChipActive,
+                    {
+                      backgroundColor: colors.circuitTint,
+                      borderColor: colors.circuitBorder,
+                    },
+                  ],
+                  pressed && styles.pressed,
+                ]}
+                onPress={() => {
+                  const next = !showArchived;
+                  setShowArchived(next);
+                  if (next) {
+                    void eventArchive.onRefresh();
+                  }
+                }}
+                hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
+                accessibilityRole="button"
+                accessibilityLabel="Show archived events and announcements"
+                accessibilityState={{ selected: showArchived }}
+                testID="events-filter-archived"
+              >
+                <Text
+                  style={[
+                    styles.quickChipText,
+                    { color: colors.inkSecondary },
+                    showArchived && [
+                      styles.quickChipTextActive,
+                      { color: accentColor },
+                    ],
+                  ]}
+                >
+                  Archived
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
           {canCreateEvents ? (
             <AnimatedPressable
@@ -2366,7 +2438,13 @@ export function EventsAndAttendanceView({
           />
         ) : null}
 
-        {loading && events.length === 0 ? (
+        {showArchived && eventArchive ? (
+          <ArchivedItemsPanel
+            actor={actor}
+            organizations={organizations}
+            binding={eventArchive}
+          />
+        ) : loading && events.length === 0 ? (
           <View style={styles.eventCardsStack} testID="events-loading">
             <SkeletonCard label="Loading events" />
             <SkeletonCard label="Loading events" />
