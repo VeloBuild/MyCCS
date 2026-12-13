@@ -1240,10 +1240,11 @@ export function useEventsAndAttendance({
           setLastSyncSummary(summary);
           setScannerPendingCount(summary.remainingPendingCount);
           if (mode === 'auto') {
-            setScannerError((cur) =>
-              cur !== null && cur === syncErrorMessageRef.current ? null : cur
-            );
+            const ownedSyncError = syncErrorMessageRef.current;
             syncErrorMessageRef.current = null;
+            setScannerError((cur) =>
+              cur !== null && cur === ownedSyncError ? null : cur
+            );
           }
         }
         {
