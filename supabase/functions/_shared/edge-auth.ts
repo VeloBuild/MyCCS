@@ -117,7 +117,12 @@ export function resolveSupabaseRuntimeEnv(
   const publishableKey =
     readEnv('SUPABASE_PUBLISHABLE_KEY')?.trim() ||
     readEnv('SUPABASE_ANON_KEY')?.trim() ||
-    serviceRoleKey;
+    '';
+
+  if (!publishableKey) {
+    return null;
+  }
+
   const expectedJwtIssuer = readEnv('SUPABASE_JWT_ISSUER')?.trim() || undefined;
   const configuredPublicUrl = readEnv('SUPABASE_PUBLIC_URL')?.trim() || undefined;
   const publicStorageBaseUrl = resolvePublicStorageBaseUrl(

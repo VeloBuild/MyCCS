@@ -150,6 +150,26 @@ function mapWebAdminStatusError(raw: string): string | null {
   return null;
 }
 
+function logSanitizedWebAdminError(err: unknown): void {
+  if (typeof process === 'undefined') {
+    return;
+  }
+  const nodeEnv = process.env?.NODE_ENV;
+  if (nodeEnv === undefined || nodeEnv === 'production' || nodeEnv === 'test') {
+    return;
+  }
+  const record =
+    typeof err === 'object' && err !== null
+      ? (err as Record<string, unknown>)
+      : {};
+  const status = record.status;
+  console.warn('[MyCCS:WebAdmin]', {
+    name: err instanceof Error ? err.name : typeof record.name === 'string' ? record.name : '',
+    code: typeof record.code === 'string' ? record.code : '',
+    status: typeof status === 'number' || typeof status === 'string' ? status : '',
+  });
+}
+
 export function formatWebAdminError(err: unknown, fallback: string): string {
   if (err instanceof z.ZodError) {
     return err.issues[0]?.message ?? fallback;
@@ -168,9 +188,7 @@ export function formatWebAdminError(err: unknown, fallback: string): string {
     WEB_ADMIN_RUNTIME_ERROR_REGEX.test(trimmed) ||
     WEB_ADMIN_STACK_TRACE_REGEX.test(trimmed)
   ) {
-    if (typeof process === 'undefined' || process.env?.NODE_ENV !== 'test') {
-      console.warn('[MyCCS:WebAdmin]', err);
-    }
+    logSanitizedWebAdminError(err);
     if (WEB_ADMIN_NETWORK_REGEX.test(trimmed)) {
       return 'Unable to connect right now. Check your internet connection and try again.';
     }
@@ -204,7 +222,7 @@ export function formatWebAdminError(err: unknown, fallback: string): string {
     }
   }
 
-  return trimmed;
+  return fallback;
 }
 
 export type AdminAccessEvaluation =
