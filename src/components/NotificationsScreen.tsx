@@ -1,5 +1,6 @@
-import { Fragment, useMemo, useState, type ReactNode } from 'react';
+import { memo, useCallback, useMemo, useState, type ReactNode } from 'react';
 import {
+  FlatList,
   ScrollView,
   StyleSheet,
   Text,
@@ -104,7 +105,7 @@ function resolvePalette(
       accent: c('circuitBlue', CCS_CREST_COLORS.scannerBeam),
       accentSoft: c('circuitTint', 'rgba(56, 189, 248, 0.16)'),
       accentBorder: c('circuitBorder', 'rgba(56, 189, 248, 0.42)'),
-      accentOnSolid: '#081E38',
+      accentOnSolid: c('onPrimaryAction', '#081E38'),
       goldInk: CCS_CREST_COLORS.scannerGoldText,
       goldSoft: CCS_CREST_COLORS.scannerGoldBg,
       goldBorder: CCS_CREST_COLORS.scannerGoldBorder,
@@ -220,6 +221,123 @@ function getEmptyStateCopy(filter: NotificationFilterId): {
   }
 }
 
+// Virtualization tuning: the hub inbox rarely exceeds one screen at a time;
+// render the first batch up front and let the rest mount while scrolling.
+const LIST_INITIAL_NUM_TO_RENDER = 12;
+
+interface NotificationRowProps {
+  item: Notification;
+  palette: ResolvedPalette;
+  onOpenNotification: (notification: Notification) => Promise<void> | void;
+  renderNotificationWrapper?: (
+    notification: Notification,
+    children: ReactNode
+  ) => ReactNode;
+}
+
+const NotificationRow = memo(function NotificationRow({
+  item,
+  palette,
+  onOpenNotification,
+  renderNotificationWrapper,
+}: NotificationRowProps) {
+  const isUnread = item.read_at === null;
+  const typePill = getTypePillColors(item.type, palette);
+  const formattedTimestamp = formatManilaDate(item.created_at);
+  const parsedDeepLink = parseNotificationDeepLink(item.deep_link);
+  const deepLinkLabel =
+    parsedDeepLink === null
+      ? null
+      : parsedDeepLink.tab === 'orgs' ||
+          item.type === 'org_application' ||
+          item.deep_link.toLowerCase().startsWith('myccs://orgs/')
+        ? 'Open Organization'
+        : 'Open My Keys';
+  const handleOpen = useCallback(
+    () => void onOpenNotification(item),
+    [onOpenNotification, item]
+  );
+
+  const card = (
+    <AnimatedPressable
+      onPress={handleOpen}
+      scaleTo={0.985}
+      accessibilityRole="button"
+      accessibilityLabel={`${isUnread ? 'Unread' : 'Read'} ${formatNotificationTypeLabel(item.type)} notification: ${item.title}. ${formattedTimestamp}`}
+      testID={`notification-item-${item.id}`}
+      style={({ pressed }) => [
+        styles.itemCard,
+        {
+          backgroundColor: isUnread ? palette.surfaceUnread : palette.surface,
+          borderColor: isUnread ? palette.ruleUnread : palette.rule,
+        },
+        pressed && styles.pressed,
+      ]}
+    >
+      <View style={styles.cardTopRow}>
+        <View style={styles.cardTopLeft}>
+          {isUnread ? (
+            <View
+              style={[styles.unreadDot, { backgroundColor: palette.accent }]}
+              testID={`notification-unread-dot-${item.id}`}
+            />
+          ) : null}
+          <View
+            style={[
+              styles.typePill,
+              {
+                backgroundColor: typePill.bg,
+                borderColor: typePill.border,
+              },
+            ]}
+          >
+            <Text style={[styles.typePillText, { color: typePill.text }]}>
+              {formatNotificationTypeLabel(item.type)}
+            </Text>
+          </View>
+        </View>
+
+        <Text style={[styles.timestampText, { color: palette.inkMuted }]}>
+          {formattedTimestamp}
+        </Text>
+      </View>
+
+      <Text
+        style={[
+          styles.itemTitle,
+          { color: palette.inkPrimary },
+          isUnread && styles.itemTitleUnread,
+        ]}
+      >
+        {item.title}
+      </Text>
+
+      <Text style={[styles.itemBody, { color: palette.inkSecondary }]}>
+        {item.body}
+      </Text>
+
+      {deepLinkLabel ? (
+        <View style={styles.cardFooterRow}>
+          <Text style={[styles.actionLinkText, { color: palette.accent }]}>
+            {deepLinkLabel}
+          </Text>
+          <ChevronIcon size={14} color={palette.accent} />
+        </View>
+      ) : null}
+    </AnimatedPressable>
+  );
+
+  if (renderNotificationWrapper) {
+    return renderNotificationWrapper(item, card);
+  }
+
+  return card;
+});
+
+const NotificationItemSeparator = memo(function NotificationItemSeparator() {
+  return <View style={styles.cardItemGap} />;
+});
+
 export function NotificationsScreen({
   notifications,
   loading = false,
@@ -276,6 +394,54 @@ export function NotificationsScreen({
   };
 
   const emptyCopy = getEmptyStateCopy(activeFilter);
+
+  const listEmpty = useMemo(() => {
+    if (loading && notifications.length === 0) {
+      return (
+        <View style={styles.cardStack} testID="notifications-loading">
+          <SkeletonCard label="Loading notifications" />
+          <SkeletonCard label="Loading notifications" />
+        </View>
+      );
+    }
+    return (
+      <View
+        style={[
+          styles.stateCard,
+          {
+            backgroundColor: palette.surface,
+            borderColor: palette.rule,
+          },
+        ]}
+        testID="notifications-empty"
+      >
+        <View
+          style={[styles.emptyIconCircle, { backgroundColor: palette.accentSoft }]}
+          accessibilityElementsHidden
+        >
+          <BellIcon size={22} color={palette.accent} />
+        </View>
+        <Text style={[styles.emptyTitle, { color: palette.inkPrimary }]}>
+          {emptyCopy.title}
+        </Text>
+        <Text style={[styles.mutedText, { color: palette.inkMuted }]}>
+          {emptyCopy.body}
+        </Text>
+      </View>
+    );
+  }, [loading, notifications.length, palette, emptyCopy]);
+
+  const renderNotification = useCallback(
+    ({ item }: { item: Notification }) => (
+      <NotificationRow
+        item={item}
+        palette={palette}
+        onOpenNotification={onOpenNotification}
+        renderNotificationWrapper={renderNotificationWrapper}
+      />
+    ),
+    [palette, onOpenNotification, renderNotificationWrapper]
+  );
 
   return (
     <View
@@ -422,196 +588,48 @@ export function NotificationsScreen({
         </ScrollView>
       </View>
 
-      <ScrollView
-        style={styles.listScroll}
-        contentContainerStyle={styles.listContent}
-        refreshControl={buildRefreshControl(refreshing, onRefresh, effectiveIsDark)}
-        testID="notifications-scroll-view"
-      >
-        <View style={styles.innerColumn}>
-          {errorMessage ? (
-            <View
-              style={[
-                styles.errorBanner,
-                {
-                  backgroundColor: palette.crimsonSoft,
-                  borderColor: palette.crimsonBorder,
-                },
-              ]}
-              accessibilityRole="alert"
-              accessibilityLiveRegion="polite"
-              testID="notifications-error-banner"
-            >
-              <Text
-                style={[styles.errorBannerText, { color: palette.crimsonInk }]}
-              >
-                {errorMessage}
-              </Text>
-            </View>
-          ) : null}
-
-          <View style={styles.cardStack} testID="notifications-list">
-            {loading && notifications.length === 0 ? (
-              <View style={styles.cardStack} testID="notifications-loading">
-                <SkeletonCard label="Loading notifications" />
-                <SkeletonCard label="Loading notifications" />
-              </View>
-            ) : filteredNotifications.length === 0 ? (
+      <View style={styles.listShell} testID="notifications-list">
+        <FlatList
+          data={filteredNotifications}
+          keyExtractor={(item) => item.id}
+          renderItem={renderNotification}
+          ItemSeparatorComponent={NotificationItemSeparator}
+          ListEmptyComponent={listEmpty}
+          ListHeaderComponent={
+            errorMessage ? (
               <View
                 style={[
-                  styles.stateCard,
+                  styles.errorBanner,
+                  styles.errorBannerGap,
                   {
-                    backgroundColor: palette.surface,
-                    borderColor: palette.rule,
+                    backgroundColor: palette.crimsonSoft,
+                    borderColor: palette.crimsonBorder,
                   },
                 ]}
-                testID="notifications-empty"
+                accessibilityRole="alert"
+                accessibilityLiveRegion="polite"
+                testID="notifications-error-banner"
               >
-                <View
-                  style={[
-                    styles.emptyIconCircle,
-                    { backgroundColor: palette.accentSoft },
-                  ]}
-                  accessibilityElementsHidden
-                >
-                  <BellIcon size={22} color={palette.accent} />
-                </View>
                 <Text
-                  style={[styles.emptyTitle, { color: palette.inkPrimary }]}
+                  style={[styles.errorBannerText, { color: palette.crimsonInk }]}
                 >
-                  {emptyCopy.title}
-                </Text>
-                <Text style={[styles.mutedText, { color: palette.inkMuted }]}>
-                  {emptyCopy.body}
+                  {errorMessage}
                 </Text>
               </View>
-            ) : (
-              filteredNotifications.map((item) => {
-                const isUnread = item.read_at === null;
-                const typePill = getTypePillColors(item.type, palette);
-                const formattedTimestamp = formatManilaDate(item.created_at);
-                const parsedDeepLink = parseNotificationDeepLink(
-                  item.deep_link
-                );
-                const deepLinkLabel =
-                  parsedDeepLink === null
-                    ? null
-                    : parsedDeepLink.tab === 'orgs' ||
-                        item.type === 'org_application' ||
-                        item.deep_link.toLowerCase().startsWith('myccs://orgs/')
-                      ? 'Open Organization'
-                      : 'Open My Keys';
-
-                const card = (
-                  <AnimatedPressable
-                    onPress={() => void onOpenNotification(item)}
-                    scaleTo={0.985}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${isUnread ? 'Unread' : 'Read'} ${formatNotificationTypeLabel(item.type)} notification: ${item.title}. ${formattedTimestamp}`}
-                    testID={`notification-item-${item.id}`}
-                    style={({ pressed }) => [
-                      styles.itemCard,
-                      {
-                        backgroundColor: isUnread
-                          ? palette.surfaceUnread
-                          : palette.surface,
-                        borderColor: isUnread
-                          ? palette.ruleUnread
-                          : palette.rule,
-                      },
-                      pressed && styles.pressed,
-                    ]}
-                  >
-                    <View style={styles.cardTopRow}>
-                      <View style={styles.cardTopLeft}>
-                        {isUnread ? (
-                          <View
-                            style={[
-                              styles.unreadDot,
-                              { backgroundColor: palette.accent },
-                            ]}
-                            testID={`notification-unread-dot-${item.id}`}
-                          />
-                        ) : null}
-                        <View
-                          style={[
-                            styles.typePill,
-                            {
-                              backgroundColor: typePill.bg,
-                              borderColor: typePill.border,
-                            },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.typePillText,
-                              { color: typePill.text },
-                            ]}
-                          >
-                            {formatNotificationTypeLabel(item.type)}
-                          </Text>
-                        </View>
-                      </View>
-
-                      <Text
-                        style={[
-                          styles.timestampText,
-                          { color: palette.inkMuted },
-                        ]}
-                      >
-                        {formattedTimestamp}
-                      </Text>
-                    </View>
-
-                    <Text
-                      style={[
-                        styles.itemTitle,
-                        { color: palette.inkPrimary },
-                        isUnread && styles.itemTitleUnread,
-                      ]}
-                    >
-                      {item.title}
-                    </Text>
-
-                    <Text
-                      style={[
-                        styles.itemBody,
-                        { color: palette.inkSecondary },
-                      ]}
-                    >
-                      {item.body}
-                    </Text>
-
-                    {deepLinkLabel ? (
-                      <View style={styles.cardFooterRow}>
-                        <Text
-                          style={[
-                            styles.actionLinkText,
-                            { color: palette.accent },
-                          ]}
-                        >
-                          {deepLinkLabel}
-                        </Text>
-                        <ChevronIcon size={14} color={palette.accent} />
-                      </View>
-                    ) : null}
-                  </AnimatedPressable>
-                );
-
-                if (renderNotificationWrapper) {
-                  return (
-                    <Fragment key={item.id}>
-                      {renderNotificationWrapper(item, card)}
-                    </Fragment>
-                  );
-                }
-
-                return <Fragment key={item.id}>{card}</Fragment>;
-              })
-            )}
-          </View>
-        </View>
-      </ScrollView>
+            ) : undefined
+          }
+          contentContainerStyle={[styles.listContent, styles.listColumn]}
+          refreshControl={buildRefreshControl(
+            refreshing,
+            onRefresh,
+            effectiveIsDark
+          )}
+          removeClippedSubviews
+          initialNumToRender={LIST_INITIAL_NUM_TO_RENDER}
+          style={styles.listScroll}
+          testID="notifications-scroll-view"
+        />
+      </View>
     </View>
   );
 }
@@ -708,11 +726,19 @@ const styles = StyleSheet.create({
     paddingTop: CCS_CREST_SPACING.lg,
     paddingBottom: CCS_CREST_SAFE_AREA.bottom + CCS_CREST_SIZES.floatingNavClearance,
   },
-  innerColumn: {
+  listShell: {
+    flex: 1,
+  },
+  listColumn: {
     width: '100%',
     maxWidth: CCS_CREST_SIZES.maxContentWidth,
     alignSelf: 'center',
-    gap: CCS_CREST_SPACING.md,
+  },
+  errorBannerGap: {
+    marginBottom: CCS_CREST_SPACING.md,
+  },
+  cardItemGap: {
+    height: CCS_CREST_SPACING.md,
   },
   errorBanner: {
     borderRadius: CCS_CREST_RADII.md,

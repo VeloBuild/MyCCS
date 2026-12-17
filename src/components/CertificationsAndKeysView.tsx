@@ -134,15 +134,13 @@ export function CertificationsAndKeysView({
   );
   const viewedTriggeredRef = useRef<Set<string>>(new Set());
 
-  const accentColor = isDark ? colors.circuitBlue : colors.heroBlue;
-  const primaryActionBg = isDark ? colors.circuitBlue : colors.heroBlue;
-  const primaryActionPressedBg = isDark
-    ? colors.circuitBlueDeep
-    : colors.heroBlueDeep;
-  const primaryActionInk = isDark ? '#081426' : CCS_CREST_COLORS.paperWhite;
+  const accentColor = colors.primaryActionBg;
+  const primaryActionBg = colors.primaryActionBg;
+  const primaryActionPressedBg = colors.primaryActionBgPressed;
+  const primaryActionInk = colors.onPrimaryAction;
   const cardSurfaceStyle = {
-    backgroundColor: colors.paperWhite,
-    borderColor: colors.crestRule,
+    backgroundColor: colors.cardSurface,
+    borderColor: colors.cardSurfaceBorder,
   };
   const errorBannerThemeStyle = {
     backgroundColor: colors.absentCrimsonSoft,
