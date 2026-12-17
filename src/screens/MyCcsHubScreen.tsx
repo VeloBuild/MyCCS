@@ -2127,9 +2127,7 @@ export function MyCcsHubScreen({
     }
   };
 
-  const isScannerDarkMode =
-    route.tab === 'events' && route.view.kind === 'scanner';
-  const effectiveDarkChrome = isScannerDarkMode || isDark;
+  const effectiveDarkChrome = isDark;
   const firstName = getFirstName(profile.fullName);
   const userInitial = getInitial(profile.fullName);
   const activeHeaderTitle =
@@ -2146,7 +2144,6 @@ export function MyCcsHubScreen({
     route.view.kind === 'detail' &&
     Boolean(findOrganizationById(organizations, route.view.orgId));
   const statusBarStyle =
-    isScannerDarkMode ||
     isOrgDetail ||
     (route.tab === 'identity' && !isOverlayOpen) ||
     isDark
@@ -2166,26 +2163,13 @@ export function MyCcsHubScreen({
       style={[
         styles.screen,
         { backgroundColor: colors.crestCanvas },
-        isScannerDarkMode && [styles.screenDark, { paddingTop: safeInsets.top }],
         isOverlayOpen && { paddingTop: safeInsets.top },
         { paddingLeft: safeInsets.left, paddingRight: safeInsets.right },
       ]}
       testID="myccs-hub-screen"
     >
       <StatusBar style={statusBarStyle} />
-      {isScannerDarkMode ? (
-        <View style={styles.topBarDark}>
-          <View style={styles.brandRow}>
-            <CcsCrestMark size={34} tone="onDark" />
-            <View>
-              <Text style={styles.brandTitleDark}>MyCCS</Text>
-              <Text style={styles.sectionSubtitleDark}>
-                {activeHeaderTitle}
-              </Text>
-            </View>
-          </View>
-        </View>
-      ) : isOverlayOpen || isOrgDetail || route.tab === 'identity' ? null : (
+      {isOverlayOpen || isOrgDetail || route.tab === 'identity' ? null : (
         <View
           style={[
             styles.editorialTopBar,

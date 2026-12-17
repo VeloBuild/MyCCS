@@ -233,7 +233,7 @@ const styles = StyleSheet.create({
     maxWidth: 420,
     minHeight: 62,
     borderRadius: M3_SHAPE.full,
-    borderWidth: 0,
+    borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     padding: 6,
