@@ -178,6 +178,21 @@ export function formatManilaDate(iso: string): string {
   return new Date(parsedMs + MANILA_OFFSET_MS).toISOString().slice(0, 10);
 }
 
+const MANILA_MONTH_ABBRS = [
+  'Jan.',
+  'Feb.',
+  'Mar.',
+  'Apr.',
+  'May',
+  'Jun.',
+  'Jul.',
+  'Aug.',
+  'Sep.',
+  'Oct.',
+  'Nov.',
+  'Dec.',
+] as const;
+
 export function formatManilaDateTime(iso: string): string {
   const parsedMs = Date.parse(iso);
   if (Number.isNaN(parsedMs)) {
@@ -185,6 +200,22 @@ export function formatManilaDateTime(iso: string): string {
   }
   const manila = new Date(parsedMs + MANILA_OFFSET_MS).toISOString();
   return `${manila.slice(0, 10)} ${manila.slice(11, 16)} PHT`;
+}
+
+export function formatManilaHumanDateTime(iso: string): string {
+  const parsedMs = Date.parse(iso);
+  if (Number.isNaN(parsedMs)) {
+    return iso;
+  }
+  const shifted = new Date(parsedMs + MANILA_OFFSET_MS);
+  const month = MANILA_MONTH_ABBRS[shifted.getUTCMonth()] ?? 'Jan.';
+  const day = shifted.getUTCDate();
+  const year = shifted.getUTCFullYear();
+  const hours24 = shifted.getUTCHours();
+  const hour12 = hours24 % 12 || 12;
+  const mins = String(shifted.getUTCMinutes()).padStart(2, '0');
+  const period = hours24 >= 12 ? 'PM' : 'AM';
+  return `${month} ${day}, ${year} at ${hour12}:${mins} ${period}`;
 }
 
 function compareAnnouncementsNewestFirst(a: Announcement, b: Announcement): number {

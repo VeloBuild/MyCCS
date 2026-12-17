@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AppState, Linking, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { AnimatedPressable } from './MotionPrimitives';
+import { useAppPreferences } from '../theme/appPreferences';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_RADII,
@@ -21,6 +22,9 @@ export interface QrCameraSlotProps {
  * is never silently dropped while a previous scan is processing.
  */
 export function QrCameraSlot({ onScanned, busy = false }: QrCameraSlotProps) {
+  const { colors, isDark } = useAppPreferences();
+  const primaryActionBg = isDark ? colors.circuitBlue : colors.heroBlue;
+  const primaryActionInk = isDark ? '#081426' : CCS_CREST_COLORS.paperWhite;
   const [permission, requestPermission, getPermission] =
     useCameraPermissions();
   const [paused, setPaused] = useState(false);
@@ -47,7 +51,10 @@ export function QrCameraSlot({ onScanned, busy = false }: QrCameraSlotProps) {
 
   if (!permission) {
     return (
-      <Text style={styles.muted} testID="qr-camera-loading">
+      <Text
+        style={[styles.muted, { color: colors.inkSecondary }]}
+        testID="qr-camera-loading"
+      >
         Checking camera access...
       </Text>
     );
@@ -57,13 +64,13 @@ export function QrCameraSlot({ onScanned, busy = false }: QrCameraSlotProps) {
     const canAsk = permission.canAskAgain;
     return (
       <View style={styles.box} testID="qr-camera-permission">
-        <Text style={styles.muted}>
+        <Text style={[styles.muted, { color: colors.inkSecondary }]}>
           {canAsk
             ? 'Camera access is needed to scan student QR passes. Nothing is recorded or saved.'
             : 'Camera access is blocked. Enable it in system settings to scan QR passes.'}
         </Text>
         <AnimatedPressable
-          style={styles.button}
+          style={[styles.button, { backgroundColor: primaryActionBg }]}
           onPress={() =>
             canAsk ? void requestPermission() : void Linking.openSettings()
           }
@@ -71,7 +78,7 @@ export function QrCameraSlot({ onScanned, busy = false }: QrCameraSlotProps) {
           accessibilityLabel={canAsk ? 'Allow camera' : 'Open settings'}
           testID="qr-camera-allow-button"
         >
-          <Text style={styles.buttonText}>
+          <Text style={[styles.buttonText, { color: primaryActionInk }]}>
             {canAsk ? 'Allow Camera' : 'Open Settings'}
           </Text>
         </AnimatedPressable>
@@ -91,7 +98,7 @@ export function QrCameraSlot({ onScanned, busy = false }: QrCameraSlotProps) {
       </View>
       {paused ? (
         <AnimatedPressable
-          style={styles.button}
+          style={[styles.button, { backgroundColor: primaryActionBg }]}
           onPress={() => setPaused(false)}
           disabled={busy}
           accessibilityState={{ disabled: busy }}
@@ -99,7 +106,9 @@ export function QrCameraSlot({ onScanned, busy = false }: QrCameraSlotProps) {
           accessibilityLabel="Scan next QR"
           testID="qr-camera-rearm-button"
         >
-          <Text style={styles.buttonText}>Scan Next</Text>
+          <Text style={[styles.buttonText, { color: primaryActionInk }]}>
+            Scan Next
+          </Text>
         </AnimatedPressable>
       ) : null}
     </View>
