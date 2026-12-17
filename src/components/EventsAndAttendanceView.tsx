@@ -427,8 +427,15 @@ function EventFormView({
 
   const pickerValueFor = (field: EventDateField): Date => {
     const iso = field === 'starts' ? startsAt : endsAt;
-    const ms = Date.parse(iso);
-    return new Date(Number.isFinite(ms) ? ms : Date.now());
+    const wall =
+      parseManilaWallClock(iso) ??
+      parseManilaWallClock(
+        field === 'starts' ? defaultWindow.startsAt : defaultWindow.endsAt
+      );
+    if (!wall) {
+      return new Date();
+    }
+    return new Date(wall.year, wall.month, wall.day, 12, 0, 0);
   };
 
   const timeMinutesFor = (field: EventDateField): number => {
@@ -463,14 +470,13 @@ function EventFormView({
       parseManilaWallClock(
         field === 'starts' ? defaultWindow.startsAt : defaultWindow.endsAt
       );
-    const pickedWall = parseManilaWallClock(picked.toISOString());
-    if (!base || !pickedWall) {
+    if (!base || Number.isNaN(picked.getTime())) {
       return;
     }
     if (part === 'time') {
       const next = applyEventTimeOfDay(
         field,
-        pickedWall.hours * 60 + pickedWall.minutes,
+        picked.getHours() * 60 + picked.getMinutes(),
         startsAt,
         endsAt
       );
@@ -481,9 +487,9 @@ function EventFormView({
     } else {
       const nextIso = toManilaIso({
         ...base,
-        year: pickedWall.year,
-        month: pickedWall.month,
-        day: pickedWall.day,
+        year: picked.getFullYear(),
+        month: picked.getMonth(),
+        day: picked.getDate(),
       });
       if (field === 'starts') {
         // Move the end with the start so the duration (and any

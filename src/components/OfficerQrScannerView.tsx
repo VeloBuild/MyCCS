@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import {
   Animated,
   Easing,
@@ -10,6 +10,7 @@ import {
 import { BackIcon, RefreshIcon } from './AppIcons';
 import { AnimatedPressable } from './MotionPrimitives';
 import { buildRefreshControl } from './UiPrimitives';
+import { formatManilaHumanDateTime } from '../../shared/dept-org';
 import type { VisibleEvent } from '../../shared/events';
 import type {
   CachedEventAttendanceConfig,
@@ -21,6 +22,10 @@ import type {
   ScanStudentQrOfflineResult,
 } from '../services/offlineAttendanceSync';
 import type { AutoSyncStatus } from '../hooks/useEventsAndAttendance';
+import {
+  useAppPreferences,
+  type CcsCrestPalette,
+} from '../theme/appPreferences';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
@@ -66,7 +71,10 @@ interface FeedbackAppearance {
   subline: string | null;
 }
 
-function describeDecision(decision: OfflineScanDecision): FeedbackAppearance {
+function describeDecision(
+  decision: OfflineScanDecision,
+  styles: ScannerStyles
+): FeedbackAppearance {
   switch (decision.outcome) {
     case 'accepted_check_in': {
       const isLateOrAbsent = decision.status !== 'present';
@@ -83,8 +91,8 @@ function describeDecision(decision: OfflineScanDecision): FeedbackAppearance {
             : (decision.displayName ??
               'Unverified offline — will verify on sync'),
         subline: decision.verifiedOffline
-          ? `Adjusted time: ${decision.adjustedScannedAt}`
-          : `Unverified offline — will verify on sync (${decision.adjustedScannedAt})`,
+          ? `Adjusted Time: ${formatManilaHumanDateTime(decision.adjustedScannedAt)}`
+          : `Unverified offline — will verify on sync (${formatManilaHumanDateTime(decision.adjustedScannedAt)})`,
       };
     }
     case 'accepted_check_out':
@@ -99,8 +107,8 @@ function describeDecision(decision: OfflineScanDecision): FeedbackAppearance {
             : (decision.displayName ??
               'Unverified offline — will verify on sync'),
         subline: decision.verifiedOffline
-          ? `Adjusted time: ${decision.adjustedScannedAt}`
-          : `Unverified offline — will verify on sync (${decision.adjustedScannedAt})`,
+          ? `Adjusted Time: ${formatManilaHumanDateTime(decision.adjustedScannedAt)}`
+          : `Unverified offline — will verify on sync (${formatManilaHumanDateTime(decision.adjustedScannedAt)})`,
       };
     case 'cooldown_suppressed':
       return {
@@ -109,7 +117,7 @@ function describeDecision(decision: OfflineScanDecision): FeedbackAppearance {
         badgeTextStyle: styles.goldBadgeText,
         badgeLabel: `COOLDOWN ACTIVE — wait ${decision.retryAfterSecs}s`,
         headline: decision.displayName ?? decision.profileId,
-        subline: `Last accepted: ${decision.lastAcceptedAt}`,
+        subline: `Last accepted: ${formatManilaHumanDateTime(decision.lastAcceptedAt)}`,
       };
     case 'rejected_tampered':
     case 'rejected_format':
@@ -156,6 +164,9 @@ export function OfficerQrScannerView({
   onSyncPending,
   renderCameraSlot,
 }: OfficerQrScannerViewProps) {
+  const { colors, isDark } = useAppPreferences();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const primaryActionInk = isDark ? '#081426' : CCS_CREST_COLORS.paperWhite;
   const beamAnim = useRef(new Animated.Value(0.45)).current;
   const isSyncOnly = syncOnly || event?.status === 'completed';
 
@@ -205,7 +216,7 @@ export function OfficerQrScannerView({
 
   const title = event?.title ?? cache?.title ?? `Event ${eventId.slice(0, 8)}`;
   const feedback = lastScanResult
-    ? describeDecision(lastScanResult.decision)
+    ? describeDecision(lastScanResult.decision, styles)
     : null;
   const rejectedLocalScans =
     rejectedScans ?? scans.filter((scan) => scan.syncState === 'rejected');
@@ -225,7 +236,7 @@ export function OfficerQrScannerView({
       style={styles.screen}
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
-      refreshControl={buildRefreshControl(refreshing, onRefresh, true)}
+      refreshControl={buildRefreshControl(refreshing, onRefresh, isDark)}
       testID="officer-qr-scanner-view"
     >
       <View style={styles.innerColumn}>
@@ -240,7 +251,7 @@ export function OfficerQrScannerView({
             testID="scanner-back-button"
           >
             <View style={styles.buttonInlineRow}>
-              <BackIcon size={15} color={CCS_CREST_COLORS.darkInk} />
+              <BackIcon size={15} color={colors.inkPrimary} />
               <Text style={styles.secondaryButtonText}>Back</Text>
             </View>
           </AnimatedPressable>
@@ -308,7 +319,7 @@ export function OfficerQrScannerView({
               testID="scanner-bootstrap-button"
             >
               <View style={styles.buttonInlineRow}>
-                <RefreshIcon size={15} color={CCS_CREST_COLORS.paperWhite} />
+                <RefreshIcon size={15} color={primaryActionInk} />
                 <Text style={styles.primaryButtonText}>
                   {busy ? 'Working...' : 'Sync Pre-Event Cache'}
                 </Text>
@@ -386,6 +397,7 @@ export function OfficerQrScannerView({
             <AnimatedPressable
               style={({ pressed }) => [
                 styles.secondaryButton,
+                styles.cardSecondaryButton,
                 pressed && styles.secondaryButtonPressed,
                 (busy || pendingCount === 0) && styles.buttonDisabled,
               ]}
@@ -396,7 +408,7 @@ export function OfficerQrScannerView({
               testID="scanner-sync-button"
             >
               <View style={styles.buttonInlineRow}>
-                <RefreshIcon size={15} color={CCS_CREST_COLORS.darkInk} />
+                <RefreshIcon size={15} color={colors.inkPrimary} />
                 <Text style={styles.secondaryButtonText}>Sync Pending Scans</Text>
               </View>
             </AnimatedPressable>
@@ -477,7 +489,7 @@ export function OfficerQrScannerView({
                       {`${scan.displayName ?? scan.studentProfileId} · ${scan.scanKind.toUpperCase()}`}
                     </Text>
                     <Text style={styles.scanRowMeta}>
-                      {`${scan.syncState.toUpperCase()} · ${scan.adjustedScannedAt}`}
+                      {`${scan.syncState.toUpperCase()} · ${formatManilaHumanDateTime(scan.adjustedScannedAt)}`}
                     </Text>
                   </View>
                 ))}
@@ -492,296 +504,326 @@ export function OfficerQrScannerView({
   );
 }
 
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: CCS_CREST_COLORS.auditoriumNavy,
-  },
-  content: {
-    padding: CCS_CREST_SPACING.xl,
-    paddingBottom: CCS_CREST_SIZES.floatingNavClearance,
-  },
-  innerColumn: {
-    width: '100%',
-    maxWidth: CCS_CREST_SIZES.maxContentWidth,
-    alignSelf: 'center',
-    gap: CCS_CREST_SPACING.md,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: CCS_CREST_SPACING.md,
-  },
-  headerTextCol: {
-    flex: 1,
-  },
-  headerTitle: {
-    ...CCS_CREST_TYPOGRAPHY.headline,
-    color: CCS_CREST_COLORS.darkInk,
-  },
-  headerSubtitle: {
-    ...CCS_CREST_TYPOGRAPHY.label,
-    color: CCS_CREST_COLORS.scannerBeam,
-  },
-  card: {
-    backgroundColor: CCS_CREST_COLORS.auditoriumElevated,
-    borderRadius: CCS_CREST_RADII.xl,
-    borderWidth: 0,
-    borderColor: CCS_CREST_COLORS.auditoriumBorder,
-    padding: CCS_CREST_SPACING.lg,
-    gap: CCS_CREST_SPACING.md,
-  },
-  readyCard: {
-    backgroundColor: CCS_CREST_COLORS.auditoriumElevated,
-    borderRadius: CCS_CREST_RADII.xl,
-    borderWidth: 1.5,
-    borderColor: CCS_CREST_COLORS.scannerBeam,
-    padding: CCS_CREST_SPACING.lg,
-    gap: CCS_CREST_SPACING.sm,
-  },
-  scanBeamBar: {
-    height: 3,
-    borderRadius: CCS_CREST_RADII.pill,
-    backgroundColor: CCS_CREST_COLORS.scannerBeam,
-  },
-  cacheHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: CCS_CREST_SPACING.sm,
-  },
-  cacheMetricsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    gap: CCS_CREST_SPACING.sm,
-  },
-  sectionHeading: {
-    ...CCS_CREST_TYPOGRAPHY.title,
-    color: CCS_CREST_COLORS.darkInk,
-  },
-  subHeading: {
-    ...CCS_CREST_TYPOGRAPHY.microLabel,
-    color: CCS_CREST_COLORS.darkInkMuted,
-  },
-  metricText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: CCS_CREST_COLORS.darkInkMuted,
-    fontVariant: ['tabular-nums'],
-  },
-  monoMetricText: {
-    ...CCS_CREST_TYPOGRAPHY.dataMono,
-    color: CCS_CREST_COLORS.darkInk,
-    fontVariant: ['tabular-nums'],
-  },
-  statusPill: {
-    borderWidth: 0,
-    borderRadius: CCS_CREST_RADII.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    alignSelf: 'flex-start',
-  },
-  statusPillText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-  },
-  emeraldBadge: {
-    backgroundColor: CCS_CREST_COLORS.presentEmeraldSoft,
-    borderColor: CCS_CREST_COLORS.presentEmeraldBorder,
-  },
-  emeraldBadgeText: {
-    color: CCS_CREST_COLORS.presentEmerald,
-  },
-  blueBadge: {
-    backgroundColor: CCS_CREST_COLORS.circuitTint,
-    borderColor: CCS_CREST_COLORS.circuitBorder,
-  },
-  blueBadgeText: {
-    color: CCS_CREST_COLORS.heroBlue,
-  },
-  goldBadge: {
-    backgroundColor: CCS_CREST_COLORS.laurelGoldSoft,
-    borderColor: CCS_CREST_COLORS.laurelGoldBorder,
-  },
-  goldBadgeText: {
-    color: CCS_CREST_COLORS.laurelGoldInk,
-  },
-  crimsonBadge: {
-    backgroundColor: CCS_CREST_COLORS.absentCrimsonSoft,
-    borderColor: CCS_CREST_COLORS.absentCrimsonBorder,
-  },
-  crimsonBadgeText: {
-    color: CCS_CREST_COLORS.absentCrimson,
-  },
-  feedbackCard: {
-    borderRadius: CCS_CREST_RADII.xl,
-    borderWidth: 2,
-    padding: CCS_CREST_SPACING.xl,
-    gap: CCS_CREST_SPACING.sm,
-  },
-  feedbackEmerald: {
-    backgroundColor: CCS_CREST_COLORS.presentEmeraldSoft,
-    borderColor: CCS_CREST_COLORS.presentEmerald,
-  },
-  feedbackBlue: {
-    backgroundColor: CCS_CREST_COLORS.circuitTint,
-    borderColor: CCS_CREST_COLORS.heroBlue,
-  },
-  feedbackGold: {
-    backgroundColor: CCS_CREST_COLORS.laurelGoldSoft,
-    borderColor: CCS_CREST_COLORS.laurelGold,
-  },
-  feedbackCrimson: {
-    backgroundColor: CCS_CREST_COLORS.absentCrimsonSoft,
-    borderColor: CCS_CREST_COLORS.absentCrimson,
-  },
-  feedbackHeadline: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: CCS_CREST_COLORS.inkPrimary,
-  },
-  feedbackSubline: {
-    ...CCS_CREST_TYPOGRAPHY.dataMono,
-    color: CCS_CREST_COLORS.inkSecondary,
-    fontVariant: ['tabular-nums'],
-  },
-  pendingPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: CCS_CREST_COLORS.scannerGoldBg,
-    borderWidth: 0,
-    borderColor: CCS_CREST_COLORS.scannerGoldBorder,
-    borderRadius: CCS_CREST_RADII.pill,
-    paddingHorizontal: CCS_CREST_SPACING.md,
-    paddingVertical: CCS_CREST_SPACING.xs,
-  },
-  offlineDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 99,
-    backgroundColor: CCS_CREST_COLORS.scannerGoldText,
-  },
-  buttonInlineRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  pendingPillText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: CCS_CREST_COLORS.scannerGoldText,
-    fontVariant: ['tabular-nums'],
-  },
-  summaryBox: {
-    backgroundColor: CCS_CREST_COLORS.auditoriumNavy,
-    borderWidth: 0,
-    borderColor: CCS_CREST_COLORS.auditoriumBorder,
-    borderRadius: CCS_CREST_RADII.md,
-    padding: CCS_CREST_SPACING.md,
-    gap: CCS_CREST_SPACING.xs,
-  },
-  warningText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: CCS_CREST_COLORS.scannerGoldText,
-  },
-  listSection: {
-    gap: CCS_CREST_SPACING.sm,
-  },
-  rejectedHeading: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: CCS_CREST_COLORS.absentCrimsonSoft,
-  },
-  rejectedRow: {
-    backgroundColor: CCS_CREST_COLORS.absentCrimsonSoft,
-    borderColor: CCS_CREST_COLORS.absentCrimsonBorder,
-    borderWidth: 0,
-    borderRadius: CCS_CREST_RADII.md,
-    padding: CCS_CREST_SPACING.sm,
-    gap: 2,
-  },
-  rejectedTitle: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: CCS_CREST_COLORS.absentCrimson,
-  },
-  rejectedMessage: {
-    fontSize: 12,
-    color: CCS_CREST_COLORS.inkPrimary,
-  },
-  recentScansBox: {
-    gap: CCS_CREST_SPACING.xs,
-  },
-  scanRowItem: {
-    borderTopWidth: 1,
-    borderTopColor: CCS_CREST_COLORS.auditoriumBorder,
-    paddingTop: CCS_CREST_SPACING.sm,
-  },
-  scanRowTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: CCS_CREST_COLORS.darkInk,
-  },
-  scanRowMeta: {
-    fontSize: 12,
-    color: CCS_CREST_COLORS.darkInkMuted,
-    fontVariant: ['tabular-nums'],
-  },
-  primaryButton: {
-    backgroundColor: CCS_CREST_COLORS.heroBlue,
-    borderRadius: CCS_CREST_RADII.md,
-    minHeight: CCS_CREST_SIZES.inputHeight,
-    paddingHorizontal: CCS_CREST_SPACING.lg,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  primaryButtonPressed: {
-    backgroundColor: CCS_CREST_COLORS.heroBlueDeep,
-  },
-  primaryButtonText: {
-    color: CCS_CREST_COLORS.paperWhite,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  secondaryButton: {
-    backgroundColor: CCS_CREST_COLORS.auditoriumNavy,
-    borderColor: CCS_CREST_COLORS.auditoriumBorder,
-    borderWidth: 0,
-    borderRadius: CCS_CREST_RADII.md,
-    minHeight: CCS_CREST_SIZES.minTouchHeight,
-    paddingHorizontal: CCS_CREST_SPACING.lg,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  secondaryButtonPressed: {
-    opacity: CCS_CREST_INTERACTION.pressedOpacity,
-  },
-  secondaryButtonText: {
-    color: CCS_CREST_COLORS.darkInk,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  buttonDisabled: {
-    opacity: CCS_CREST_INTERACTION.disabledOpacity,
-  },
-  errorBanner: {
-    backgroundColor: CCS_CREST_COLORS.absentCrimsonSoft,
-    borderColor: CCS_CREST_COLORS.absentCrimsonBorder,
-    borderWidth: 1,
-    borderRadius: CCS_CREST_RADII.md,
-    padding: CCS_CREST_SPACING.md,
-  },
-  errorBannerText: {
-    color: CCS_CREST_COLORS.absentCrimson,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  mutedText: {
-    fontSize: 13,
-    color: CCS_CREST_COLORS.darkInkMuted,
-    lineHeight: 19,
-  },
-});
+function createStyles(colors: CcsCrestPalette, isDark: boolean) {
+  const accentBlue = isDark ? colors.circuitBlue : colors.heroBlue;
+  const beamColor = isDark ? colors.scannerBeam : colors.circuitBlue;
+  const primaryActionBg = isDark ? colors.circuitBlue : colors.heroBlue;
+  const primaryActionPressedBg = isDark
+    ? colors.circuitBlueDeep
+    : colors.heroBlueDeep;
+  const primaryActionInk = isDark ? '#081426' : CCS_CREST_COLORS.paperWhite;
+
+  return StyleSheet.create({
+    screen: {
+      flex: 1,
+      backgroundColor: colors.crestCanvas,
+    },
+    content: {
+      padding: CCS_CREST_SPACING.xl,
+      paddingBottom: CCS_CREST_SIZES.floatingNavClearance,
+    },
+    innerColumn: {
+      width: '100%',
+      maxWidth: CCS_CREST_SIZES.maxContentWidth,
+      alignSelf: 'center',
+      gap: CCS_CREST_SPACING.md,
+    },
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: CCS_CREST_SPACING.md,
+    },
+    headerTextCol: {
+      flex: 1,
+    },
+    headerTitle: {
+      ...CCS_CREST_TYPOGRAPHY.headline,
+      color: colors.inkPrimary,
+    },
+    headerSubtitle: {
+      ...CCS_CREST_TYPOGRAPHY.label,
+      color: beamColor,
+    },
+    card: {
+      backgroundColor: colors.paperWhite,
+      borderRadius: CCS_CREST_RADII.xl,
+      borderWidth: 0,
+      padding: CCS_CREST_SPACING.lg,
+      gap: CCS_CREST_SPACING.md,
+    },
+    readyCard: {
+      backgroundColor: colors.paperWhite,
+      borderRadius: CCS_CREST_RADII.xl,
+      borderWidth: 0,
+      padding: CCS_CREST_SPACING.lg,
+      gap: CCS_CREST_SPACING.sm,
+    },
+    scanBeamBar: {
+      height: 3,
+      borderRadius: CCS_CREST_RADII.pill,
+      backgroundColor: beamColor,
+    },
+    cacheHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: CCS_CREST_SPACING.sm,
+    },
+    cacheMetricsRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'space-between',
+      gap: CCS_CREST_SPACING.sm,
+    },
+    sectionHeading: {
+      ...CCS_CREST_TYPOGRAPHY.title,
+      color: colors.inkPrimary,
+    },
+    subHeading: {
+      ...CCS_CREST_TYPOGRAPHY.microLabel,
+      color: colors.inkMuted,
+    },
+    fieldLabel: {
+      ...CCS_CREST_TYPOGRAPHY.microLabel,
+      color: colors.inkMuted,
+    },
+    metricText: {
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.inkSecondary,
+      fontVariant: ['tabular-nums'],
+    },
+    monoMetricText: {
+      ...CCS_CREST_TYPOGRAPHY.dataMono,
+      color: colors.inkPrimary,
+      fontVariant: ['tabular-nums'],
+    },
+    statusPill: {
+      borderWidth: 0,
+      borderRadius: CCS_CREST_RADII.pill,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      alignSelf: 'flex-start',
+    },
+    statusPillText: {
+      fontSize: 11.5,
+      fontWeight: '700',
+    },
+    emeraldBadge: {
+      backgroundColor: colors.presentEmeraldSoft,
+      borderColor: colors.presentEmeraldBorder,
+    },
+    emeraldBadgeText: {
+      color: colors.presentEmerald,
+    },
+    blueBadge: {
+      backgroundColor: colors.circuitTint,
+      borderColor: colors.circuitBorder,
+    },
+    blueBadgeText: {
+      color: accentBlue,
+    },
+    goldBadge: {
+      backgroundColor: colors.laurelGoldSoft,
+      borderColor: colors.laurelGoldBorder,
+    },
+    goldBadgeText: {
+      color: colors.laurelGoldInk,
+    },
+    crimsonBadge: {
+      backgroundColor: colors.absentCrimsonSoft,
+      borderColor: colors.absentCrimsonBorder,
+    },
+    crimsonBadgeText: {
+      color: colors.absentCrimson,
+    },
+    feedbackCard: {
+      borderRadius: CCS_CREST_RADII.xl,
+      borderWidth: 1,
+      padding: CCS_CREST_SPACING.xl,
+      gap: CCS_CREST_SPACING.sm,
+    },
+    feedbackEmerald: {
+      backgroundColor: colors.presentEmeraldSoft,
+      borderColor: colors.presentEmerald,
+    },
+    feedbackBlue: {
+      backgroundColor: colors.circuitTint,
+      borderColor: accentBlue,
+    },
+    feedbackGold: {
+      backgroundColor: colors.laurelGoldSoft,
+      borderColor: colors.laurelGold,
+    },
+    feedbackCrimson: {
+      backgroundColor: colors.absentCrimsonSoft,
+      borderColor: colors.absentCrimson,
+    },
+    feedbackHeadline: {
+      fontSize: 22,
+      fontWeight: '800',
+      color: colors.inkPrimary,
+    },
+    feedbackSubline: {
+      ...CCS_CREST_TYPOGRAPHY.dataMono,
+      color: colors.inkSecondary,
+      fontVariant: ['tabular-nums'],
+    },
+    scanRow: {
+      flexDirection: 'row',
+      gap: CCS_CREST_SPACING.sm,
+      alignItems: 'center',
+    },
+    scanInput: {
+      flex: 1,
+      borderWidth: 1,
+      borderColor: colors.crestRuleStrong,
+      borderRadius: CCS_CREST_RADII.md,
+      backgroundColor: colors.inputBg,
+      paddingHorizontal: CCS_CREST_SPACING.md,
+      paddingVertical: CCS_CREST_SPACING.sm,
+      ...CCS_CREST_TYPOGRAPHY.dataMono,
+      color: colors.inkPrimary,
+      minHeight: CCS_CREST_SIZES.inputHeight,
+    },
+    pendingPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: colors.laurelGoldSoft,
+      borderWidth: 0,
+      borderRadius: CCS_CREST_RADII.pill,
+      paddingHorizontal: CCS_CREST_SPACING.md,
+      paddingVertical: CCS_CREST_SPACING.xs,
+    },
+    offlineDot: {
+      width: 7,
+      height: 7,
+      borderRadius: 99,
+      backgroundColor: colors.laurelGoldInk,
+    },
+    buttonInlineRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    pendingPillText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.laurelGoldInk,
+      fontVariant: ['tabular-nums'],
+    },
+    summaryBox: {
+      backgroundColor: colors.inputBg,
+      borderWidth: 0,
+      borderRadius: CCS_CREST_RADII.md,
+      padding: CCS_CREST_SPACING.md,
+      gap: CCS_CREST_SPACING.xs,
+    },
+    warningText: {
+      fontSize: 12,
+      fontWeight: '600',
+      color: colors.laurelGoldInk,
+    },
+    listSection: {
+      gap: CCS_CREST_SPACING.sm,
+    },
+    rejectedHeading: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.absentCrimson,
+    },
+    rejectedRow: {
+      backgroundColor: colors.absentCrimsonSoft,
+      borderWidth: 0,
+      borderRadius: CCS_CREST_RADII.md,
+      padding: CCS_CREST_SPACING.sm,
+      gap: 2,
+    },
+    rejectedTitle: {
+      fontSize: 13,
+      fontWeight: '700',
+      color: colors.absentCrimson,
+    },
+    rejectedMessage: {
+      fontSize: 12,
+      color: colors.inkPrimary,
+    },
+    recentScansBox: {
+      gap: CCS_CREST_SPACING.xs,
+    },
+    scanRowItem: {
+      borderTopWidth: 1,
+      borderTopColor: colors.crestRule,
+      paddingTop: CCS_CREST_SPACING.sm,
+    },
+    scanRowTitle: {
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.inkPrimary,
+    },
+    scanRowMeta: {
+      fontSize: 12,
+      color: colors.inkMuted,
+      fontVariant: ['tabular-nums'],
+    },
+    primaryButton: {
+      backgroundColor: primaryActionBg,
+      borderRadius: CCS_CREST_RADII.md,
+      minHeight: CCS_CREST_SIZES.primaryButtonHeight,
+      paddingHorizontal: CCS_CREST_SPACING.lg,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    primaryButtonPressed: {
+      backgroundColor: primaryActionPressedBg,
+    },
+    primaryButtonText: {
+      color: primaryActionInk,
+      fontSize: 14.5,
+      fontWeight: '700',
+    },
+    secondaryButton: {
+      backgroundColor: colors.paperWhite,
+      borderWidth: 0,
+      borderRadius: CCS_CREST_RADII.md,
+      minHeight: CCS_CREST_SIZES.minTouchHeight,
+      paddingHorizontal: CCS_CREST_SPACING.lg,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    cardSecondaryButton: {
+      backgroundColor: colors.slateWell,
+      minHeight: CCS_CREST_SIZES.inputHeight,
+    },
+    secondaryButtonPressed: {
+      opacity: CCS_CREST_INTERACTION.pressedOpacity,
+    },
+    secondaryButtonText: {
+      color: colors.inkPrimary,
+      fontSize: 14,
+      fontWeight: '600',
+    },
+    buttonDisabled: {
+      opacity: CCS_CREST_INTERACTION.disabledOpacity,
+    },
+    errorBanner: {
+      backgroundColor: colors.absentCrimsonSoft,
+      borderWidth: 0,
+      borderRadius: CCS_CREST_RADII.md,
+      padding: CCS_CREST_SPACING.md,
+    },
+    errorBannerText: {
+      color: colors.absentCrimson,
+      fontSize: 13,
+      fontWeight: '600',
+    },
+    mutedText: {
+      fontSize: 13,
+      color: colors.inkMuted,
+      lineHeight: 19,
+    },
+  });
+}
+
+type ScannerStyles = ReturnType<typeof createStyles>;
