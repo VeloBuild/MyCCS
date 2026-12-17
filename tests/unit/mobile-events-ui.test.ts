@@ -139,6 +139,12 @@ jest.mock('expo-image-manipulator', () => ({
   },
 }));
 
+const mockLaunchImageLibraryAsync = jest.fn();
+jest.mock('expo-image-picker', () => ({
+  launchImageLibraryAsync: (...args: unknown[]) =>
+    mockLaunchImageLibraryAsync(...args),
+}));
+
 interface NodeSqliteStatement {
   run(...params: SqliteBindValue[]): { changes: number | bigint };
   get(...params: SqliteBindValue[]): unknown;
@@ -1015,7 +1021,23 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     expect(screen.getByTestId('event-form-error')).toBeTruthy();
     expect(spies.insertEvent).not.toHaveBeenCalled();
 
-    // Upload flyer and submit valid Zoom URL.
+    // Pick flyer via photo picker, then upload flyer and submit valid Zoom URL.
+    mockLaunchImageLibraryAsync.mockResolvedValueOnce({
+      canceled: false,
+      assets: [{ uri: 'file:///tmp/picked-flyer.png' }],
+    });
+    await fireEvent.press(screen.getByTestId('event-form-pick-flyer-button'));
+    await waitFor(() => {
+      expect(screen.getByTestId('event-form-flyer-uri-input').props.value).toBe(
+        'file:///tmp/picked-flyer.png'
+      );
+    });
+    await fireEvent.press(screen.getByTestId('event-form-upload-flyer-button'));
+    expect(onUploadEventFlyer).toHaveBeenCalledWith(
+      ORG_ID,
+      'file:///tmp/picked-flyer.png'
+    );
+
     await fireEvent.changeText(
       screen.getByTestId('event-form-flyer-uri-input'),
       'file:///tmp/flyer.png'
