@@ -20,9 +20,9 @@ Full detail: [STORE_PRIVACY_SUBMISSION.md](./STORE_PRIVACY_SUBMISSION.md) §0. N
 - [ ] Sign-off on every `[⚠️ LEGAL REVIEW REQUIRED]` marker — §1.2, §1.3, §5, §9
 
 **Engineering items this policy depends on**
-- [ ] **E1** Officer offline SQLite wipe on Sign Out and account deletion is not implemented. Wire it, or remove the commitment in §2 and §6.
-- [ ] **E2** Android Photo Picker for org media is not wired yet (no picker dependency installed).
-- [ ] **E3** `expo-camera` is installed. Confirm the camera is active in v1.0.0 and that `NSCameraUsageDescription` is set in `app.json`.
+- [x] **E1** Officer offline SQLite wipe on Sign Out and account deletion (`OfflineAttendanceStore.clearAllData` wired into `signOutCurrentSession` and `deleteCurrentAccount`, plus AES-256-GCM encryption of pending `qr_token` and `android.allowBackup: false` in `app.json`).
+- [x] **E2** Android Photo Picker (`expo-image-picker` / `PickVisualMedia`) wired into organization media and event flyer uploads with `cameraPermission: false` and `microphonePermission: false`.
+- [x] **E3** `expo-camera` is active in v1.0.0 with `NSCameraUsageDescription` in `app.json:16`, in-context rationale, paused unmount, and a visible "Camera live" indicator.
 
 ---
 

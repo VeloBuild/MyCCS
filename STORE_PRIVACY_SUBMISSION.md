@@ -26,11 +26,11 @@ Do **not** fabricate PIC or DPO details. The Personal Information Controller and
 | P11 | Signed Data Processing Agreements with Supabase, Resend, Expo, and Cloudflare | PRIVACY_POLICY §3 | DPO / Legal |
 | P12 | Every `[⚠️ LEGAL REVIEW REQUIRED]` marker (SPI consent, retention, 16–17 freshmen consent, planned guest-pass retention) | PRIVACY_POLICY §1.2, §1.3, §5, §9 | DPO + Philippine legal counsel |
 
-### 0.2 Engineering gaps to clear before upload
+### 0.2 Engineering items verified for v1.0.0
 
-- **E1 — Officer SQLite wipe is not implemented.** Sign-out clears the AsyncStorage query cache (`clearPersistedQueryCache` in `signOutCurrentSession`), but no code path clears the offline SQLite tables (`local_attendance_scans`, `local_event_roster`). The policy commits to wiping them on sign-out and account deletion. Either wire the wipe or remove that commitment from the policy.
-- **E2 — Photo picker is not wired.** No image-picker dependency is installed. The Android Photo Picker (`PickVisualMedia`) disclosure is accurate only once org media and event flyer selection uses it.
-- **E3 — Camera disclosures now apply.** `expo-camera` is installed (`package.json`, `app.json` plugin, `src/components/QrCameraSlot.tsx`), so the camera disclosures in §1.3 and §2.3 are required for this build. Confirm `NSCameraUsageDescription` is present in `app.json`.
+- [x] **E1 — Officer SQLite wipe implemented.** `OfflineAttendanceStore.clearAllData()` clears `local_attendance_scans`, `local_event_roster`, and `local_event_cache` on Sign Out and account deletion (`src/services/auth.ts`), pending `qr_token` values are encrypted at rest with AES-256-GCM, and `app.json` sets `android.allowBackup: false`.
+- [x] **E2 — Android Photo Picker wired.** `expo-image-picker` (`src/utils/imagePicker.ts`, `launchImageLibraryAsync({ mediaTypes: ['images'] })`) is wired into organization media and event flyer uploads with `cameraPermission: false`, `microphonePermission: false`, and legacy storage permissions blocked in `app.json`.
+- [x] **E3 — Camera disclosures verified.** `expo-camera` is active (`package.json`, `app.json:16` `NSCameraUsageDescription`, `app.json:68-72` `recordAudioAndroid: false`, `src/components/QrCameraSlot.tsx` in-context rationale + live indicator + paused unmount).
 
 ---
 
