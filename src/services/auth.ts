@@ -26,6 +26,21 @@ import {
   clearPersistedQueryCache,
   ensureQueryCacheForAccount,
 } from '../lib/queryClient';
+import { assertHttpBaseUrl, fetchWithTimeout } from '../lib/edgeFunctions';
+import { clearOfflineAttendanceOnSignOut } from './offlineAttendanceDb';
+
+/**
+ * Wipes every locally persisted per-account store (offline SQLite scans/roster
+ * and the persisted query cache). Each wipe is isolated so one failure (or a
+ * SQLite database that was never opened) never blocks sign-out or the other wipe.
+ */
+async function clearLocalAccountData(): Promise<void> {
+  try {
+    await clearOfflineAttendanceOnSignOut();
+  } finally {
+    await clearPersistedQueryCache();
+  }
+}
 
 export type AuthSessionUser = Pick<User, 'id' | 'email'>;
 export type AuthSession = Partial<Pick<Session, 'access_token'>> & {
@@ -666,7 +681,7 @@ export async function signOutCurrentSession(
   } finally {
     // Cache wipe must not depend on network success (BUG-017 precedent): a
     // shared device must never serve the next account this user's cached data.
-    await clearPersistedQueryCache();
+    await clearLocalAccountData();
   }
 }
 
@@ -795,8 +810,8 @@ export async function deleteCurrentAccount(
     throw new Error('Please sign in again before deleting your account.');
   }
 
-  const baseUrl = config.supabaseUrl.trim().replace(/\/+$/, '');
-  const response = await fetchFn(`${baseUrl}/functions/v1/delete-my-account`, {
+  const baseUrl = assertHttpBaseUrl(config.supabaseUrl, 'Supabase URL');
+  const response = await fetchWithTimeout(fetchFn, `${baseUrl}/functions/v1/delete-my-account`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -823,6 +838,6 @@ export async function deleteCurrentAccount(
   } catch {
     // Ignore local sign-out failure after server-side user deletion.
   } finally {
-    await clearPersistedQueryCache();
+    await clearLocalAccountData();
   }
 }

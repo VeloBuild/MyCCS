@@ -7,6 +7,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { SENSITIVE_QUERY_GC_TIME_MS } from '../lib/queryClient';
 import type { MobileHubRoute } from '../../shared/dept-org';
 import type {
   Certification,
@@ -209,6 +210,7 @@ export function useKeysAndAlerts({
 
   const decryptedKeysQuery = useQuery({
     queryKey: ['cert-keys', profileId],
+    gcTime: SENSITIVE_QUERY_GC_TIME_MS,
     queryFn: async (): Promise<DecryptedCertificationKey[]> => {
       if (onFetchMyCertificationKeys) {
         return onFetchMyCertificationKeys();

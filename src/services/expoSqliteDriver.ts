@@ -3,6 +3,7 @@ import { createNameCipher } from './offlineNameCipher';
 import {
   createOfflineAttendanceStore,
   openDefaultOfflineAttendanceDriver,
+  registerOfflineStoreCleaner,
   type OfflineAttendanceStore,
   type SqliteBindValue,
   type SqliteDatabaseDriver,
@@ -57,11 +58,14 @@ export function createExpoOfflineAttendanceStore(): OfflineAttendanceStore {
     withTransactionAsync: async (fn) =>
       (await open()).withTransactionAsync(fn),
   };
-  return createOfflineAttendanceStore(
+  const store = createOfflineAttendanceStore(
     lazyDriver,
     createNameCipher({
       getItemAsync: (k) => SecureStore.getItemAsync(k),
       setItemAsync: (k, v) => SecureStore.setItemAsync(k, v),
     })
   );
+  // Sign-out / account deletion erases this store via clearOfflineAttendanceOnSignOut().
+  registerOfflineStoreCleaner(() => store.clearAllData());
+  return store;
 }

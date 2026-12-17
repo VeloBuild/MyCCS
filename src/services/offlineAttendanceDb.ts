@@ -6,7 +6,10 @@ import {
   type AttendanceStatus,
 } from '../../shared/attendance-engine';
 import { IsoTimestampSchema } from '../../shared/core-schema';
-import type { NameCipher } from './offlineNameCipher';
+import {
+  NAME_UNAVAILABLE_PLACEHOLDER,
+  type NameCipher,
+} from './offlineNameCipher';
 import { encryptLegacyNames } from './offlineNameMigration';
 import {
   AttendanceStatusSchema,
@@ -25,6 +28,7 @@ const PositiveIntSchema = z.number().int().min(1);
 export const DEFAULT_OFFLINE_ATTENDANCE_DB_NAME = 'myccs-offline-attendance.db';
 const SQLITE_IN_CLAUSE_CHUNK_SIZE = 200;
 const ROSTER_UPSERT_CHUNK_SIZE = 100;
+const ENCRYPTED_FIELD_PREFIX = 'enc:v1:';
 
 export type SqliteBindValue = string | number | null;
 
@@ -512,13 +516,14 @@ function mapEventCacheRow(row: RawEventCacheRow): CachedEventAttendanceConfig {
 
 function mapAttendanceScanRow(
   row: RawAttendanceScanRow,
-  decName: (value: string) => string = (v) => v
+  decName: (value: string) => string = (v) => v,
+  decToken: (value: string) => string = (v) => v
 ): LocalAttendanceScanRow {
   return {
     clientScanId: String(row.client_scan_id),
     eventId: String(row.event_id),
     studentProfileId: String(row.student_profile_id),
-    qrToken: String(row.qr_token),
+    qrToken: decToken(String(row.qr_token)),
     adjustedScannedAt: String(row.adjusted_scanned_at),
     clockOffsetMs: Number(row.clock_offset_ms),
     scanKind: LocalScanKindSchema.parse(row.scan_kind),
@@ -552,8 +557,54 @@ export class OfflineAttendanceStore {
     return this.nameCipher ? this.nameCipher.encrypt(value) : value;
   }
 
+  /** Fail-soft: an undecryptable name (key loss) degrades to a placeholder. */
   private decName(value: string): string {
-    return this.nameCipher ? this.nameCipher.decrypt(value) : value;
+    if (!this.nameCipher) {
+      return value;
+    }
+    if (this.nameCipher.tryDecrypt) {
+      return this.nameCipher.tryDecrypt(value) ?? NAME_UNAVAILABLE_PLACEHOLDER;
+    }
+    try {
+      return this.nameCipher.decrypt(value);
+    } catch {
+      return NAME_UNAVAILABLE_PLACEHOLDER;
+    }
+  }
+
+  private encToken(value: string): string {
+    return this.nameCipher && value.length > 0
+      ? this.nameCipher.encrypt(value)
+      : value;
+  }
+
+  /**
+   * Legacy unprefixed rows pass through unchanged. Returns '' when the token
+   * is encrypted but unrecoverable; the sync layer then rejects that scan
+   * locally instead of uploading garbage or throwing.
+   */
+  private decToken(value: string): string {
+    if (!this.nameCipher || !value.startsWith(ENCRYPTED_FIELD_PREFIX)) {
+      return value;
+    }
+    if (this.nameCipher.tryDecrypt) {
+      return this.nameCipher.tryDecrypt(value) ?? '';
+    }
+    try {
+      return this.nameCipher.decrypt(value);
+    } catch {
+      return '';
+    }
+  }
+
+  /** Erases all offline attendance data (sign-out / account deletion). */
+  async clearAllData(): Promise<void> {
+    await this.init();
+    await this.runInTransaction(async () => {
+      await this.driver.runAsync('DELETE FROM local_attendance_scans');
+      await this.driver.runAsync('DELETE FROM local_event_roster');
+      await this.driver.runAsync('DELETE FROM local_event_cache');
+    });
   }
 
   /** Waits for schema init and any queued write transactions (no torn reads). */
@@ -812,7 +863,11 @@ export class OfflineAttendanceStore {
       [clientScanId]
     );
     if (existing) {
-      const mappedExisting = mapAttendanceScanRow(existing, (v) => this.decName(v));
+      const mappedExisting = mapAttendanceScanRow(
+        existing,
+        (v) => this.decName(v),
+        (v) => this.decToken(v)
+      );
       if (mappedExisting.eventId.toLowerCase() !== eventId) {
         throw new Error(
           `Scan ${clientScanId} already exists for a different event (${mappedExisting.eventId}).`
@@ -824,6 +879,7 @@ export class OfflineAttendanceStore {
       }
       if (
         mappedExisting.syncState === 'pending' &&
+        mappedExisting.qrToken !== '' &&
         mappedExisting.qrToken.trim() !== parsed.qrToken
       ) {
         mismatchedFields.push('qrToken');
@@ -855,7 +911,7 @@ export class OfflineAttendanceStore {
       clientScanId,
       eventId,
       studentProfileId,
-      parsed.qrToken,
+      this.encToken(parsed.qrToken),
       adjustedScannedAt,
       parsed.clockOffsetMs,
       parsed.scanKind,
@@ -873,7 +929,11 @@ export class OfflineAttendanceStore {
       throw new Error('Failed to persist attendance scan in local SQLite queue.');
     }
 
-    return mapAttendanceScanRow(stored, (v) => this.decName(v));
+    return mapAttendanceScanRow(
+      stored,
+      (v) => this.decName(v),
+      (v) => this.decToken(v)
+    );
   }
 
   async enqueueScan(
@@ -900,7 +960,13 @@ export class OfflineAttendanceStore {
       SELECT_PENDING_SCANS_SQL,
       [normalizedEventId, effectiveLimit, effectiveOffset]
     );
-    return rows.map((r) => mapAttendanceScanRow(r, (v) => this.decName(v)));
+    return rows.map((r) =>
+      mapAttendanceScanRow(
+        r,
+        (v) => this.decName(v),
+        (v) => this.decToken(v)
+      )
+    );
   }
 
   async listScansForEvent(eventId: string): Promise<LocalAttendanceScanRow[]> {
@@ -910,7 +976,13 @@ export class OfflineAttendanceStore {
       SELECT_EVENT_SCANS_SQL,
       [normalizedEventId]
     );
-    return rows.map((r) => mapAttendanceScanRow(r, (v) => this.decName(v)));
+    return rows.map((r) =>
+      mapAttendanceScanRow(
+        r,
+        (v) => this.decName(v),
+        (v) => this.decToken(v)
+      )
+    );
   }
 
   async listRecentScansForEvent(
@@ -927,7 +999,13 @@ export class OfflineAttendanceStore {
       SELECT_RECENT_EVENT_SCANS_SQL,
       [normalizedEventId, effectiveLimit]
     );
-    return rows.map((r) => mapAttendanceScanRow(r, (v) => this.decName(v)));
+    return rows.map((r) =>
+      mapAttendanceScanRow(
+        r,
+        (v) => this.decName(v),
+        (v) => this.decToken(v)
+      )
+    );
   }
 
   async listRejectedScansForEvent(
@@ -946,7 +1024,13 @@ export class OfflineAttendanceStore {
       SELECT_REJECTED_EVENT_SCANS_SQL,
       [normalizedEventId, effectiveLimit, effectiveOffset]
     );
-    return rows.map((r) => mapAttendanceScanRow(r, (v) => this.decName(v)));
+    return rows.map((r) =>
+      mapAttendanceScanRow(
+        r,
+        (v) => this.decName(v),
+        (v) => this.decToken(v)
+      )
+    );
   }
 
   private async readPendingScansCount(
@@ -1090,4 +1174,31 @@ export function createOfflineAttendanceStore(
   nameCipher: NameCipher | null = null
 ): OfflineAttendanceStore {
   return new OfflineAttendanceStore(driver, nameCipher);
+}
+
+type OfflineStoreCleaner = () => Promise<void>;
+
+let registeredOfflineStoreCleaner: OfflineStoreCleaner | null = null;
+
+/** Registers the function that erases the app's offline SQLite store. */
+export function registerOfflineStoreCleaner(
+  cleaner: OfflineStoreCleaner | null
+): void {
+  registeredOfflineStoreCleaner = cleaner;
+}
+
+/**
+ * Erases offline scans/roster/event cache on sign-out or account deletion.
+ * Never throws: sign-out must complete even if SQLite was never opened.
+ */
+export async function clearOfflineAttendanceOnSignOut(): Promise<void> {
+  const cleaner = registeredOfflineStoreCleaner;
+  if (!cleaner) {
+    return;
+  }
+  try {
+    await cleaner();
+  } catch {
+    // Best-effort; the persisted query cache wipe and sign-out still proceed.
+  }
 }

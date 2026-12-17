@@ -375,8 +375,20 @@ export async function flushPendingScansForEvent(
     }
 
     const uploadableChunk: LocalAttendanceScanRow[] = [];
+    const unrecoverableRejections: RejectedAttendanceScan[] = [];
     for (const row of pendingChunk) {
       const scanIdKey = row.clientScanId.toLowerCase();
+      if (row.qrToken === '') {
+        // Encrypted token is unrecoverable (device key lost): reject locally
+        // instead of uploading garbage or wedging the whole flush.
+        unrecoverableRejections.push({
+          clientScanId: row.clientScanId,
+          reason: 'invalid_qr_format',
+          message:
+            'Stored QR token could not be recovered on this device; please rescan.',
+        });
+        continue;
+      }
       if (seenInvalidIds.has(scanIdKey)) {
         pendingOffset += 1;
         continue;
@@ -392,6 +404,19 @@ export async function flushPendingScansForEvent(
         continue;
       }
       uploadableChunk.push(row);
+    }
+
+    if (unrecoverableRejections.length > 0) {
+      const localOutcome = await params.store.applySyncBatchOutcome(
+        normalizedEventId,
+        {
+          acknowledgedClientScanIds: [],
+          rejections: unrecoverableRejections,
+          syncedAtIso: new Date(readNowMs()).toISOString(),
+        }
+      );
+      rejectedCount += localOutcome.rejectedCount;
+      rejectedScans.push(...unrecoverableRejections);
     }
 
     if (uploadableChunk.length === 0) {

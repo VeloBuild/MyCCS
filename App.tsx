@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
@@ -18,6 +18,7 @@ import {
   onQueryCacheHydrated,
   persistOptions,
   queryClient,
+  setupReactNativeQueryManagers,
 } from './src/lib/queryClient';
 
 const offlineAttendanceStore = createExpoOfflineAttendanceStore();
@@ -32,6 +33,8 @@ function ThemedStatusBar() {
 export default function App() {
   const [cacheRestored, setCacheRestored] = useState(false);
   const [sessionSettled, setSessionSettled] = useState(false);
+
+  useEffect(() => setupReactNativeQueryManagers(), []);
 
   const handleCacheRestored = useCallback(() => {
     onQueryCacheHydrated();

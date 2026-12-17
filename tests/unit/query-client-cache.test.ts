@@ -11,12 +11,15 @@ import {
   QUERY_CACHE_WIPED_AT_KEY,
   QUERY_CACHE_BUSTER,
   QUERY_CACHE_MAX_AGE_MS,
+  SENSITIVE_QUERY_GC_TIME_MS,
   asyncStoragePersister,
   clearPersistedQueryCache,
   createAppQueryClient,
   ensureQueryCacheForAccount,
+  isPersistableQueryKey,
   persistOptions,
   queryClient,
+  setupReactNativeQueryManagers,
 } from '../../src/lib/queryClient';
 
 jest.mock('@react-native-async-storage/async-storage', () => {
@@ -186,6 +189,58 @@ describe('client query cache persistence', () => {
     expect(raw).not.toContain('Juan Dela Cruz');
     expect(raw).not.toContain('evaluation-metrics');
     expect(raw).toContain('CCS Department');
+  });
+
+  it('persists only allow-listed families and keeps every other family (including future ones) in memory', async () => {
+    const source = trackedClient();
+    source.setQueryData(['dept-info'], { title: 'CCS Department' });
+    source.setQueryData(['hub-snapshot', 'p1', 'c1'], { orgs: 'Org Snapshot' });
+    source.setQueryData(['org-posts', 'p1', 'o1', 'c1'], { posts: 'Org Post' });
+    source.setQueryData(['events', 'p1'], [{ title: 'Cached Event' }]);
+    source.setQueryData(['notifications', 'p1'], [{ body: 'Private Alert' }]);
+    source.setQueryData(['membership-applications', 'o1', 'p1'], 'Pending Applicant');
+    source.setQueryData(['form-submission', 'o1', 'p1'], 'Form Answer Secret');
+    source.setQueryData(['evaluation-submission', 'e1'], 'Eval Answer Secret');
+    source.setQueryData(['brand-new-family', 'x'], 'Unlisted Value');
+
+    await persistQueryClientSave({
+      queryClient: source,
+      persister: asyncStoragePersister,
+      buster: QUERY_CACHE_BUSTER,
+      dehydrateOptions: persistOptions.dehydrateOptions,
+    });
+
+    const raw = (await AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)) ?? '';
+    for (const kept of [
+      'CCS Department',
+      'Org Snapshot',
+      'Org Post',
+      'Cached Event',
+    ]) {
+      expect(raw).toContain(kept);
+    }
+    for (const dropped of [
+      'Private Alert',
+      'Pending Applicant',
+      'Form Answer Secret',
+      'Eval Answer Secret',
+      'Unlisted Value',
+    ]) {
+      expect(raw).not.toContain(dropped);
+    }
+    expect(isPersistableQueryKey(['cert-keys', 'p1'])).toBe(false);
+    expect(isPersistableQueryKey([])).toBe(false);
+  });
+
+  it('exposes a short gcTime for sensitive queries', () => {
+    expect(SENSITIVE_QUERY_GC_TIME_MS).toBe(60_000);
+    expect(SENSITIVE_QUERY_GC_TIME_MS).toBeLessThan(QUERY_CACHE_MAX_AGE_MS);
+  });
+
+  it('wires focus/online managers without throwing and returns a cleanup', () => {
+    const cleanup = setupReactNativeQueryManagers();
+    expect(typeof cleanup).toBe('function');
+    expect(() => cleanup()).not.toThrow();
   });
 
   it('rejects a persisted snapshot when a wipe marker exists even with a future timestamp', async () => {

@@ -11,6 +11,7 @@ import {
   queryClient,
 } from '../../src/lib/queryClient';
 import {
+  deleteCurrentAccount,
   restoreAuthenticatedSession,
   signInWithInstitutionalEmail,
   signOutCurrentSession,
@@ -18,6 +19,7 @@ import {
   verifySignupOtpAndProvisionProfile,
   type AuthSupabaseClient,
 } from '../../src/services/auth';
+import { registerOfflineStoreCleaner } from '../../src/services/offlineAttendanceDb';
 
 jest.mock('@react-native-async-storage/async-storage', () => {
   const store = new Map<string, string>();
@@ -115,6 +117,79 @@ describe('sign-out cache invalidation', () => {
     await expect(
       AsyncStorage.getItem(QUERY_CACHE_STORAGE_KEY)
     ).resolves.toBeNull();
+  });
+
+  it('wipes the offline SQLite store on sign-out, even when the Supabase sign-out rejects', async () => {
+    const cleaner = jest.fn(async () => undefined);
+    registerOfflineStoreCleaner(cleaner);
+    try {
+      await signOutCurrentSession(
+        clientWithSignOut(() => Promise.resolve({ error: null }))
+      );
+      expect(cleaner).toHaveBeenCalledTimes(1);
+
+      await expect(
+        signOutCurrentSession(
+          clientWithSignOut(() => Promise.reject(new Error('offline')))
+        )
+      ).rejects.toThrow('offline');
+      expect(cleaner).toHaveBeenCalledTimes(2);
+    } finally {
+      registerOfflineStoreCleaner(null);
+    }
+  });
+
+  it('never blocks sign-out or the query cache wipe when the offline wipe fails or no store exists', async () => {
+    await seedCache();
+    registerOfflineStoreCleaner(async () => {
+      throw new Error('SQLite never opened');
+    });
+    try {
+      await expect(
+        signOutCurrentSession(
+          clientWithSignOut(() => Promise.resolve({ error: null }))
+        )
+      ).resolves.toBeUndefined();
+    } finally {
+      registerOfflineStoreCleaner(null);
+    }
+    expect(queryClient.getQueryData(QUERY_KEY)).toBeUndefined();
+    await expect(
+      signOutCurrentSession(
+        clientWithSignOut(() => Promise.resolve({ error: null }))
+      )
+    ).resolves.toBeUndefined();
+  });
+
+  it('wipes the offline store and query cache after deleteCurrentAccount succeeds', async () => {
+    await seedCache();
+    const cleaner = jest.fn(async () => undefined);
+    registerOfflineStoreCleaner(cleaner);
+    const client = {
+      auth: {
+        getSession: async () => ({
+          data: { session: { access_token: 'jwt-valid-student' } },
+          error: null,
+        }),
+        signOut: async () => ({ error: null }),
+      } as unknown as SupabaseClient['auth'],
+      rpc: () => Promise.resolve({ data: null, error: null }),
+    } as AuthSupabaseClient;
+    const fetchFn = jest.fn(async () => ({ ok: true, json: async () => ({}) })) as unknown as typeof fetch;
+    try {
+      await deleteCurrentAccount(
+        client,
+        {
+          supabaseUrl: 'https://myccs.supabase.co',
+          publishableKey: 'sb_publishable_test_key_001',
+        },
+        fetchFn
+      );
+    } finally {
+      registerOfflineStoreCleaner(null);
+    }
+    expect(cleaner).toHaveBeenCalledTimes(1);
+    expect(queryClient.getQueryData(QUERY_KEY)).toBeUndefined();
   });
 
   it('prevents an in-flight AsyncStorage write from resurrecting cached data after sign-out', async () => {

@@ -16,6 +16,7 @@ import {
   type MediaKind,
 } from '../../shared/media-upload';
 import { assertPublishableClientKey } from '../../shared/supabase-key-guard';
+import { assertHttpBaseUrl, fetchWithTimeout } from '../lib/edgeFunctions';
 
 export interface ManipulatedImageRef {
   saveAsync(options?: SaveOptions): Promise<ImageResult>;
@@ -81,19 +82,6 @@ async function defaultReadPreparedBlob(uri: string): Promise<Blob | null> {
   return response.blob();
 }
 
-function assertHttpBaseUrl(rawUrl: string): string {
-  const normalized = rawUrl.trim().replace(/\/+$/, '');
-  try {
-    const parsed = new URL(normalized);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      throw new Error('Supabase URL must use http or https protocol.');
-    }
-  } catch {
-    throw new Error('Supabase URL must use http or https protocol.');
-  }
-  return normalized;
-}
-
 export async function precompressImageForUpload(
   localUri: string,
   kind: MediaKind,
@@ -147,7 +135,7 @@ export async function uploadCompressedOrgMedia(
     throw new Error('Authenticated session access token is required.');
   }
 
-  const normalizedBaseUrl = assertHttpBaseUrl(params.supabaseUrl);
+  const normalizedBaseUrl = assertHttpBaseUrl(params.supabaseUrl, 'Supabase URL');
 
   const publishableKey = params.publishableKey.trim();
   if (publishableKey.length === 0) {
@@ -191,7 +179,7 @@ export async function uploadCompressedOrgMedia(
   }
 
   const fetchFn = params.fetchFn ?? globalThis.fetch;
-  const response = await fetchFn(`${normalizedBaseUrl}/functions/v1/compress-image`, {
+  const response = await fetchWithTimeout(fetchFn, `${normalizedBaseUrl}/functions/v1/compress-image`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
