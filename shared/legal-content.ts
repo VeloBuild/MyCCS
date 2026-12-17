@@ -1,8 +1,11 @@
 export const PRIVACY_POLICY_VERSION = '1.0.0';
-export const PRIVACY_POLICY_LAST_UPDATED = 'December 10, 2026';
+export const PRIVACY_POLICY_LAST_UPDATED = 'December 17, 2026';
 export const PRIVACY_POLICY_JURISDICTION =
   'Republic of the Philippines (Data Privacy Act of 2012 — RA 10173)';
-export const PRIVACY_POLICY_DPO_EMAIL = 'dpo@lpunetwork.edu.ph';
+export const PRIVACY_POLICY_CONTROLLER_NAME = 'ReColor';
+export const PRIVACY_POLICY_DPO_NAME = 'Alexis John Rellon';
+export const PRIVACY_POLICY_DPO_EMAIL = 'alexisrellon.dev@gmail.com';
+export const PRIVACY_POLICY_DPO_PHONE = '+63 947 399 3939';
 export const PRIVACY_POLICY_PUBLIC_URL =
   'https://myccs-web-admin.pages.dev/privacy';
 export const TERMS_PUBLIC_URL = 'https://myccs-web-admin.pages.dev/terms';
@@ -10,7 +13,7 @@ export const ACCOUNT_DELETION_WEB_URL =
   'https://myccs-web-admin.pages.dev/delete-account';
 
 export const TERMS_VERSION = '1.0.0';
-export const TERMS_LAST_UPDATED = 'December 10, 2026';
+export const TERMS_LAST_UPDATED = 'December 17, 2026';
 
 export interface LegalDocumentSection {
   id: string;
@@ -78,7 +81,7 @@ export const PRIVACY_POLICY_SECTIONS: ReadonlyArray<LegalDocumentSection> = [
       'We share data only with vetted cloud processors strictly to operate MyCCS. Because cloud infrastructure may operate outside the Philippines, transfers are protected by TLS encryption in transit, AES-256 encryption at rest, and processor Data Processing Agreements:',
     ],
     bullets: [
-      'Supabase, Inc. — cloud PostgreSQL database, Auth, Storage (org-media), Realtime session broadcast, and Edge Functions.',
+      'Supabase, Inc. — cloud PostgreSQL database (AWS Northeast Asia / Tokyo ap-northeast-1), Auth, Storage (org-media), Realtime session broadcast, and Edge Functions.',
       'Resend — transactional SMTP delivery for 6-digit email OTPs and password resets.',
       'Expo (650 Industries, Inc.) — relay for content-free push notifications once push notifications ship.',
       'Cloudflare, Inc. — Web Admin portal static hosting (and planned Turnstile anti-bot verification for future open-event guest passes).',
@@ -111,8 +114,8 @@ export const PRIVACY_POLICY_SECTIONS: ReadonlyArray<LegalDocumentSection> = [
     id: 'children-and-contact',
     title: '8. Eligibility, Policy Updates & DPO Contact',
     paragraphs: [
-      'MyCCS is exclusively for college students, organization officers, and university faculty with verified @lpunetwork.edu.ph accounts and is not directed to children under 13.',
-      'Material updates to this policy will be announced in-app with an updated version and Last Updated date. For privacy inquiries or rights requests, contact our Data Protection Officer at dpo@lpunetwork.edu.ph.',
+      'MyCCS (published by ReColor) is exclusively for adult college students, organization officers, and university faculty (aged 18 and over) with verified @lpunetwork.edu.ph accounts and is not directed to children under 13.',
+      'Material updates to this policy will be announced in-app at least 30 days in advance with an updated version and Last Updated date. For privacy inquiries or rights requests (processed within 15 business days, max 30 calendar days), contact our Data Protection Officer, Alexis John Rellon, at alexisrellon.dev@gmail.com or +63 947 399 3939.',
     ],
   },
 ];

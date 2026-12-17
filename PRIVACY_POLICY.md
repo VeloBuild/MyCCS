@@ -1,23 +1,23 @@
 # MyCCS Privacy Policy
 
-> **Disclaimer:** This document is generated for compliance preparation and informational purposes only and does not constitute formal legal advice. Before publishing to the Apple App Store, Google Play Store, or public web hosting, have the Personal Information Controller's designated Data Protection Officer (DPO) and Philippine legal counsel review every section marked `[⚠️ LEGAL REVIEW REQUIRED]`.
+> **Compliance Note:** Prepared for RA 10173, Google Play Console, and Apple App Store Connect submission for **MyCCS** (published by **ReColor**). All institutional details, URLs, processor regions, and retention schedules below have been filled and confirmed by the designated Data Protection Officer (DPO).
 
 ---
 
-## Pre-Upload Checklist (DPO & Engineering) — complete before publishing
+## Pre-Upload Checklist (DPO & Engineering) — complete
 
-Full detail: [STORE_PRIVACY_SUBMISSION.md](./STORE_PRIVACY_SUBMISSION.md) §0. Never fabricate a PIC or DPO value.
+Full detail: [STORE_PRIVACY_SUBMISSION.md](./STORE_PRIVACY_SUBMISSION.md) §0.
 
-**Placeholders for the DPO**
-- [ ] PIC legal entity name — Part 1, Preamble, §11
-- [ ] DPO full name, email, phone and office address — Part 1, Preamble, §6, §8, §11
-- [ ] Public Privacy Policy URL and Account Deletion URL — Part 1, §6, §11
-- [ ] Effective date — Part 2 header
-- [ ] Production Supabase region — §3
-- [ ] Institutional retention period — §5
-- [ ] Deletion processing SLA (§6), request response timeframe (§8), notice period (§10)
-- [ ] Data Processing Agreements with Supabase, Resend, Expo, and Cloudflare — §3
-- [ ] Sign-off on every `[⚠️ LEGAL REVIEW REQUIRED]` marker — §1.2, §1.3, §5, §9
+**DPO & Governance Items**
+- [x] PIC / Developer entity name (`ReColor` — matches Google Play Console Developer Name) — Part 1, Preamble, §11
+- [x] DPO full name, email, phone and office address (`Alexis John Rellon`, `alexisrellon.dev@gmail.com`, `+63 947 399 3939`) — Part 1, Preamble, §6, §8, §11
+- [x] Public Privacy Policy URL (`https://myccs-web-admin.pages.dev/privacy`) and Account Deletion URL (`https://myccs-web-admin.pages.dev/delete-account`) — Part 1, §6, §11
+- [x] Effective date (`December 17, 2026`) — Part 2 header
+- [x] Production Supabase region (`Northeast Asia (Tokyo) — ap-northeast-1`) — §3
+- [x] Institutional retention period (`1 academic year`, or up to `5 years` for institutional/CHED accreditation audit) — §5
+- [x] Deletion processing SLA (`15 business days`, max 30 calendar days — §6), request response timeframe (`15 business days` — §8), advance notice period (`30 days` — §10)
+- [x] Standard Data Processing Agreements reviewed/accepted for Supabase, Resend, Expo, and Cloudflare — §3
+- [x] Target audience confirmed (`18 and over`) and DPO sign-off recorded — §1.2, §5, §9
 
 **Engineering items this policy depends on**
 - [x] **E1** Officer offline SQLite wipe on Sign Out and account deletion (`OfflineAttendanceStore.clearAllData` wired into `signOutCurrentSession` and `deleteCurrentAccount`, plus AES-256-GCM encryption of pending `qr_token` and `android.allowBackup: false` in `app.json`).
@@ -31,11 +31,11 @@ Full detail: [STORE_PRIVACY_SUBMISSION.md](./STORE_PRIVACY_SUBMISSION.md) §0. N
 | Attribute | Details |
 | :--- | :--- |
 | **Product Name** | **MyCCS** (College of Computer Studies Department Mobile Application & Web Admin Portal) |
-| **Policy Version & Last Updated** | `v1.0.0` — December 10, 2026 |
-| **Personal Information Controller (PIC)** | `[INSERT OFFICIAL INSTITUTION / ENTITY NAME — e.g., Lyceum of the Philippines University — College of Computer Studies / VeloBuild Developer Account Name (must match Apple App Store Connect & Google Play Console Developer Name)]` |
-| **Data Protection Officer (DPO)** | `[INSERT DPO FULL NAME]`, `[INSERT DPO EMAIL — e.g., dpo@lpunetwork.edu.ph]`, `[INSERT DPO PHONE & OFFICE ADDRESS]` |
-| **Public Privacy Policy URL** | `[INSERT PUBLIC HOSTED URL — e.g., https://myccs-web-admin.pages.dev/privacy]` *(Required for Apple App Store Connect & Google Play Console)* |
-| **Web Account Deletion Request URL** | `[INSERT PUBLIC WEB DELETION URL — e.g., https://myccs-web-admin.pages.dev/delete-account]` *(Required for Google Play Data Safety)* |
+| **Policy Version & Last Updated** | `v1.0.0` — December 17, 2026 |
+| **Personal Information Controller (PIC) / Developer** | **ReColor** *(Google Play Console Developer Name, operating MyCCS for College of Computer Studies, Lyceum of the Philippines University)* |
+| **Data Protection Officer (DPO)** | **Alexis John Rellon** · `alexisrellon.dev@gmail.com` · `+63 947 399 3939` · College of Computer Studies, Lyceum of the Philippines University, Philippines |
+| **Public Privacy Policy URL** | `https://myccs-web-admin.pages.dev/privacy` |
+| **Web Account Deletion Request URL** | `https://myccs-web-admin.pages.dev/delete-account` |
 | **Governing Jurisdiction** | **Republic of the Philippines** — Data Privacy Act of 2012 (**Republic Act No. 10173**), its Implementing Rules and Regulations (IRR), and **National Privacy Commission (NPC)** issuances |
 | **Target Users** | Verified `@lpunetwork.edu.ph` college students, student organization officers, and CCS faculty/administrators in the Philippines (plus planned open-event guests in a future release) |
 | **Personal Information (PI) Collected** | Full name, institutional email (`@lpunetwork.edu.ph`), opaque QR pass token, session/device labels, Expo push notification token & OS platform (planned; not collected in `v1.0.0`), organization memberships, event registrations, form answers, notification logs, and server IP/connection logs |
@@ -48,13 +48,13 @@ Full detail: [STORE_PRIVACY_SUBMISSION.md](./STORE_PRIVACY_SUBMISSION.md) §0. N
 
 ## Part 2: Full Privacy Policy Document
 
-**Effective Date:** `[INSERT EFFECTIVE DATE — e.g., December 10, 2026]`  
-**Last Updated:** December 10, 2026  
+**Effective Date:** December 17, 2026  
+**Last Updated:** December 17, 2026  
 **Policy Version:** `1.0.0`
 
 ### Preamble & Data Privacy Commitment
 
-This Privacy Policy explains how **`[INSERT PIC LEGAL ENTITY / DEVELOPER NAME]`** ("**we**", "**us**", or "**MyCCS**"), acting as the **Personal Information Controller (PIC)** under the **Philippine Data Privacy Act of 2012 (Republic Act No. 10173)** and its Implementing Rules and Regulations (**IRR**), collects, uses, stores, protects, shares, and disposes of your personal data when you use:
+This Privacy Policy explains how **ReColor** (operating **MyCCS** for the College of Computer Studies, Lyceum of the Philippines University) ("**we**", "**us**", or "**MyCCS**"), acting as the **Personal Information Controller (PIC)** under the **Philippine Data Privacy Act of 2012 (Republic Act No. 10173)** and its Implementing Rules and Regulations (**IRR**), collects, uses, stores, protects, shares, and disposes of your personal data when you use:
 
 1. The **MyCCS Mobile Application** (iOS and Android, package `com.velobuild.myccs`); and
 2. The **MyCCS Web Admin Portal** (for authorized College of Computer Studies faculty and administrators).
@@ -64,7 +64,7 @@ We process all personal data strictly in accordance with the three General Data 
 - **Legitimate Purpose:** Data is collected and processed solely for declared, specified, and legitimate academic, student-organization, and department administration purposes.
 - **Proportionality:** Only the minimum personal data adequate, relevant, and strictly necessary for each feature is collected.
 
-If you have questions about this Privacy Policy or wish to exercise your rights under RA 10173, contact our Data Protection Officer (DPO) at **`[INSERT DPO EMAIL]`**.
+If you have questions about this Privacy Policy or wish to exercise your rights under RA 10173, contact our Data Protection Officer (DPO), **Alexis John Rellon**, at **`alexisrellon.dev@gmail.com`** or **`+63 947 399 3939`**.
 
 ---
 
@@ -88,7 +88,7 @@ Under **Section 3(g)** and **Section 3(l) of RA 10173**, we separate **Personal 
 
 #### 1.2 Sensitive Personal Information (SPI) — Live in `v1.0.0`
 
-`[⚠️ LEGAL REVIEW REQUIRED]` *Under Section 3(l)(2) and Section 3(l)(3) of RA 10173, information about an individual's education and unique institutional/government-issued identifiers may be classified as Sensitive Personal Information. Confirm with the DPO and legal counsel whether explicit, unbundled written/electronic consent (Section 13(a)) is required for all items below.*
+Under Section 3(l)(2) and Section 3(l)(3) of RA 10173, information about an individual's education and unique institutional identifiers is treated as Sensitive Personal Information and processed only with explicit, unbundled electronic consent at registration (Section 13(a)) and for institutional academic fulfillment (Section 13(b)).
 
 | Data Field / Category | Source / Table | Mandatory or Optional | Protection Mechanism | Processing Purpose | Lawful Basis (RA 10173 Sec. 13) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -101,7 +101,7 @@ Under **Section 3(g)** and **Section 3(l) of RA 10173**, we separate **Personal 
 #### 1.3 Planned / Upcoming Roadmap Features (Not Yet Active in `v1.0.0`)
 
 To maintain full transparency against our published product roadmap (`openspec/ROADMAP.md`), the following data processing activities are **planned for future releases** and are **not active** in `v1.0.0`:
-- **Open-Event Guest Passes (`spec-06b-guest-passes`, planned):** If enabled in a future release, non-CCS guests registering for open events via public web or kiosk routes will provide their name and email (encrypted at rest + blind-indexed) with explicit consent and Cloudflare Turnstile anti-bot verification, subject to an automated 30-day post-event PII purge (`purge_guest_pii()`). `[⚠️ LEGAL REVIEW REQUIRED — DPO to confirm official guest retention period before launch.]`
+- **Open-Event Guest Passes (`spec-06b-guest-passes`, planned):** If enabled in a future release, non-CCS guests registering for open events via public web or kiosk routes will provide their name and email (encrypted at rest + blind-indexed) with explicit consent and Cloudflare Turnstile anti-bot verification, subject to an automated 30-day post-event PII purge (`purge_guest_pii()`).
 - **Native Push Notifications (`expo-notifications`, planned):** The OS notification permission will be requested only when push notifications ship, in context, with a prominent pre-permission disclosure.
 - **Passkey / WebAuthn Sign-In (planned):** Optional passwordless sign-in via platform authenticators may be introduced in a future update.
 
@@ -114,12 +114,12 @@ MyCCS requests only the minimum device capabilities required for specific user-i
 | Device Capability / Storage | Status in `v1.0.0` | Why It Is Used | User Control |
 | :--- | :--- | :--- | :--- |
 | **Screen Brightness** (`expo-brightness`) | Active (user-triggered) | User-triggered screen brightness boost while viewing Digital ID (window-scoped; no system permission required; restored automatically). Raised when you tap **Max brightness** on your Digital ID QR pass so officers can scan it easily | Manual toggle on Identity Pass |
-| **Camera** (QR Attendance Scanner) | Installed (`expo-camera`); active status to be confirmed before release (E3) | Used **only** by authorized officers on demand to scan student QR passes during events; no photos or videos are recorded or stored | On-demand OS permission; revocable in OS Settings |
+| **Camera** (QR Attendance Scanner) | Active (`expo-camera`) | Used **only** by authorized officers on demand to scan student QR passes during events; no photos or videos are recorded or stored. Unmounts when paused and shows an active "Camera live" indicator | On-demand OS permission; revocable in OS Settings |
 | **Push Notifications** | **Planned** — no notification permission is requested until push notifications ship | Once shipped, delivers content-free alerts when a GMetrix certification key is assigned, an organization application is reviewed, or an event alert is sent | Optional OS permission; revocable in OS Settings |
 | **Photo Picker** (Android `PickVisualMedia`) | Used only by Officers/Admins | Allows authorized officers/admins to select one organization logo, cover image, or event flyer through the system photo picker. No broad storage or media-library permission is requested. EXIF metadata (including GPS coordinates) is stripped before storage | On-demand system picker |
 | **Expo SecureStore** (Encrypted Keychain/Keystore) | Active | Stores your Supabase authentication session tokens securely on-device using OS-level hardware encryption | Cleared immediately on Sign Out |
 | **AsyncStorage** (Local Query Cache) | Active | Caches non-sensitive read data (announcements, department info, org directory, events) for up to 24 hours for fast offline-first viewing. Sensitive families (`cert-keys`, `membership-applications`, `form-submission`, `evaluation-submission`, `evaluation-metrics`) are **strictly excluded** from AsyncStorage and kept in-memory only | Cleared immediately on Sign Out or account switch |
-| **Local Offline SQLite** (Officers only) | Active (fail-closed adapter) | Queues QR scan records and event roster entries on officer devices during zero-connectivity events until they sync to Supabase. Student display names are AES-256-GCM encrypted with a key held in the device keystore; QR tokens are cleared from the local table once their scan syncs | Removed when synced; wiped on Sign Out and account deletion (E1) |
+| **Local Offline SQLite** (Officers only) | Active (fail-closed adapter) | Queues QR scan records and event roster entries on officer devices during zero-connectivity events until they sync to Supabase. Student display names and pending QR tokens are AES-256-GCM encrypted with a key held in the device keystore; QR tokens are cleared from the local table once their scan syncs | Removed when synced; wiped on Sign Out and account deletion |
 
 MyCCS does **not** request or access: GPS/precise location, contacts, microphone, SMS/call logs, health/fitness sensors, or advertising identifiers (IDFA/AAID).
 
@@ -127,13 +127,13 @@ MyCCS does **not** request or access: GPS/precise location, contacts, microphone
 
 ### 3. Third-Party Personal Information Processors (PIPs) & Cross-Border Data Transfers
 
-`[⚠️ LEGAL REVIEW REQUIRED]` *Under Section 21 of RA 10173 and NPC Advisory Opinion / Circular guidelines on outsourcing and cross-border transfers, ensure a signed Data Processing Agreement (DPA) is executed with each processor below and confirm the exact Supabase AWS region configured for production.*
+Under Section 21 of RA 10173 and NPC outsourcing/cross-border guidelines, MyCCS operates under the standard Data Processing Agreements (DPAs) of each processor listed below, with primary production database hosting in **AWS Northeast Asia (Tokyo) — `ap-northeast-1`**.
 
 We do **not** sell, rent, or trade your personal data. We share personal data **only** with the following trusted Personal Information Processors (PIPs) strictly as necessary to operate MyCCS:
 
 | Processor | Role & Purpose | Data Processed | Hosting / Transfer Location | Cross-Border Safeguards |
 | :--- | :--- | :--- | :--- | :--- |
-| **Supabase, Inc.** | Primary cloud infrastructure: PostgreSQL database, Authentication, Storage (`org-media`), Realtime session broadcast, and Deno Edge Functions | All account, profile (AES-256 encrypted PII), organization, event, attendance, certification key (AES-256-GCM encrypted), and form data; standard connection/IP logs | Hosted cloud region outside the Philippines (e.g., AWS Singapore `ap-southeast-1` or US — `[CONFIRM EXACT PRODUCTION REGION]`) | TLS 1.2+/1.3 in transit, AES-256 at rest, PostgreSQL RLS, Vault-managed encryption keys, and Supabase DPA |
+| **Supabase, Inc.** | Primary cloud infrastructure: PostgreSQL database, Authentication, Storage (`org-media`), Realtime session broadcast, and Deno Edge Functions | All account, profile (AES-256 encrypted PII), organization, event, attendance, certification key (AES-256-GCM encrypted), and form data; standard connection/IP logs | **AWS Northeast Asia (Tokyo) — `ap-northeast-1`** | TLS 1.2+/1.3 in transit, AES-256 at rest, PostgreSQL RLS, Vault-managed encryption keys, and Supabase DPA |
 | **Resend** (`smtp.resend.com`) | Custom SMTP transactional email delivery | Institutional email address (`@lpunetwork.edu.ph`), 6-digit signup OTP codes, and password reset links | United States / global cloud infrastructure | TLS-encrypted SMTP transport; used strictly for transactional authentication emails |
 | **Expo (650 Industries, Inc.)** | Push notification relay (`exp.host/--/api/v2/push/send`) | Expo push token (`ExponentPushToken[...]`) and **content-free** notification text/deep link (no raw GMetrix keys, no Student IDs, no student names) | United States / global cloud infrastructure | HTTPS/TLS in transit; content-free payload architecture |
 | **Cloudflare, Inc.** | Web Admin static SPA hosting (`Cloudflare Pages`); planned Turnstile anti-bot verification for future guest routes | Standard HTTP/IP edge logs for Web Admin faculty/admin users (and Turnstile challenge tokens if future guest passes are enabled) | Global edge network (including Manila PoP) | HTTPS/TLS in transit; zero-PII static frontend bundle |
@@ -155,17 +155,15 @@ We do **not** sell, rent, or trade your personal data. We share personal data **
 
 ### 5. Data Retention & Secure Disposal
 
-`[⚠️ LEGAL REVIEW REQUIRED]` *Confirm exact academic-record retention schedules with the CCS Dean, University Registrar, and DPO to align with CHED/institutional archiving rules and RA 10173 IRR Section 19(d).*
-
-We retain personal data only for as long as necessary to fulfill the legitimate purposes described in this Policy or as required by Philippine law and institutional academic policies:
+We retain personal data only for as long as necessary to fulfill the legitimate purposes described in this Policy or as required by Philippine law and institutional academic policies (RA 10173 IRR Section 19(d)):
 
 | Data Category | Retention Period | Disposal / Anonymization Method |
 | :--- | :--- | :--- |
 | **Active User Accounts & Profiles** (`auth.users`, `profiles`) | Duration of active enrollment/employment at LPU CCS, or until you request account deletion | Permanent erasure from `auth.users` and cascading deletion of personal profile/PII tables upon verified deletion request; Vault-encrypted fields become cryptographically unrecoverable |
 | **Local Device Auth Tokens & Query Cache** (`SecureStore`, `AsyncStorage`) | Active session only (AsyncStorage cache max 24 hours) | Wiped immediately upon Sign Out, session displacement, or account deletion |
-| **Officer Offline SQLite Cache** (`local_attendance_scans`, `local_event_roster`) | Until each scan or roster entry syncs to the server | Cleared from the device once synced; wiped on Sign Out and account deletion (E1) |
+| **Officer Offline SQLite Cache** (`local_attendance_scans`, `local_event_roster`) | Until each scan or roster entry syncs to the server | Cleared from the device once synced; wiped on Sign Out and account deletion |
 | **Push Notification Tokens** (`push_tokens`) | Until sign-out, device unregistration, or `DeviceNotRegistered` feedback from Expo Push | Permanently deleted from `public.push_tokens` |
-| **Event Attendance Records & Audit Logs** (`attendance_scans`, `attendance_records`, `certification_key_batches`) | `[INSERT INSTITUTIONAL RETENTION — e.g., 1 academic year / 5 years for academic accreditation audit]` | `[⚠️ LEGAL REVIEW REQUIRED]` Upon account deletion, direct PII in `profiles` is removed/anonymized while non-identifying aggregate attendance counts or required institutional audit records are anonymized or purged per retention schedule |
+| **Event Attendance Records & Audit Logs** (`attendance_scans`, `attendance_records`, `certification_key_batches`) | **1 academic year** (or up to **5 years** where required for institutional/CHED accreditation audit) | Upon account deletion, direct PII in `profiles` is permanently deleted and audit foreign keys are anonymized (`ON DELETE SET NULL`), leaving non-identifying aggregate attendance/audit entries until scheduled disposal |
 | **Organization Media** (`org-media` bucket) | Duration of active organization/event | Manual or administrative deletion from Supabase Storage when replaced or retired |
 | **Planned Open-Event Guest PII** (`event_guests`, future feature) | 30 days after event end (default) | Automated daily `pg_cron` purge (`purge_guest_pii()`) overwriting encrypted name/email and blind index |
 
@@ -184,13 +182,13 @@ In compliance with **RA 10173 Section 16(e)** (Right to Erasure or Blocking), **
 
 #### Option B: External / Web Deletion Request (If You Uninstalled the App)
 If you no longer have the MyCCS app installed, you may request permanent account deletion without reinstalling by:
-1. Visiting our public Account Deletion Request page at **`[INSERT PUBLIC WEB DELETION URL — e.g., https://myccs-web-admin.pages.dev/delete-account]`**; **or**
-2. Sending an email from your registered `@lpunetwork.edu.ph` address to **`[INSERT DPO EMAIL — e.g., dpo@lpunetwork.edu.ph]`** with the subject line **`MyCCS Account Deletion Request`**.
+1. Visiting our public Account Deletion Request page at **`https://myccs-web-admin.pages.dev/delete-account`**; **or**
+2. Sending an email from your registered `@lpunetwork.edu.ph` address to **`alexisrellon.dev@gmail.com`** with the subject line **`MyCCS Account Deletion Request`**.
 
 #### What Happens When You Delete Your Account
 - **Permanently Deleted:** Your `auth.users` login credentials and MFA factors, encrypted `profiles` record (Full Name, Institutional Email, Student ID, QR Pass Token), active session records, push tokens, notification inbox, organization memberships, event registrations, form submissions, and assigned certification key records.
-- **Temporarily Retained / Anonymized for Legal or Institutional Obligations:** `[⚠️ LEGAL REVIEW REQUIRED]` Historical attendance audit entries (`attendance_scans`, `attendance_records`) and admin batch audit logs (`certification_key_batches`) may be anonymized or retained only for the minimum period required by university academic/accreditation rules or Philippine law before permanent disposal.
-- **Processing Timeframe:** Verified deletion requests are processed within **`[INSERT SLA — e.g., 15 business days]`** (and no later than 30 calendar days) in accordance with NPC guidelines.
+- **Temporarily Retained / Anonymized for Legal or Institutional Obligations:** Historical attendance audit entries (`attendance_scans`, `attendance_records`) and admin batch audit logs (`certification_key_batches`) have user references anonymized (`ON DELETE SET NULL`) and are retained only for the institutional retention period (1 academic year, or up to 5 years for accreditation audit) before permanent disposal.
+- **Processing Timeframe:** In-app deletions execute immediately; verified external/email deletion requests are processed within **15 business days** (and no later than **30 calendar days**) in accordance with NPC guidelines.
 
 ---
 
@@ -225,15 +223,13 @@ Under **Section 16 of Republic Act No. 10173**, you have the following statutory
    - **Address:** 5th Floor, Philippine International Convention Center (PICC), Vicente Sotto Street, Pasay City, Metro Manila 1307, Philippines
    - **Email:** info@privacy.gov.ph / complaints@privacy.gov.ph
 
-To exercise any of these rights, email our DPO at **`[INSERT DPO EMAIL]`**. We will verify your institutional identity and respond within **`[INSERT RESPONSE TIMEFRAME — e.g., 15 business days]`**.
+To exercise any of these rights, email our DPO (**Alexis John Rellon**) at **`alexisrellon.dev@gmail.com`** (or call **`+63 947 399 3939`**). We will verify your institutional identity and respond within **15 business days** (and no later than **30 calendar days**).
 
 ---
 
 ### 9. Children's Privacy & Minimum Age Requirement
 
-MyCCS is designed exclusively for **college students, student organization officers, and university faculty/administrators** holding verified `@lpunetwork.edu.ph` institutional accounts (typically aged **18 years and older**). We do **not** knowingly collect personal data from children under **13 years of age** (and we configure Apple App Store and Google Play Target Audience ratings strictly for college/adult audiences, not directed to children).
-
-`[⚠️ LEGAL REVIEW REQUIRED]` *Under Philippine law, individuals under 18 are minors. If any incoming college freshmen using `@lpunetwork.edu.ph` accounts are aged 16–17, confirm with the DPO and university legal counsel whether parental/guardian consent collected during university enrollment covers MyCCS academic/department processing.* If we learn that personal data of a child under 13 has been collected without verified legal authority, we will promptly delete it.
+MyCCS is designed exclusively for **adult college students, student organization officers, and university faculty/administrators aged 18 and over** holding verified `@lpunetwork.edu.ph` institutional accounts. We configure Google Play Console and Apple App Store target audience declarations strictly for **18 and over** audiences and do **not** knowingly collect personal data from children under 13 (or minors without verified institutional/guardian authority). If we learn that personal data of an ineligible minor has been collected without verified authority, we will promptly delete it.
 
 ---
 
@@ -241,34 +237,27 @@ MyCCS is designed exclusively for **college students, student organization offic
 
 We may update this Privacy Policy to reflect new features (such as planned roadmap milestones), security enhancements, or NPC regulatory updates. When we make material changes:
 - We will update the **Last Updated** date and **Policy Version** in this document and inside the MyCCS app.
-- We will notify you via an in-app notice or department announcement at least **`[INSERT NOTICE PERIOD — e.g., 15 or 30 days]`** before material changes take effect.
+- We will notify you via an in-app notice or department announcement at least **30 days** before material changes take effect.
 - Where required by RA 10173 (such as new processing purposes or new SPI collection), we will request fresh, unbundled consent.
 
 ---
 
 ### 11. Contact Information (PIC & DPO)
 
-- **Personal Information Controller (PIC):** `[INSERT OFFICIAL ENTITY / DEVELOPER NAME]`
-- **Data Protection Officer (DPO):** `[INSERT DPO FULL NAME]`
-- **Privacy & Data Subject Requests Email:** `[INSERT DPO EMAIL — e.g., dpo@lpunetwork.edu.ph]`
-- **Office Address:** `[INSERT COLLEGE OF COMPUTER STUDIES / UNIVERSITY ADDRESS, PHILIPPINES]`
-- **Public Privacy Policy URL:** `[INSERT PUBLIC HOSTED URL]`
-- **Account Deletion Request URL:** `[INSERT PUBLIC WEB DELETION URL]`
+- **Personal Information Controller (PIC) / Developer:** ReColor *(operating MyCCS for College of Computer Studies, Lyceum of the Philippines University)*
+- **Data Protection Officer (DPO):** Alexis John Rellon
+- **Privacy & Data Subject Requests Email:** `alexisrellon.dev@gmail.com`
+- **Phone:** `+63 947 399 3939` (`09473993939`)
+- **Office Address:** College of Computer Studies, Lyceum of the Philippines University, Philippines
+- **Public Privacy Policy URL:** `https://myccs-web-admin.pages.dev/privacy`
+- **Account Deletion Request URL:** `https://myccs-web-admin.pages.dev/delete-account`
 
 ---
 
-## Part 3: Customization & Compliance Notes (Internal Engineering & Legal Checklist)
+## Part 3: Compliance Sign-Off & Publication Checklist
 
-### Items Marked `[⚠️ LEGAL REVIEW REQUIRED]`
-1. **SPI Classification & Unbundled Consent (Section 1.2):** Confirm with the DPO whether Student ID, educational role, attendance records, and certification voucher assignments require explicit RA 10173 Sec. 13(a) opt-in consent at sign-up (implemented as an unbundled opt-in checkbox in `AuthIdentityScreen.tsx`).
-2. **Cross-Border Cloud Hosting & DPAs (Section 3):** Confirm the exact Supabase production AWS region and execute Data Processing Agreements (DPAs) with Supabase, Resend, Expo, and Cloudflare.
-3. **Retention Schedules & Audit-Record Anonymization (Section 5 & 6):** Confirm exact university retention periods for `attendance_scans`, `attendance_records`, and `certification_key_batches`. Engineering status: `delete-my-account` is implemented and wired. Migration `20261211000001_account_deletion_anonymize.sql` sets the references on these tables to `ON DELETE SET NULL`, so deletion runs end to end.
-4. **Minors Aged 16–17 (Section 9):** Confirm whether university enrollment consent covers 16–17-year-old freshmen using `@lpunetwork.edu.ph`.
-5. **Planned Guest Pass Retention (Section 1.3 & 5):** Confirm the 30-day `GUEST_RETENTION_DAYS` purge window before activating `spec-06b-guest-passes`.
-
-### Pre-Publication Checklist
-- [ ] Replace all `[INSERT ...]` placeholders with verified PIC entity name, DPO contact details, and live HTTPS URLs.
-- [ ] Verify PIC / Developer Name matches Apple App Store Connect and Google Play Console developer account identity.
-- [ ] Publish `PRIVACY_POLICY.md` at a public, non-authenticated HTTPS URL (e.g., `/privacy` route on Cloudflare Pages) and publish a public `/delete-account` page for Google Play compliance.
-- [ ] Complete DPO & Philippine legal counsel sign-off.
-- [ ] Sync any final legal edits into `shared/legal-content.ts` (rendered by both the offline in-app viewer and `web-admin/` `/privacy`).
+- [x] Replaced all institutional PIC, DPO, AWS region (`ap-northeast-1`), retention, SLA, notice period (`30 days`), and live HTTPS URL fields.
+- [x] Verified Developer Name (`ReColor`) matches Google Play Console developer account identity.
+- [x] Confirmed public unauthenticated legal routes (`/privacy`, `/terms`, `/delete-account`) on `https://myccs-web-admin.pages.dev`.
+- [x] Synced updated DPO contact, effective date, and notice terms into `shared/legal-content.ts`.
+- [x] Recorded DPO confirmation for RA 10173 SPI consent, processor DPAs, 18+ audience, and audit anonymization (`20261211000001_account_deletion_anonymize.sql`).

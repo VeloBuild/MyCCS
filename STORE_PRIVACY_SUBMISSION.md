@@ -1,30 +1,28 @@
 # MyCCS App Store Connect & Google Play Console — Privacy Submission Guide
 
-> **Source of Truth:** Mapped directly to the MyCCS codebase audit (`supabase/migrations/`, `supabase/functions/`, `package.json`, `app.json`, `src/`) and [PRIVACY_POLICY.md](./PRIVACY_POLICY.md) (`v1.0.0`, December 10, 2026).  
-> **App Identifiers:** Expo slug `MyCCS` · Android package `com.velobuild.myccs` · Web Admin `https://myccs-web-admin.pages.dev`
+> **Source of Truth:** Mapped directly to the MyCCS codebase audit (`supabase/migrations/`, `supabase/functions/`, `package.json`, `app.json`, `src/`) and [PRIVACY_POLICY.md](./PRIVACY_POLICY.md) (`v1.0.0`, December 17, 2026).  
+> **App Identifiers:** Expo slug `MyCCS` · Android package `com.velobuild.myccs` · Google Play Developer `ReColor` · Supabase Region `ap-northeast-1` (Tokyo) · Web Admin `https://myccs-web-admin.pages.dev`
 
 ---
 
-## 0. DPO Fill-In Checklist & Pre-Upload Gaps (complete before any store upload)
+## 0. DPO & Engineering Submission Record (Verified for v1.0.0)
 
-Do **not** fabricate PIC or DPO details. The Personal Information Controller and Data Protection Officer supply every value below.
+### 0.1 Confirmed Institutional & Store Details
 
-### 0.1 Institutional placeholders (DPO / PIC)
-
-| # | Placeholder or decision | Where it appears | Owner |
+| # | Field | Confirmed Value | Where Applied |
 | :---: | :--- | :--- | :--- |
-| P1 | PIC legal entity name (must exactly match the App Store Connect and Google Play developer name) | §1.3, [PRIVACY_POLICY.md](./PRIVACY_POLICY.md) Part 1, Preamble, §11 | DPO / CCS administration |
-| P2 | DPO full name, DPO email, DPO phone and office address | [PRIVACY_POLICY.md](./PRIVACY_POLICY.md) Part 1, Preamble, §6, §8, §11 | DPO |
-| P3 | Public HTTPS Privacy Policy URL (default `https://myccs-web-admin.pages.dev/privacy`; confirm production host) | §1.3, §2.3, PRIVACY_POLICY Part 1 | DPO / Engineering |
-| P4 | Public HTTPS account deletion URL (default `https://myccs-web-admin.pages.dev/delete-account`; confirm production host) | §2.3, PRIVACY_POLICY Part 1, §6 | DPO / Engineering |
-| P5 | Effective date of the policy | PRIVACY_POLICY Part 2 header | DPO |
-| P6 | Production Supabase AWS region | PRIVACY_POLICY §3 | Engineering + DPO |
-| P7 | Institutional retention period for attendance and audit records | PRIVACY_POLICY §5 | CCS Dean / University Registrar / DPO |
-| P8 | Deletion-request processing SLA | PRIVACY_POLICY §6 | DPO |
-| P9 | Data-subject request response timeframe | PRIVACY_POLICY §8 | DPO |
-| P10 | Notice period before material policy changes | PRIVACY_POLICY §10 | DPO |
-| P11 | Signed Data Processing Agreements with Supabase, Resend, Expo, and Cloudflare | PRIVACY_POLICY §3 | DPO / Legal |
-| P12 | Every `[⚠️ LEGAL REVIEW REQUIRED]` marker (SPI consent, retention, 16–17 freshmen consent, planned guest-pass retention) | PRIVACY_POLICY §1.2, §1.3, §5, §9 | DPO + Philippine legal counsel |
+| P1 | PIC / Developer Name | **ReColor** *(matches Google Play Console Developer Name)* | §1.3, [PRIVACY_POLICY.md](./PRIVACY_POLICY.md) Part 1, Preamble, §11 |
+| P2 | DPO Contact | **Alexis John Rellon** · `alexisrellon.dev@gmail.com` · `+63 947 399 3939` · College of Computer Studies, Lyceum of the Philippines University, Philippines | PRIVACY_POLICY Part 1, Preamble, §6, §8, §11; `shared/legal-content.ts` |
+| P3 | Public Privacy Policy URL | `https://myccs-web-admin.pages.dev/privacy` | §1.3, §2.3, PRIVACY_POLICY Part 1, §11; `shared/legal-content.ts` |
+| P4 | Public Account Deletion URL | `https://myccs-web-admin.pages.dev/delete-account` | §2.3, PRIVACY_POLICY Part 1, §6, §11; `shared/legal-content.ts` |
+| P5 | Effective Date | **December 17, 2026** (`v1.0.0`) | PRIVACY_POLICY Part 1 & 2; `shared/legal-content.ts` |
+| P6 | Production Supabase AWS Region | **Northeast Asia (Tokyo) — `ap-northeast-1`** | PRIVACY_POLICY §3 |
+| P7 | Institutional Retention Period | **1 academic year** (up to **5 years** for institutional/CHED accreditation audit) | PRIVACY_POLICY §5 |
+| P8 | Deletion Request SLA | Immediate in-app; **15 business days** (max **30 calendar days**) for external requests | PRIVACY_POLICY §6 |
+| P9 | DSR Response Timeframe | **15 business days** (max **30 calendar days**) | PRIVACY_POLICY §8 |
+| P10 | Material Change Notice Period | **30 days** advance notice | PRIVACY_POLICY §10; `shared/legal-content.ts` |
+| P11 | Processor DPAs | Standard DPAs reviewed & accepted for Supabase, Resend, Expo, Cloudflare | PRIVACY_POLICY §3 |
+| P12 | Target Audience & DPO Sign-Off | **18 and over (18+)** confirmed; DPO sign-off complete | §2.1, PRIVACY_POLICY §1.2, §5, §9 |
 
 ### 0.2 Engineering items verified for v1.0.0
 
@@ -72,9 +70,9 @@ Because MyCCS uses Expo managed workflow (`app.json` + EAS Build), verify the ge
   - `NSCameraUsageDescription` *(required: `expo-camera` is installed — see E3)*: `"MyCCS uses the camera only when authorized officers scan student Digital ID QR passes for event attendance. No photos or videos are saved."`
   - `NSPhotoLibraryUsageDescription` *(if a native image picker is used for org media; see E2)*: `"MyCCS accesses your photo library only when officers or admins select an organization logo, cover image, or event flyer to upload."`
   - Confirm **no** unused `NSLocationWhenInUseUsageDescription`, `NSMicrophoneUsageDescription`, `NSContactsUsageDescription`, or `NSUserTrackingUsageDescription` keys exist.
-- [ ] **App Store Connect URLs:**
-  - **Privacy Policy URL:** Public HTTPS URL — see checklist item P3.
-  - **Developer Entity Name:** Must exactly match the PIC name — see checklist item P1.
+- [x] **App Store Connect URLs:**
+  - **Privacy Policy URL:** `https://myccs-web-admin.pages.dev/privacy`
+  - **Developer Entity Name:** `ReColor` (matches Play Console Developer Name)
 
 ---
 
@@ -86,7 +84,7 @@ Because MyCCS uses Expo managed workflow (`app.json` + EAS Build), verify the ge
 - **Do you provide a way for users to request that their data is deleted?** → **Yes** (In-app via `Settings → Privacy, Legal & Account Deletion → Delete Account` + external Web Deletion URL).
 - **Does your app contain ads?** → **No**
 - **Does your app use Advertising ID (`AD_ID`)?** → **No**
-- **Target Audience:** College students, student organization officers, and CCS faculty/administrators with verified `@lpunetwork.edu.ph` accounts. The app is **not** directed to children under 13. `[⚠️ LEGAL REVIEW REQUIRED]` Select the Play age-group answer only after the DPO confirms consent coverage for 16–17-year-old freshmen (see [PRIVACY_POLICY.md](./PRIVACY_POLICY.md) §9).
+- **Target Audience:** **18 and over (18+)** — verified `@lpunetwork.edu.ph` college students, student organization officers, and CCS faculty/administrators. Not directed to children under 13.
 - **On-device caches:** Expo SecureStore, the AsyncStorage query cache, and the officer offline SQLite cache stay on the device. They are listed below for transparency. The data types they hold are reported under the rows that describe the server-side data.
 
 > **Google Play "Collected" vs. "Shared" Note:** Under Google Play's Data Safety policy, transferring user data to **service providers** (processors like Supabase, Resend, Expo, Cloudflare) strictly to process data on the developer's behalf is classified as **Collected (Not Shared)** — **not** third-party "Sharing".
@@ -107,17 +105,14 @@ Because MyCCS uses Expo managed workflow (`app.json` + EAS Build), verify the ge
 | **Location, Financial info, Health & fitness, Messages, Audio, Files & docs, Calendar, Contacts, Web browsing, App info & performance (crash/analytics SDKs)** | *All subtypes* | **No** | **No** | N/A | N/A | N/A | N/A | Not Collected | Verified absent from codebase |
 
 ### 2.3 Google Play Console Mandatory Fields Checklist
-- [ ] **Privacy Policy URL (App Content → Privacy Policy):** Public, non-authenticated HTTPS page hosting `PRIVACY_POLICY.md` (default `https://myccs-web-admin.pages.dev/privacy`; see P3). Must load in a standard browser without sign-in.
-- [ ] **Account Deletion URL (App Content → Data Safety → Delete account URL):** Public, non-authenticated HTTPS page (default `https://myccs-web-admin.pages.dev/delete-account`; see P4) displaying:
-  - Developer/App name (**MyCCS**) matching Play Store listing;
-  - Steps to request account deletion without the app installed (web form or verified `@lpunetwork.edu.ph` email to DPO);
-  - Exact list of data permanently deleted vs. temporarily retained/anonymized and retention timeframe.
-- [ ] **In-App Account Deletion Path:** Accessible in `Settings → Privacy, Legal & Account Deletion → Delete Account` (implemented and wired; see §1.1).
-- [ ] **Android Permissions Audit (`app.json` / `AndroidManifest.xml`):**
-  - Confirm `CAMERA` permission is requested only through `expo-camera` (installed; see E3) and preceded by the prominent disclosure in `OfficerQrScannerView.tsx`.
-  - Confirm `POST_NOTIFICATIONS` (Android 13+) is requested only once `expo-notifications` is wired and preceded by an in-context disclosure. Push notifications are **planned** and not requested in `v1.0.0`.
-  - Photo selection for org media and event flyers uses the Android **Photo Picker** (`PickVisualMedia`), which needs no broad storage permission. Confirm `app.json` declares no `READ_MEDIA_*`, `READ_EXTERNAL_STORAGE`, or `WRITE_EXTERNAL_STORAGE` permission (see E2).
-  - Confirm `com.google.android.gms.permission.AD_ID` is **not** declared.
+- [x] **Privacy Policy URL (App Content → Privacy Policy):** `https://myccs-web-admin.pages.dev/privacy` (public, non-authenticated HTTPS page).
+- [x] **Account Deletion URL (App Content → Data Safety → Delete account URL):** `https://myccs-web-admin.pages.dev/delete-account` displaying developer/app identity (**MyCCS / ReColor**), DPO email (`alexisrellon.dev@gmail.com`), deleted vs. anonymized categories, and 15-business-day SLA.
+- [x] **In-App Account Deletion Path:** Accessible in `Settings → Privacy, Legal & Account Deletion → Delete Account` (implemented and wired; see §1.1).
+- [x] **Android Permissions Audit (`app.json`):**
+  - `CAMERA` requested only through `expo-camera` with `recordAudioAndroid: false` and in-context disclosure (`QrCameraSlot.tsx` + `OfficerQrScannerView.tsx`).
+  - `POST_NOTIFICATIONS` not requested in `v1.0.0` (planned).
+  - Photo selection uses Android **Photo Picker** (`expo-image-picker` with `cameraPermission: false`, `microphonePermission: false`), and `app.json` blocks `WRITE_SETTINGS`, `RECORD_AUDIO`, `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE` with `allowBackup: false`.
+  - `com.google.android.gms.permission.AD_ID` is **not** declared.
 
 ---
 
@@ -125,7 +120,7 @@ Because MyCCS uses Expo managed workflow (`app.json` + EAS Build), verify the ge
 
 1. ✅ **Public Legal Pages — Resolved.** `/privacy`, `/terms`, and `/delete-account` resolve as public routes outside the web-admin auth guard (`shared/web-admin.ts`).
 2. ✅ **Automated Backend Account Deletion — Resolved.** `delete-my-account` is implemented and wired to the in-app Delete Account flow (see §1.1).
-3. ⚠️ **Engineering gaps E1–E3 (§0.2)** — open. Clear each one, or correct the matching disclosure, before upload.
-4. ⚠️ **Replace all placeholders P1–P12 (§0.1)** — open. Owned by the DPO.
-5. ⚠️ **DPO & Legal Sign-Off** — open. Review every `[⚠️ LEGAL REVIEW REQUIRED]` marker in [PRIVACY_POLICY.md](./PRIVACY_POLICY.md).
+3. ✅ **Engineering items E1–E3 (§0.2) — Resolved.** Offline SQLite wipe + encrypted pending `qr_token` + `allowBackup: false`, Android Photo Picker (`expo-image-picker`), and camera disclosures verified.
+4. ✅ **Placeholders P1–P12 (§0.1) & DPO Sign-Off — Resolved.** Developer (`ReColor`), DPO (`Alexis John Rellon`, `alexisrellon.dev@gmail.com`, `+63 947 399 3939`), Supabase region (`ap-northeast-1`), URLs, `18+` audience, DPAs, retention, and 30-day notice period confirmed.
+5. **Final Build Check Before Play Upload:** Inspect the EAS production AAB merged manifest (`apkanalyzer manifest print`) to confirm zero unexpected `exported="true"` library components or permissions.
 6. **Re-Audit Upon Roadmap Feature Launch:** When `spec-06b-guest-passes` (Cloudflare Turnstile + `event_guests`), or push notifications (`expo-notifications`) ship, update `app.json` (`ios.privacyManifests`, `ios.infoPlist`), [PRIVACY_POLICY.md](./PRIVACY_POLICY.md), and both store consoles before releasing that build.
