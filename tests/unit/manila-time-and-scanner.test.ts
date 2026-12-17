@@ -118,46 +118,52 @@ describe('OfficerQrScannerView human-readable Manila timestamps', () => {
 
 describe('EventFormView Manila-today default schedule', () => {
   it('initializes new event start/end dates from defaultEventWindow instead of a hardcoded date', async () => {
-    const window = defaultEventWindow(Date.now());
-    const expectedStartDate = formatManilaDate(window.startsAt);
-    const expectedEndDate = formatManilaDate(window.endsAt);
+    const fixedNowMs = Date.parse('2026-12-16T02:30:00.000Z');
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(fixedNowMs);
+    try {
+      const window = defaultEventWindow(fixedNowMs);
+      const expectedStartDate = formatManilaDate(window.startsAt);
+      const expectedEndDate = formatManilaDate(window.endsAt);
 
-    const view = await render(
-      createElement(EventsAndAttendanceView, {
-        view: { kind: 'create' },
-        events: [],
-        organizations: [SAMPLE_ORG],
-        actor: {
-          profileId: OFFICER_ID,
-          role: 'officer',
-          memberships: [
-            {
-              organization_id: ORG_ID,
-              role: 'officer',
-              status: 'approved',
-            },
-          ],
-        },
-        loading: false,
-        mutating: false,
-        errorMessage: null,
-        actionMessage: null,
-        attendanceRecords: [],
-        attendanceLoading: false,
-        onNavigate: jest.fn(),
-        onRegisterEvent: jest.fn(),
-        onCancelRegistration: jest.fn(),
-        onCreateEvent: jest.fn(),
-        onUpdateEvent: jest.fn(),
-        onFinalizeAutoCheckout: jest.fn(),
-      })
-    );
+      const view = await render(
+        createElement(EventsAndAttendanceView, {
+          view: { kind: 'create' },
+          events: [],
+          organizations: [SAMPLE_ORG],
+          actor: {
+            profileId: OFFICER_ID,
+            role: 'officer',
+            memberships: [
+              {
+                organization_id: ORG_ID,
+                role: 'officer',
+                status: 'approved',
+              },
+            ],
+          },
+          loading: false,
+          mutating: false,
+          errorMessage: null,
+          actionMessage: null,
+          attendanceRecords: [],
+          attendanceLoading: false,
+          onNavigate: jest.fn(),
+          onRegisterEvent: jest.fn(),
+          onCancelRegistration: jest.fn(),
+          onCreateEvent: jest.fn(),
+          onUpdateEvent: jest.fn(),
+          onFinalizeAutoCheckout: jest.fn(),
+        })
+      );
 
-    expect(
-      view.getByTestId('event-form-starts-date').props.accessibilityLabel
-    ).toBe(`Set start date, currently ${expectedStartDate}`);
-    expect(
-      view.getByTestId('event-form-ends-date').props.accessibilityLabel
-    ).toBe(`Set end date, currently ${expectedEndDate}`);
+      expect(
+        view.getByTestId('event-form-starts-date').props.accessibilityLabel
+      ).toBe(`Set start date, currently ${expectedStartDate}`);
+      expect(
+        view.getByTestId('event-form-ends-date').props.accessibilityLabel
+      ).toBe(`Set end date, currently ${expectedEndDate}`);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 });

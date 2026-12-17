@@ -41,4 +41,4 @@ Prepared for **Gemini Nano Banana 3** promotional screenshot framing and Google 
 4. **Announcements Feed (Home)** — *"Stay Updated with CCS"* — Real-time department bulletins and organization announcements.
 5. **Student Organizations Directory** — *"Explore CCS Organizations"* — Browse recognized CCS student orgs and apply for membership.
 6. **Events & Offline QR Attendance** — *"Fast Campus Event Check-In"* — Browse department events and present your personal digital QR pass.
-7. **Certifications & GMetrix Keys** — *"Track Your Certification Keys"* — Securely access assigned GMetrix voucher keys and exam readiness.
+7. **Certifications & GMetrix Keys** — *"Track Your Certification Keys"* — Securely view and access assigned GMetrix certification voucher keys.
