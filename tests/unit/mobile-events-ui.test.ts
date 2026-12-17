@@ -12,7 +12,7 @@ import {
   within,
 } from '@testing-library/react-native';
 import { ImageManipulator, type ImageManipulatorContext } from 'expo-image-manipulator';
-import { Linking, Pressable, Text } from 'react-native';
+import { AppState, Linking, Pressable, Text, View } from 'react-native';
 import { computeEventQrTokenDigest } from '../../shared/attendance-engine';
 import { MAX_CLOCK_OFFSET_ABS_MS } from '../../supabase/functions/_shared/attendance-engine';
 import type { PublicProfileDto } from '../../shared/auth';
@@ -67,6 +67,66 @@ jest.mock('expo-secure-store', () => ({
   setItemAsync: jest.fn().mockResolvedValue(undefined),
   deleteItemAsync: jest.fn().mockResolvedValue(undefined),
 }));
+
+let mockNetworkState: { isConnected: boolean; isInternetReachable: boolean } = {
+  isConnected: false,
+  isInternetReachable: false,
+};
+const mockNetworkListeners = new Set<
+  (state: { isConnected: boolean; isInternetReachable: boolean }) => void
+>();
+jest.mock('expo-network', () => ({
+  getNetworkStateAsync: jest.fn(async () => mockNetworkState),
+  addNetworkStateListener: jest.fn(
+    (
+      listener: (state: {
+        isConnected: boolean;
+        isInternetReachable: boolean;
+      }) => void
+    ) => {
+      mockNetworkListeners.add(listener);
+      return { remove: () => mockNetworkListeners.delete(listener) };
+    }
+  ),
+}));
+
+function setMockNetworkOnline(online: boolean) {
+  mockNetworkState = { isConnected: online, isInternetReachable: online };
+  for (const listener of [...mockNetworkListeners]) {
+    listener(mockNetworkState);
+  }
+}
+
+// Camera-only scanning: the hub's QrCameraSlot is replaced by a host View that
+// exposes onScanned so tests can simulate a decoded QR frame.
+jest.mock('../../src/components/QrCameraSlot', () => {
+  const { createElement: h } = require('react') as typeof import('react');
+  const { View } = require('react-native') as typeof import('react-native');
+  return {
+    QrCameraSlot: (props: { onScanned: (token: string) => void }) =>
+      h(View, {
+        testID: 'mock-qr-camera',
+        onScanned: props.onScanned,
+      } as unknown as React.ComponentProps<typeof View>),
+  };
+});
+
+const renderMockCameraSlot = (onScanned: (token: string) => void) =>
+  createElement(View, {
+    testID: 'mock-qr-camera',
+    onScanned,
+  } as unknown as React.ComponentProps<typeof View>);
+
+async function emitCameraScan(
+  view: { getByTestId: (id: string) => { props: Record<string, unknown> } },
+  token: string
+) {
+  await act(async () => {
+    (view.getByTestId('mock-qr-camera').props.onScanned as (t: string) => void)(
+      token
+    );
+  });
+}
 
 jest.mock('expo-image-manipulator', () => ({
   SaveFormat: {
@@ -682,6 +742,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+    mockNetworkState = { isConnected: false, isInternetReachable: false };
     while (openDbs.length > 0) {
       openDbs.pop()?.close();
     }
@@ -1101,15 +1162,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     });
 
     // 1. Scanning before bootstrap shows cache_missing without queueing.
-    await act(async () => {
-      fireEvent.changeText(
-        screen.getByTestId('scanner-qr-input'),
-        STUDENT_QR_TOKEN
-      );
-    });
-    await act(async () => {
-      fireEvent.press(screen.getByTestId('scanner-submit-button'));
-    });
+    await emitCameraScan(screen, STUDENT_QR_TOKEN);
 
     await waitFor(() => {
       expect(
@@ -1138,15 +1191,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     });
 
     // 3. Valid QR scan offline flashes student displayName + CHECK-IN · PRESENT, pending -> 1.
-    await act(async () => {
-      fireEvent.changeText(
-        screen.getByTestId('scanner-qr-input'),
-        STUDENT_QR_TOKEN
-      );
-    });
-    await act(async () => {
-      fireEvent.press(screen.getByTestId('scanner-submit-button'));
-    });
+    await emitCameraScan(screen, STUDENT_QR_TOKEN);
 
     await waitFor(() => {
       const card = screen.getByTestId('scanner-feedback-card');
@@ -1159,15 +1204,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
 
     // 4. Rescanning within cooldown (10s later, < 300s) displays COOLDOWN ACTIVE without incrementing pending.
     currentNowMs += 10_000;
-    await act(async () => {
-      fireEvent.changeText(
-        screen.getByTestId('scanner-qr-input'),
-        STUDENT_QR_TOKEN
-      );
-    });
-    await act(async () => {
-      fireEvent.press(screen.getByTestId('scanner-submit-button'));
-    });
+    await emitCameraScan(screen, STUDENT_QR_TOKEN);
 
     await waitFor(() => {
       expect(
@@ -1182,15 +1219,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
 
     // 5. Rescanning after cooldown (350s later) queues CHECK-OUT and increments pending -> 2.
     currentNowMs += 350_000;
-    await act(async () => {
-      fireEvent.changeText(
-        screen.getByTestId('scanner-qr-input'),
-        STUDENT_QR_TOKEN
-      );
-    });
-    await act(async () => {
-      fireEvent.press(screen.getByTestId('scanner-submit-button'));
-    });
+    await emitCameraScan(screen, STUDENT_QR_TOKEN);
 
     await waitFor(() => {
       const card = screen.getByTestId('scanner-feedback-card');
@@ -1202,15 +1231,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     );
 
     // 6. Tampered QR and malformed QR show crimson errors without incrementing pending.
-    await act(async () => {
-      fireEvent.changeText(
-        screen.getByTestId('scanner-qr-input'),
-        TAMPERED_QR_TOKEN
-      );
-    });
-    await act(async () => {
-      fireEvent.press(screen.getByTestId('scanner-submit-button'));
-    });
+    await emitCameraScan(screen, TAMPERED_QR_TOKEN);
     await waitFor(() => {
       expect(
         within(screen.getByTestId('scanner-feedback-card')).getByText(
@@ -1219,12 +1240,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       ).toBeTruthy();
     });
 
-    await act(async () => {
-      fireEvent.changeText(screen.getByTestId('scanner-qr-input'), 'bad-qr');
-    });
-    await act(async () => {
-      fireEvent.press(screen.getByTestId('scanner-submit-button'));
-    });
+    await emitCameraScan(screen, 'bad-qr');
     await waitFor(() => {
       expect(
         within(screen.getByTestId('scanner-feedback-card')).getByText(
@@ -1238,15 +1254,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
 
     // 7. Uncached valid-format student token queues as unverified offline (pending -> 3),
     //    then server rejects it on sync and UI displays rejection details while pending resets to 0.
-    await act(async () => {
-      fireEvent.changeText(
-        screen.getByTestId('scanner-qr-input'),
-        UNVERIFIED_QR_TOKEN
-      );
-    });
-    await act(async () => {
-      fireEvent.press(screen.getByTestId('scanner-submit-button'));
-    });
+    await emitCameraScan(screen, UNVERIFIED_QR_TOKEN);
     await waitFor(() => {
       expect(
         within(screen.getByTestId('scanner-feedback-card')).getByText(
@@ -3036,7 +3044,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     expect(updatePayload.auto_checkout_mins).toBeUndefined();
   }, 15000);
 
-  it('isolates scanner state across event switches, bounds recent scans with independent rejected list, handles clock_offset_invalid, and preserves manual input on scan write failure', async () => {
+  it('isolates scanner state across event switches, bounds recent scans with independent rejected list, handles clock_offset_invalid, and surfaces camera scan write failures', async () => {
     const store = createSqliteStore();
     const otherEventId = '99999999-9999-4999-8999-999999999998';
     const baseEvents = makeBaseEvents();
@@ -3277,7 +3285,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       )
     ).toBeTruthy();
 
-    // OfficerQrScannerView retains qrInput when onScan returns false (write error) and clears when onScan returns true (even on history error).
+    // Camera scans surface hook write errors and history-refresh errors without a manual input fallback.
     const writeSpy = jest
       .spyOn(store, 'withSerializedTransaction')
       .mockRejectedValueOnce(new Error('SQLite disk busy'));
@@ -3298,34 +3306,22 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
         onBootstrap: jest.fn(),
         onScan: (token) => hookApi.handleOfflineScan(EVENT_ONSITE_ID, token),
         onSyncPending: jest.fn(),
+        renderCameraSlot: renderMockCameraSlot,
       })
     );
 
-    await act(async () => {
-      fireEvent.changeText(
-        scannerView.getByTestId('scanner-qr-input'),
-        STUDENT_QR_TOKEN
-      );
-    });
-    await act(async () => {
-      fireEvent.press(scannerView.getByTestId('scanner-submit-button'));
-    });
+    await emitCameraScan(scannerView, STUDENT_QR_TOKEN);
     expect(hookApi.scannerError).toBe('SQLite disk busy');
-    expect(scannerView.getByTestId('scanner-qr-input').props.value).toBe(
-      STUDENT_QR_TOKEN
-    );
+    expect(scannerView.queryByTestId('scanner-qr-input')).toBeNull();
     writeSpy.mockRestore();
 
     const historySpy = jest
       .spyOn(store, 'listRecentScansForEvent')
       .mockRejectedValueOnce(new Error('History read timeout'));
-    await act(async () => {
-      fireEvent.press(scannerView.getByTestId('scanner-submit-button'));
-    });
+    await emitCameraScan(scannerView, STUDENT_QR_TOKEN);
     expect(hookApi.lastScanResult?.decision.outcome).toBe('accepted_check_out');
     expect(hookApi.scannerPendingCount).toBe(12);
     expect(hookApi.scannerError).toBe('History read timeout');
-    expect(scannerView.getByTestId('scanner-qr-input').props.value).toBe('');
     historySpy.mockRestore();
   }, 15000);
 
@@ -3513,8 +3509,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
         'Event completed — new QR scanning is disabled. Sync pending offline scans below.'
       )
     ).toBeTruthy();
-    expect(screen.queryByTestId('scanner-qr-input')).toBeNull();
-    expect(screen.queryByTestId('scanner-submit-button')).toBeNull();
+    expect(screen.queryByTestId('mock-qr-camera')).toBeNull();
     expect(screen.queryByTestId('scanner-bootstrap-button')).toBeNull();
     expect(screen.getByTestId('scanner-pending-count').props.children).toBe(
       'Pending: 1'
@@ -3580,7 +3575,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     ).toBeNull();
   }, 15000);
 
-  it('retains a newer QR draft typed while onScan is pending, clears when unchanged, and shows invalidOffsetScans warning', async () => {
+  it('forwards trimmed camera scans without a manual token input and shows invalidOffsetScans warning', async () => {
     let resolvePendingScan!: (ok: boolean) => void;
     const onScan = jest
       .fn<Promise<boolean>, [string]>()
@@ -3624,6 +3619,7 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
         onBootstrap: jest.fn(),
         onScan,
         onSyncPending: jest.fn(),
+        renderCameraSlot: renderMockCameraSlot,
       })
     );
 
@@ -3643,38 +3639,17 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       'Skipped (invalid clock offset): 1 — re-syncing again will not repair stored invalid-offset scans.'
     );
 
-    await act(async () => {
-      fireEvent.changeText(
-        scanner.getByTestId('scanner-qr-input'),
-        STUDENT_QR_TOKEN
-      );
-    });
-    await act(async () => {
-      fireEvent.press(scanner.getByTestId('scanner-submit-button'));
-    });
-
-    // Officer types a newer draft while the previous scan submission is still pending.
-    await act(async () => {
-      fireEvent.changeText(
-        scanner.getByTestId('scanner-qr-input'),
-        UNVERIFIED_QR_TOKEN
-      );
-    });
+    await emitCameraScan(scanner, STUDENT_QR_TOKEN);
     await act(async () => {
       resolvePendingScan(true);
     });
-
-    expect(scanner.getByTestId('scanner-qr-input').props.value).toBe(
-      UNVERIFIED_QR_TOKEN
-    );
-
-    // Submitting without further edits clears the input once onScan resolves.
-    await act(async () => {
-      fireEvent.press(scanner.getByTestId('scanner-submit-button'));
-    });
-    expect(scanner.getByTestId('scanner-qr-input').props.value).toBe('');
+    await emitCameraScan(scanner, `  ${UNVERIFIED_QR_TOKEN}  `);
+    await emitCameraScan(scanner, '   ');
+    expect(onScan).toHaveBeenCalledTimes(2);
     expect(onScan).toHaveBeenNthCalledWith(1, STUDENT_QR_TOKEN);
     expect(onScan).toHaveBeenNthCalledWith(2, UNVERIFIED_QR_TOKEN);
+    expect(scanner.queryByTestId('scanner-qr-input')).toBeNull();
+    expect(scanner.queryByTestId('scanner-submit-button')).toBeNull();
   });
 
   it('preserves acknowledged create and update writes even when a concurrent refreshEvents fails', async () => {
@@ -3861,6 +3836,255 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     expect(hookApi.eventsError).toBe('Offline');
     // The offline SQLite queue is independent of the events query.
     expect(hookApi.scannerError).toBeNull();
+  });
+
+  it('auto-syncs pending scans when online (focus, reconnect), shares one in-flight sync, and falls back to manual sync on failure', async () => {
+    const db = new DatabaseSync(':memory:');
+    openDbs.push(db);
+    const store = new OfflineAttendanceStore(createNodeSqliteDriver(db));
+    await store.init();
+    const insertPending = (index: number) => {
+      const scanId = `f0000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
+      const iso = new Date(
+        Date.parse('2026-12-05T01:00:00.000Z') + index * 1000
+      ).toISOString();
+      db.prepare(`
+        INSERT INTO local_attendance_scans (
+          client_scan_id, event_id, student_profile_id, qr_token,
+          adjusted_scanned_at, clock_offset_ms, scan_kind, provisional_status,
+          verified_offline, display_name, sync_state, rejection_reason,
+          rejection_message, created_at, synced_at
+        ) VALUES (?, ?, ?, ?, ?, 0, 'check_in', 'present', 1, 'Juan Dela Cruz', 'pending', NULL, NULL, ?, NULL)
+      `).run(scanId, EVENT_ONSITE_ID, STUDENT_ID, STUDENT_QR_TOKEN, iso, iso);
+    };
+    insertPending(1);
+
+    const { client: eventsClient } = createMockEventsClient();
+    let failNext = false;
+    let releaseUpload: (() => void) | null = null;
+    let holdUploads = false;
+    const onSyncAttendanceBatch = jest.fn(
+      async (
+        request: SyncAttendanceScansRequest
+      ): Promise<SyncAttendanceScansResponse> => {
+        if (holdUploads) {
+          await new Promise<void>((resolve) => {
+            releaseUpload = resolve;
+          });
+        }
+        if (failNext) {
+          failNext = false;
+          throw new Error('Upload failed (503)');
+        }
+        return {
+          eventId: request.eventId,
+          acceptedCount: request.scans.length,
+          duplicateCount: 0,
+          rejectedCount: 0,
+          skewFlaggedCount: 0,
+          rejectedScans: [],
+          reconciledRecords: [],
+        };
+      }
+    );
+
+    const appStateListeners: Array<(state: string) => void> = [];
+    const appStateSpy = jest
+      .spyOn(AppState, 'addEventListener')
+      .mockImplementation((event, handler) => {
+        if (event === 'change') {
+          appStateListeners.push(handler as (state: string) => void);
+        }
+        return { remove: jest.fn() } as unknown as ReturnType<
+          typeof AppState.addEventListener
+        >;
+      });
+    let nowSpy: jest.SpyInstance<number, []> | null = null;
+
+    setMockNetworkOnline(true);
+    let hookApi!: UseEventsAndAttendanceResult;
+    function Harness() {
+      const [route, setRoute] = useState<MobileHubRoute>({
+        tab: 'events',
+        view: { kind: 'scanner', eventId: EVENT_ONSITE_ID },
+      });
+      hookApi = useEventsAndAttendance({
+        actor: {
+          profileId: OFFICER_ID,
+          role: 'officer',
+          memberships: [
+            { organization_id: ORG_ID, role: 'officer', status: 'approved' },
+          ],
+        },
+        route,
+        setRoute,
+        hasDeptOrgClient: false,
+        eventsClient,
+        offlineStore: store,
+        onSyncAttendanceBatch,
+      });
+      return null;
+    }
+
+    try {
+      await renderWithHubClient(createElement(Harness));
+
+      // Online at mount/focus: the pending scan is uploaded without a manual tap.
+      await waitFor(() => {
+        expect(onSyncAttendanceBatch).toHaveBeenCalledTimes(1);
+        expect(hookApi.networkOnline).toBe(true);
+        expect(hookApi.scannerPendingCount).toBe(0);
+        expect(hookApi.autoSyncStatus).toBe('synced');
+      });
+
+      // Concurrent sync requests share one in-flight promise (single upload).
+      insertPending(2);
+      holdUploads = true;
+      let first!: Promise<void>;
+      let second!: Promise<void>;
+      await act(async () => {
+        first = hookApi.handleSyncPendingScans(EVENT_ONSITE_ID);
+        second = hookApi.handleSyncPendingScans(EVENT_ONSITE_ID);
+        await Promise.resolve();
+      });
+      await waitFor(() => {
+        expect(releaseUpload).not.toBeNull();
+      });
+      holdUploads = false;
+      await act(async () => {
+        releaseUpload?.();
+        await Promise.all([first, second]);
+      });
+      expect(onSyncAttendanceBatch).toHaveBeenCalledTimes(2);
+      // Idempotency: the already-synced scan is never re-uploaded.
+      expect(
+        onSyncAttendanceBatch.mock.calls[1][0].scans.map((scan) => scan.clientScanId)
+      ).toEqual(['f0000000-0000-4000-8000-000000000002']);
+
+      // Offline: no auto upload; regaining connectivity triggers a sync that fails.
+      await act(async () => {
+        setMockNetworkOnline(false);
+      });
+      expect(hookApi.networkOnline).toBe(false);
+      insertPending(3);
+      failNext = true;
+      await act(async () => {
+        setMockNetworkOnline(true);
+      });
+      await waitFor(() => {
+        expect(onSyncAttendanceBatch).toHaveBeenCalledTimes(3);
+        expect(hookApi.autoSyncStatus).toBe('failed');
+        expect(hookApi.scannerPendingCount).toBe(1);
+      });
+
+      // Backoff: foreground event before deadline stays suppressed.
+      await act(async () => {
+        for (const listener of appStateListeners) {
+          listener('active');
+        }
+        await Promise.resolve();
+      });
+      expect(onSyncAttendanceBatch).toHaveBeenCalledTimes(3);
+
+      // Once past the backoff deadline, foreground event resumes retrying.
+      const futureMs = Date.now() + 6_000;
+      nowSpy = jest.spyOn(Date, 'now').mockReturnValue(futureMs);
+      failNext = true;
+      await act(async () => {
+        for (const listener of appStateListeners) {
+          listener('active');
+        }
+      });
+      await waitFor(() => {
+        expect(onSyncAttendanceBatch).toHaveBeenCalledTimes(4);
+        expect(hookApi.autoSyncStatus).toBe('failed');
+      });
+
+      // Manual sync still works and resets the failure state.
+      await act(async () => {
+        await hookApi.handleSyncPendingScans(EVENT_ONSITE_ID);
+      });
+      expect(onSyncAttendanceBatch).toHaveBeenCalledTimes(5);
+      expect(hookApi.scannerPendingCount).toBe(0);
+      expect(hookApi.autoSyncStatus).toBe('synced');
+      expect((await store.listScansForEvent(EVENT_ONSITE_ID)).length).toBe(3);
+    } finally {
+      nowSpy?.mockRestore();
+      appStateSpy.mockRestore();
+    }
+  });
+
+  it('shows the manual sync button only when offline or after a failed auto-sync with pending scans', async () => {
+    const baseProps = {
+      event: makeBaseEvents()[0],
+      eventId: EVENT_ONSITE_ID,
+      cache: null,
+      rosterCount: 0,
+      scans: [],
+      lastScanResult: null,
+      lastSyncSummary: null,
+      busy: false,
+      errorMessage: null,
+      onBack: jest.fn(),
+      onBootstrap: jest.fn(),
+      onScan: jest.fn(),
+      onSyncPending: jest.fn(),
+    };
+
+    const view = await render(
+      createElement(OfficerQrScannerView, {
+        ...baseProps,
+        pendingCount: 0,
+        networkOnline: true,
+        autoSyncStatus: 'synced',
+      })
+    );
+    expect(view.queryByTestId('scanner-sync-button')).toBeNull();
+    expect(view.getByTestId('scanner-auto-sync-status').props.children).toBe(
+      'Auto-synced'
+    );
+    expect(view.getByText('Ready to scan student QR codes.')).toBeTruthy();
+    expect(view.queryByText(/v1\./)).toBeNull();
+    expect(view.queryByTestId('scanner-qr-input')).toBeNull();
+
+    await view.rerender(
+      createElement(OfficerQrScannerView, {
+        ...baseProps,
+        pendingCount: 2,
+        networkOnline: true,
+        autoSyncStatus: 'syncing',
+      })
+    );
+    expect(view.queryByTestId('scanner-sync-button')).toBeNull();
+    expect(view.getByTestId('scanner-auto-sync-status').props.children).toBe(
+      'Syncing…'
+    );
+
+    await view.rerender(
+      createElement(OfficerQrScannerView, {
+        ...baseProps,
+        pendingCount: 2,
+        networkOnline: true,
+        autoSyncStatus: 'failed',
+      })
+    );
+    expect(view.getByTestId('scanner-sync-button')).toBeTruthy();
+    expect(view.queryByTestId('scanner-offline-note')).toBeNull();
+
+    await view.rerender(
+      createElement(OfficerQrScannerView, {
+        ...baseProps,
+        pendingCount: 1,
+        networkOnline: false,
+        autoSyncStatus: 'idle',
+      })
+    );
+    expect(view.getByTestId('scanner-sync-button')).toBeTruthy();
+    expect(view.getByTestId('scanner-offline-note')).toBeTruthy();
+    await act(async () => {
+      fireEvent.press(view.getByTestId('scanner-sync-button'));
+    });
+    expect(baseProps.onSyncPending).toHaveBeenCalledTimes(1);
   });
 
   it('refreshes pending count and scan history after partial multi-chunk sync failure without clobbering the upload error', async () => {

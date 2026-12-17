@@ -56,9 +56,15 @@ import { SettingsView } from '../components/SettingsView';
 import { UndoToast } from '../components/UndoToast';
 import { useEventEvaluationForms } from '../hooks/useEventEvaluationForms';
 import { useEventsAndAttendance } from '../hooks/useEventsAndAttendance';
+import { useEventArchive } from '../hooks/useEventArchive';
 import { useKeysAndAlerts } from '../hooks/useKeysAndAlerts';
 import { useOrgMembershipForms } from '../hooks/useOrgMembershipForms';
 import { useUndoableActions } from '../hooks/useUndoableActions';
+import {
+  useRealtimeRefresh,
+  type RealtimeBinding,
+  type RealtimeClientLike,
+} from '../hooks/useRealtimeRefresh';
 import {
   archiveAnnouncement,
   softDeleteAnnouncement,
@@ -198,6 +204,10 @@ function getHeaderTitle(route: MobileHubRoute): string {
       return 'Identity';
   }
 }
+
+const ANNOUNCEMENTS_REALTIME_BINDINGS: ReadonlyArray<RealtimeBinding> = [
+  { type: 'postgres_changes', table: 'announcements' },
+];
 
 function compareAnnouncementsNewestFirst(
   a: Announcement,
@@ -478,6 +488,7 @@ export function MyCcsHubScreen({
 
   const {
     events,
+    realtimeEventsTick,
     eventsLoading,
     eventsError,
     eventMutating,
@@ -494,6 +505,8 @@ export function MyCcsHubScreen({
     scannerBusy,
     scannerError,
     lastSyncSummary,
+    networkOnline,
+    autoSyncStatus,
     refreshEvents,
     handleRegisterEvent,
     handleRetryMeetingUrl,
@@ -516,6 +529,41 @@ export function MyCcsHubScreen({
     onSyncAttendanceBatch,
   });
 
+  const eventArchiveAvailable =
+    Boolean(eventsClient) || (!deptOrgClient && isSupabaseConfigured());
+  const eventArchiveState = useEventArchive({
+    profileId: profile.id,
+    eventsClient,
+    enabled:
+      eventArchiveAvailable &&
+      route.tab === 'events' &&
+      route.view.kind === 'list',
+    onEventsChanged: refreshEvents,
+  });
+
+  // Events list or realtime events stream changed: keep an open archive in sync.
+  const archiveRefresh = eventArchiveState.refresh;
+  const archiveListOpen = route.tab === 'events' && route.view.kind === 'list';
+  const prevEventsRef = useRef(events);
+  const prevRealtimeTickRef = useRef(realtimeEventsTick);
+  useEffect(() => {
+    const eventsChanged = prevEventsRef.current !== events;
+    const realtimeChanged = prevRealtimeTickRef.current !== realtimeEventsTick;
+    if (!eventsChanged && !realtimeChanged) {
+      return;
+    }
+    prevEventsRef.current = events;
+    prevRealtimeTickRef.current = realtimeEventsTick;
+    if (eventArchiveAvailable && archiveListOpen) {
+      void archiveRefresh();
+    }
+  }, [
+    events,
+    realtimeEventsTick,
+    eventArchiveAvailable,
+    archiveListOpen,
+    archiveRefresh,
+  ]);
   const resolveClient = useCallback((): DeptOrgSupabaseClient => {
     return deptOrgClient ?? adaptSupabaseClient(getSupabaseClient());
   }, [deptOrgClient]);
@@ -579,6 +627,33 @@ export function MyCcsHubScreen({
       return { posts, startSeq, mountId: currentMountId };
     },
     enabled: Boolean(activeOrgId) && canFetchDeptOrg,
+  });
+
+  // SCRUM-19: live announcement refresh (shared app client only).
+  useRealtimeRefresh({
+    getClient: () =>
+      deptOrgClient || !isSupabaseConfigured()
+        ? null
+        : (getSupabaseClient() as unknown as RealtimeClientLike),
+    enabled: canFetchDeptOrg && !deptOrgClient,
+    channelName: `announcements-refresh:${profile.id}`,
+    bindings: ANNOUNCEMENTS_REALTIME_BINDINGS,
+    onChange: () => {
+      if (route.tab === 'events' && route.view.kind === 'list') {
+        void eventArchiveState.refresh();
+      }
+      void queryClientInstance
+        .refetchQueries({ queryKey: hubSnapshotQueryKey, exact: true })
+        .catch(() => undefined);
+      if (activeOrgId) {
+        void queryClientInstance
+          .refetchQueries({
+            queryKey: getOrgPostsQueryKey(activeOrgId),
+            exact: true,
+          })
+          .catch(() => undefined);
+      }
+    },
   });
 
   const applySnapshot = useCallback(
@@ -1949,6 +2024,8 @@ export function MyCcsHubScreen({
               rejectedScans={scannerRejectedScans}
               lastScanResult={lastScanResult}
               lastSyncSummary={lastSyncSummary}
+              networkOnline={networkOnline}
+              autoSyncStatus={autoSyncStatus}
               busy={scannerBusy}
               refreshing={refreshing}
               onRefresh={() => void refreshHub()}
@@ -1998,6 +2075,23 @@ export function MyCcsHubScreen({
             scannerStorageAvailable={Boolean(offlineAttendanceStore)}
             detailPendingCount={detailPendingCount}
             onFinalizeAutoCheckout={handleFinalizeAutoCheckout}
+            eventArchive={
+              eventArchiveAvailable
+                ? {
+                    archivedEvents: eventArchiveState.archivedEvents,
+                    archivedAnnouncements:
+                      eventArchiveState.archivedAnnouncements,
+                    loading: eventArchiveState.loading,
+                    mutating: eventArchiveState.mutating,
+                    errorMessage: eventArchiveState.errorMessage,
+                    actionMessage: eventArchiveState.actionMessage,
+                    onRefresh: eventArchiveState.refresh,
+                    onArchive: eventArchiveState.archive,
+                    onUnarchive: eventArchiveState.unarchive,
+                    onDelete: eventArchiveState.remove,
+                  }
+                : undefined
+            }
             evaluationForms={
               resolvedFormsClient
                 ? {
@@ -2044,9 +2138,7 @@ export function MyCcsHubScreen({
     }
   };
 
-  const isScannerDarkMode =
-    route.tab === 'events' && route.view.kind === 'scanner';
-  const effectiveDarkChrome = isScannerDarkMode || isDark;
+  const effectiveDarkChrome = isDark;
   const firstName = getFirstName(profile.fullName);
   const userInitial = getInitial(profile.fullName);
   const activeHeaderTitle =
@@ -2063,7 +2155,6 @@ export function MyCcsHubScreen({
     route.view.kind === 'detail' &&
     Boolean(findOrganizationById(organizations, route.view.orgId));
   const statusBarStyle =
-    isScannerDarkMode ||
     isOrgDetail ||
     (route.tab === 'identity' && !isOverlayOpen) ||
     isDark
@@ -2083,26 +2174,13 @@ export function MyCcsHubScreen({
       style={[
         styles.screen,
         { backgroundColor: colors.crestCanvas },
-        isScannerDarkMode && [styles.screenDark, { paddingTop: safeInsets.top }],
         isOverlayOpen && { paddingTop: safeInsets.top },
         { paddingLeft: safeInsets.left, paddingRight: safeInsets.right },
       ]}
       testID="myccs-hub-screen"
     >
       <StatusBar style={statusBarStyle} />
-      {isScannerDarkMode ? (
-        <View style={styles.topBarDark}>
-          <View style={styles.brandRow}>
-            <CcsCrestMark size={34} tone="onDark" />
-            <View>
-              <Text style={styles.brandTitleDark}>MyCCS</Text>
-              <Text style={styles.sectionSubtitleDark}>
-                {activeHeaderTitle}
-              </Text>
-            </View>
-          </View>
-        </View>
-      ) : isOverlayOpen || isOrgDetail || route.tab === 'identity' ? null : (
+      {isOverlayOpen || isOrgDetail || route.tab === 'identity' ? null : (
         <View
           style={[
             styles.editorialTopBar,
