@@ -353,6 +353,16 @@ BEGIN
     (v_other_officer, v_other_org_id, 'officer', 'approved')
   ON CONFLICT (profile_id, organization_id) DO NOTHING;
 
+  INSERT INTO public.user_active_sessions (profile_id, active_session_id, device_label)
+  VALUES
+    (v_student_a, v_student_a, 'test'),
+    (v_student_b, v_student_b, 'test'),
+    (v_host_officer_1, v_host_officer_1, 'test'),
+    (v_host_officer_2, v_host_officer_2, 'test'),
+    (v_other_officer, v_other_officer, 'test'),
+    (v_admin_id, v_admin_id, 'test')
+  ON CONFLICT (profile_id) DO UPDATE SET active_session_id = EXCLUDED.active_session_id;
+
   -- Switch to Host Officer 1 and verify schema constraints, flyer guard, and event creation.
   SELECT decrypted_secret INTO v_orig_public_url
   FROM vault.decrypted_secrets
@@ -374,6 +384,7 @@ BEGIN
   ON CONFLICT DO NOTHING;
 
   PERFORM set_config('request.jwt.claim.sub', v_host_officer_1::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_host_officer_1::text, 'role', 'authenticated', 'session_id', v_host_officer_1::text, 'aal', 'aal1')::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
   SET LOCAL ROLE authenticated;
 
@@ -553,6 +564,7 @@ BEGIN
     'myccs_supabase_public_url'
   );
   PERFORM set_config('request.jwt.claim.sub', v_host_officer_1::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_host_officer_1::text, 'role', 'authenticated', 'session_id', v_host_officer_1::text, 'aal', 'aal1')::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
   SET LOCAL ROLE authenticated;
 
@@ -594,6 +606,7 @@ BEGIN
   RESET ROLE;
   PERFORM vault.create_secret('true', 'myccs_allow_loopback_storage_origin');
   PERFORM set_config('request.jwt.claim.sub', v_host_officer_1::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_host_officer_1::text, 'role', 'authenticated', 'session_id', v_host_officer_1::text, 'aal', 'aal1')::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
   SET LOCAL ROLE authenticated;
 
@@ -611,6 +624,7 @@ BEGIN
     PERFORM vault.create_secret(v_orig_allow_loopback, 'myccs_allow_loopback_storage_origin');
   END IF;
   PERFORM set_config('request.jwt.claim.sub', v_host_officer_1::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_host_officer_1::text, 'role', 'authenticated', 'session_id', v_host_officer_1::text, 'aal', 'aal1')::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
   SET LOCAL ROLE authenticated;
 
@@ -708,6 +722,7 @@ BEGIN
 
   -- Non-host officer is blocked from host org mutations, bootstrap, and auto-checkout.
   PERFORM set_config('request.jwt.claim.sub', v_other_officer::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_other_officer::text, 'role', 'authenticated', 'session_id', v_other_officer::text, 'aal', 'aal1')::text, true);
   BEGIN
     INSERT INTO public.events (organization_id, title, modality, starts_at, ends_at, status)
     VALUES (v_host_org_id, 'Cross-Org Hijack', 'onsite', v_starts_at, v_ends_at, 'published');
@@ -751,6 +766,7 @@ BEGIN
 
   -- Student A: verify column-level meeting_url protection, draft isolation, registration capacity, and online URL unlock.
   PERFORM set_config('request.jwt.claim.sub', v_student_a::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_student_a::text, 'role', 'authenticated', 'session_id', v_student_a::text, 'aal', 'aal1')::text, true);
 
   BEGIN
     EXECUTE 'SELECT meeting_url FROM public.events LIMIT 1';
@@ -824,6 +840,7 @@ BEGIN
 
   -- Student B hits capacity limit (P0001) until Student A cancels.
   PERFORM set_config('request.jwt.claim.sub', v_student_b::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_student_b::text, 'role', 'authenticated', 'session_id', v_student_b::text, 'aal', 'aal1')::text, true);
   BEGIN
     PERFORM public.register_for_event(v_onsite_event_id);
     v_blocked := false;
@@ -848,12 +865,14 @@ BEGIN
 
   -- Student A cancels, allowing Student B to take the slot.
   PERFORM set_config('request.jwt.claim.sub', v_student_a::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_student_a::text, 'role', 'authenticated', 'session_id', v_student_a::text, 'aal', 'aal1')::text, true);
   v_cancel_res := public.cancel_event_registration(v_onsite_event_id);
   IF (v_cancel_res ->> 'cancelled')::boolean IS DISTINCT FROM true THEN
     RAISE EXCEPTION 'cancel_event_registration expected cancelled=true, got %', v_cancel_res;
   END IF;
 
   PERFORM set_config('request.jwt.claim.sub', v_student_b::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_student_b::text, 'role', 'authenticated', 'session_id', v_student_b::text, 'aal', 'aal1')::text, true);
   PERFORM public.register_for_event(v_onsite_event_id);
 
   -- Multi-officer batch sync & reconciliation as service_role.
@@ -1257,6 +1276,7 @@ BEGIN
   -- Verify student RLS isolation on attendance_scans and attendance_records.
   RESET ROLE;
   PERFORM set_config('request.jwt.claim.sub', v_student_a::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_student_a::text, 'role', 'authenticated', 'session_id', v_student_a::text, 'aal', 'aal1')::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
   SET LOCAL ROLE authenticated;
 
@@ -1272,6 +1292,7 @@ BEGIN
 
   -- Verify host officer sees scans & records and can invoke finalize_event_auto_checkout.
   PERFORM set_config('request.jwt.claim.sub', v_host_officer_1::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_host_officer_1::text, 'role', 'authenticated', 'session_id', v_host_officer_1::text, 'aal', 'aal1')::text, true);
   SELECT count(*) INTO v_count FROM public.attendance_scans WHERE event_id = v_onsite_event_id;
   IF v_count <> 6 THEN
     RAISE EXCEPTION 'Host officer must see all 6 valid scans for event, saw %', v_count;
@@ -1313,6 +1334,7 @@ BEGIN
   END IF;
 
   PERFORM set_config('request.jwt.claim.sub', v_other_officer::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_other_officer::text, 'role', 'authenticated', 'session_id', v_other_officer::text, 'aal', 'aal1')::text, true);
   BEGIN
     PERFORM public.soft_delete_event(v_draft_event_id);
     v_blocked := false;

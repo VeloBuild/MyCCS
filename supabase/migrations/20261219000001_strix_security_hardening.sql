@@ -230,7 +230,7 @@ BEGIN
     FROM public.attendance_scans s
     WHERE s.event_id = p_event_id
       AND s.student_profile_id = ANY(v_target_students)
-      AND s.skew_flagged = false
+      AND abs(COALESCE(s.clock_offset_ms, 0)) <= 300000
       AND s.adjusted_scanned_at >= v_window_start
       AND s.adjusted_scanned_at <= v_window_end
     ORDER BY s.student_profile_id ASC, s.adjusted_scanned_at ASC, s.client_scan_id ASC
@@ -281,6 +281,12 @@ BEGIN
     v_out_checkout_source := array_append(v_out_checkout_source, v_checkout_source);
     v_out_status := array_append(v_out_status, v_status);
   END IF;
+
+  -- Remove stale attendance_records for target students whose stored scans are all excluded.
+  DELETE FROM public.attendance_records ar
+  WHERE ar.event_id = p_event_id
+    AND ar.student_profile_id = ANY(v_target_students)
+    AND NOT (ar.student_profile_id = ANY(v_out_student_ids));
 
   IF COALESCE(array_length(v_out_student_ids, 1), 0) = 0 THEN
     RETURN '[]'::jsonb;
@@ -483,7 +489,7 @@ BEGIN
         WHEN p.qr_token IS DISTINCT FROM d.qr_token THEN 'token_mismatch'
         WHEN existing.client_scan_id IS NOT NULL AND existing.event_id IS DISTINCT FROM p_event_id THEN 'client_scan_id_conflict'
         WHEN existing.client_scan_id IS NOT NULL THEN 'duplicate'
-        WHEN d.skew_flagged IS TRUE THEN 'clock_skew_rejected'
+        WHEN abs(COALESCE(d.clock_offset_ms, 0)) > 300000 THEN 'clock_skew_rejected'
         WHEN d.adjusted_scanned_at IS NULL
           OR d.adjusted_scanned_at < v_window_start
           OR d.adjusted_scanned_at > v_window_end
@@ -515,7 +521,7 @@ BEGIN
       c.adjusted_scanned_at,
       c.clock_offset_ms,
       v_now,
-      false
+      c.skew_flagged
     FROM classified_scans c
     WHERE c.outcome = 'insert'
     ORDER BY c.ord ASC
@@ -532,7 +538,8 @@ BEGIN
       (SELECT count(*)::integer FROM classified_scans WHERE outcome = 'duplicate'),
       0
     ),
-    COALESCE((SELECT count(*)::integer FROM classified_scans WHERE outcome = 'clock_skew_rejected'), 0),
+    COALESCE((SELECT count(*)::integer FROM inserted_scans WHERE skew_flagged = true), 0)
+      + COALESCE((SELECT count(*)::integer FROM classified_scans WHERE outcome = 'clock_skew_rejected'), 0),
     COALESCE(
       (
         SELECT jsonb_agg(
@@ -853,6 +860,7 @@ DECLARE
   v_qr_token text;
   v_role text;
   v_key_version integer := 1;
+  v_was_inserted boolean := false;
   v_jwt_session_id uuid;
 BEGIN
   IF v_uid IS NULL THEN
@@ -941,16 +949,17 @@ BEGIN
       key_version = EXCLUDED.key_version,
       updated_at = now()
   WHERE public.profiles.deleted_at IS NULL
-  RETURNING role, qr_token, key_version INTO v_role, v_qr_token, v_key_version;
+  RETURNING role, qr_token, key_version, (xmax = 0)
+    INTO v_role, v_qr_token, v_key_version, v_was_inserted;
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Deleted profile cannot be provisioned' USING ERRCODE = '42501';
   END IF;
 
-  -- Seed initial active session row on first-time profile provisioning so single-session
+  -- Seed initial active session row on first-time profile insert so single-session
   -- enforcement is immediately active without leaving a fail-open window.
   v_jwt_session_id := public.current_jwt_session_id();
-  IF NOT v_profile_exists AND v_jwt_session_id IS NOT NULL THEN
+  IF v_was_inserted AND v_jwt_session_id IS NOT NULL THEN
     INSERT INTO public.user_active_sessions (
       profile_id,
       active_session_id,

@@ -353,6 +353,15 @@ BEGIN
     )
   ON CONFLICT (id) DO NOTHING;
 
+  INSERT INTO public.user_active_sessions (profile_id, active_session_id, device_label)
+  VALUES
+    (v_student_a, v_student_a, 'test'),
+    (v_student_b, v_student_b, 'test'),
+    (v_officer_id, v_officer_id, 'test'),
+    (v_faculty_id, v_faculty_id, 'test'),
+    (v_admin_id, v_admin_id, 'test')
+  ON CONFLICT (profile_id) DO UPDATE SET active_session_id = EXCLUDED.active_session_id;
+
   INSERT INTO public.certifications (title, provider, description, is_active)
   VALUES ('Spec05 Active CompTIA Security+', 'CompTIA', 'Active test certification', true)
   RETURNING id INTO v_cert_active_id;
@@ -587,6 +596,7 @@ BEGIN
 
   -- Switch to Student A: verify RLS reads, cross-user isolation, write blocks, and mutation guards.
   PERFORM set_config('request.jwt.claim.sub', v_student_a::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_student_a::text, 'role', 'authenticated', 'session_id', v_student_a::text, 'aal', 'aal1')::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
   SET LOCAL ROLE authenticated;
 
@@ -900,6 +910,7 @@ BEGIN
 
   -- Switch to Student B: verify push_tokens isolation before handover, then shared-device handover.
   PERFORM set_config('request.jwt.claim.sub', v_student_b::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_student_b::text, 'role', 'authenticated', 'session_id', v_student_b::text, 'aal', 'aal1')::text, true);
 
   SELECT count(*) INTO v_count
   FROM public.push_tokens
@@ -921,9 +932,11 @@ BEGIN
 
   -- After Student A unregisters their token on sign-out, Student B can register it cleanly.
   PERFORM set_config('request.jwt.claim.sub', v_student_a::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_student_a::text, 'role', 'authenticated', 'session_id', v_student_a::text, 'aal', 'aal1')::text, true);
   DELETE FROM public.push_tokens WHERE expo_push_token = v_shared_push_token;
 
   PERFORM set_config('request.jwt.claim.sub', v_student_b::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_student_b::text, 'role', 'authenticated', 'session_id', v_student_b::text, 'aal', 'aal1')::text, true);
   v_token_b_json := public.register_push_token(v_shared_push_token, 'ios');
   IF (v_token_b_json ->> 'id') IS NULL
      OR (v_token_b_json ->> 'expoPushToken') IS DISTINCT FROM v_shared_push_token
@@ -943,6 +956,7 @@ BEGIN
 
   -- Verify Student A no longer sees, updates, or deletes the handed-over push token owned by Student B.
   PERFORM set_config('request.jwt.claim.sub', v_student_a::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_student_a::text, 'role', 'authenticated', 'session_id', v_student_a::text, 'aal', 'aal1')::text, true);
   SELECT count(*) INTO v_count
   FROM public.push_tokens
   WHERE expo_push_token = v_shared_push_token;
@@ -970,6 +984,7 @@ BEGIN
 
   -- Switch to soft-deleted Admin: verify admin-only RPCs fail with 42501.
   PERFORM set_config('request.jwt.claim.sub', v_deleted_admin::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_deleted_admin::text, 'role', 'authenticated', 'session_id', v_deleted_admin::text, 'aal', 'aal1')::text, true);
 
   BEGIN
     PERFORM public.list_admin_profiles();
@@ -993,6 +1008,7 @@ BEGIN
 
   -- Switch to Officer: verify admin-only RPCs fail with 42501.
   PERFORM set_config('request.jwt.claim.sub', v_officer_id::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_officer_id::text, 'role', 'authenticated', 'session_id', v_officer_id::text, 'aal', 'aal1')::text, true);
 
   BEGIN
     PERFORM public.list_admin_profiles();
@@ -1016,6 +1032,7 @@ BEGIN
 
   -- Switch to Admin: verify list_admin_profiles (no student_id) and promote_faculty_by_email.
   PERFORM set_config('request.jwt.claim.sub', v_admin_id::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_admin_id::text, 'role', 'authenticated', 'session_id', v_admin_id::text, 'aal', 'aal1')::text, true);
 
   SELECT count(*) INTO v_count
   FROM public.certification_key_batches

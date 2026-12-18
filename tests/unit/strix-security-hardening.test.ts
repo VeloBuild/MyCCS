@@ -31,11 +31,12 @@ describe('Strix security hardening migration & contracts', () => {
 
   it('enforces server-side clock_skew_rejected and outside_event_window in attendance sync & reconciliation', () => {
     expect(migrationSql).toContain('CREATE OR REPLACE FUNCTION public.sync_attendance_scans_batch(');
-    expect(migrationSql).toContain("WHEN d.skew_flagged IS TRUE THEN 'clock_skew_rejected'");
+    expect(migrationSql).toContain("WHEN abs(COALESCE(d.clock_offset_ms, 0)) > 300000 THEN 'clock_skew_rejected'");
     expect(migrationSql).toContain("THEN 'outside_event_window'");
-    expect(migrationSql).toContain('AND s.skew_flagged = false');
+    expect(migrationSql).toContain('AND abs(COALESCE(s.clock_offset_ms, 0)) <= 300000');
     expect(migrationSql).toContain('AND s.adjusted_scanned_at >= v_window_start');
     expect(migrationSql).toContain('AND s.adjusted_scanned_at <= v_window_end');
+    expect(migrationSql).toContain('DELETE FROM public.attendance_records ar');
   });
 
   it('blocks cross-account Expo push token hijacking in register_push_token', () => {
@@ -53,7 +54,8 @@ describe('Strix security hardening migration & contracts', () => {
       "IF NOT FOUND OR v_active_session_id IS NULL OR p_session_id IS NULL OR v_active_session_id <> p_session_id THEN\n    RETURN 'session_revoked';"
     );
     expect(migrationSql).toContain('CREATE OR REPLACE FUNCTION public.provision_profile(');
-    expect(migrationSql).toContain('IF NOT v_profile_exists AND v_jwt_session_id IS NOT NULL THEN');
+    expect(migrationSql).toContain('RETURNING role, qr_token, key_version, (xmax = 0)');
+    expect(migrationSql).toContain('IF v_was_inserted AND v_jwt_session_id IS NOT NULL THEN');
   });
 
   it('accepts clock_skew_rejected and outside_event_window in shared Zod schema and sync-attendance-scans response', async () => {
@@ -106,6 +108,7 @@ describe('Strix security hardening migration & contracts', () => {
       }),
       loadQrSecret: jest.fn().mockResolvedValue(secret),
       nowMs: () => nowMs,
+      nowSeconds: () => Math.floor(nowMs / 1000),
       commitScanBatch: jest.fn().mockResolvedValue({
         acceptedCount: 0,
         duplicateCount: 0,
