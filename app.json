@@ -72,18 +72,17 @@
       "expo-secure-store",
       "expo-sqlite",
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "MyCCS accesses your photo library only when officers or admins select an organization logo, cover image, or event flyer to upload.",
+          "microphonePermission": false
+        }
+      ],
+      [
         "expo-camera",
         {
           "cameraPermission": "MyCCS uses the camera on demand when authorized officers scan student QR attendance passes.",
           "recordAudioAndroid": false
-        }
-      ],
-      [
-        "expo-image-picker",
-        {
-          "photosPermission": "MyCCS accesses your photo library only when officers or admins select an organization logo, cover image, or event flyer to upload.",
-          "cameraPermission": false,
-          "microphonePermission": false
         }
       ]
     ],

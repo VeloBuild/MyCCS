@@ -111,7 +111,7 @@ Because MyCCS uses Expo managed workflow (`app.json` + EAS Build), verify the ge
 - [x] **Android Permissions Audit (`app.json`):**
   - `CAMERA` requested only through `expo-camera` with `recordAudioAndroid: false` and in-context disclosure (`QrCameraSlot.tsx` + `OfficerQrScannerView.tsx`).
   - `POST_NOTIFICATIONS` not requested in `v1.0.0` (planned).
-  - Photo selection uses Android **Photo Picker** (`expo-image-picker` with `cameraPermission: false`, `microphonePermission: false`), and `app.json` blocks `WRITE_SETTINGS`, `RECORD_AUDIO`, `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE` with `allowBackup: false`.
+  - Photo selection uses Android **Photo Picker** (`expo-image-picker` with `microphonePermission: false`; `CAMERA` is retained exclusively for `expo-camera` QR scanning because `expo-image-picker`'s `cameraPermission: false` blocks `CAMERA` app-wide), and `app.json` blocks `WRITE_SETTINGS`, `RECORD_AUDIO`, `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE` with `allowBackup: false`.
   - `com.google.android.gms.permission.AD_ID` is **not** declared.
 
 ---

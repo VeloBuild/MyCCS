@@ -5,6 +5,7 @@ jest.mock('expo-image-picker', () => ({
     mockLaunchImageLibraryAsync(...args),
 }));
 
+import appConfig from '../../app.json';
 import { pickSingleImageFromLibrary } from '../../src/utils/imagePicker';
 
 describe('image picker utility', () => {
@@ -49,5 +50,24 @@ describe('image picker utility', () => {
     await expect(pickSingleImageFromLibrary()).rejects.toThrow(
       /Could not open the photo library/
     );
+  });
+
+  it('keeps Android CAMERA permission unblocked for expo-camera in app.json', () => {
+    const plugins = appConfig.expo.plugins as Array<
+      string | [string, Record<string, unknown>]
+    >;
+    const pickerIndex = plugins.findIndex(
+      (entry) => Array.isArray(entry) && entry[0] === 'expo-image-picker'
+    );
+    const cameraIndex = plugins.findIndex(
+      (entry) => Array.isArray(entry) && entry[0] === 'expo-camera'
+    );
+
+    expect(pickerIndex).toBeGreaterThanOrEqual(0);
+    expect(cameraIndex).toBeGreaterThan(pickerIndex);
+
+    const pickerOpts = (plugins[pickerIndex] as [string, Record<string, unknown>])[1];
+    expect(pickerOpts.cameraPermission).not.toBe(false);
+    expect(pickerOpts.microphonePermission).toBe(false);
   });
 });

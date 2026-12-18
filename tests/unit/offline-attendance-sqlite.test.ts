@@ -2011,6 +2011,121 @@ describe('Offline SQLite attendance store & sync orchestrator (real node:sqlite)
         registerOfflineStoreCleaner(null);
       }
     });
+
+    it('clearAllData erases encrypted tables without requiring cipher key preparation', async () => {
+      const seededStore = createOfflineAttendanceStore(
+        driver,
+        createNameCipher(memoryKeyStorage(), seededRandom)
+      );
+      await seededStore.saveEventBootstrapCache(
+        {
+          eventId: EVENT_ONSITE_ID,
+          organizationId: ORG_ID,
+          title: 'Keystore Failure Test',
+          startsAt: EVENT_START_ISO,
+          endsAt: EVENT_END_ISO,
+          onTimeGraceMins: 15,
+          lateWindowMins: 30,
+          cooldownSecs: 300,
+          autoCheckoutMins: 120,
+          clockOffsetMs: 0,
+          serverNowAtSync: EVENT_START_ISO,
+          syncedAt: EVENT_START_ISO,
+        },
+        [
+          {
+            profileId: STUDENT_A_ID,
+            displayName: 'Juan Dela Cruz',
+            qrTokenDigest: computeEventQrTokenDigest(EVENT_ONSITE_ID, TOKEN_A),
+            isRegistered: true,
+          },
+        ]
+      );
+      await seededStore.enqueueScan(scanInput(1202));
+
+      // Fresh uninitialized store instance (e.g. after app restart) whose keystore fails.
+      const brokenKeyStorage: KeyStorage = {
+        getItemAsync: async () => {
+          throw new Error('Keystore unavailable after restart');
+        },
+        setItemAsync: async () => {
+          throw new Error('Keystore unavailable after restart');
+        },
+      };
+      const coldStore = createOfflineAttendanceStore(
+        driver,
+        createNameCipher(brokenKeyStorage)
+      );
+
+      await expect(coldStore.clearAllData()).resolves.toBeUndefined();
+
+      for (const table of [
+        'local_attendance_scans',
+        'local_event_roster',
+        'local_event_cache',
+      ]) {
+        const row = db.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get() as {
+          c: number;
+        };
+        expect(Number(row.c)).toBe(0);
+      }
+    });
+
+    it('rejects an in-flight bootstrap write that resolves after clearAllData, while allowing subsequent writes', async () => {
+      const bootstrap = makeBootstrapResponse();
+      let releaseFetch!: () => void;
+      let fetchStartedResolve!: () => void;
+      const fetchStarted = new Promise<void>((resolve) => {
+        fetchStartedResolve = resolve;
+      });
+
+      const delayedClient: EventsSupabaseClient = {
+        auth: {
+          async getSession() {
+            return { data: { session: null }, error: null };
+          },
+        },
+        from() {
+          throw new Error('Unexpected from()');
+        },
+        async rpc() {
+          fetchStartedResolve();
+          await new Promise<void>((resolve) => {
+            releaseFetch = resolve;
+          });
+          return { data: bootstrap, error: null };
+        },
+      };
+
+      const staleBootstrap = syncEventBootstrapToOfflineCache({
+        client: delayedClient,
+        store,
+        eventId: EVENT_ONSITE_ID,
+        nowMs: () => Date.parse(bootstrap.serverNow),
+      });
+
+      await fetchStarted;
+      await store.clearAllData();
+      releaseFetch();
+
+      await expect(staleBootstrap).rejects.toThrow(/account session changed/i);
+
+      for (const table of ['local_event_roster', 'local_event_cache']) {
+        const row = db.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get() as {
+          c: number;
+        };
+        expect(Number(row.c)).toBe(0);
+      }
+
+      // A fresh bootstrap for the next signed-in account succeeds normally.
+      const freshResult = await syncEventBootstrapToOfflineCache({
+        client: createBootstrapClient(bootstrap),
+        store,
+        eventId: EVENT_ONSITE_ID,
+        nowMs: () => Date.parse(bootstrap.serverNow),
+      });
+      expect(freshResult.rosterCount).toBe(bootstrap.roster.length);
+    });
   });
 });
 

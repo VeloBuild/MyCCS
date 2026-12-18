@@ -155,6 +155,7 @@ export async function syncEventBootstrapToOfflineCache(
 ): Promise<SyncEventBootstrapResult> {
   const readNowMs = params.nowMs ?? Date.now;
   const parsedEventId = UuidSchema.parse(params.eventId).toLowerCase();
+  const writeGeneration = params.store.getWriteGeneration();
 
   const t0 = readNowMs();
   const bootstrap = await fetchEventAttendanceBootstrap(
@@ -167,7 +168,10 @@ export async function syncEventBootstrapToOfflineCache(
   const serverNowMs = Date.parse(bootstrap.serverNow);
   const clockOffsetMs = computeClockOffsetMs(serverNowMs, deviceMidMs);
   if (!isValidClockOffsetMs(clockOffsetMs)) {
-    await params.store.markEventCalibrationInvalid(parsedEventId);
+    await params.store.markEventCalibrationInvalid(
+      parsedEventId,
+      writeGeneration
+    );
     throw new Error(
       'Device clock offset exceeds allowed bounds. Correct your device date and time before syncing offline attendance.'
     );
@@ -190,7 +194,11 @@ export async function syncEventBootstrapToOfflineCache(
     calibrationValid: true,
   };
 
-  await params.store.saveEventBootstrapCache(cache, bootstrap.roster);
+  await params.store.saveEventBootstrapCache(
+    cache,
+    bootstrap.roster,
+    writeGeneration
+  );
 
   return {
     cache,
@@ -326,6 +334,7 @@ export async function flushPendingScansForEvent(
 ): Promise<FlushPendingScansResult> {
   const normalizedEventId = UuidSchema.parse(params.eventId).toLowerCase();
   const readNowMs = params.nowMs ?? Date.now;
+  const writeGeneration = params.store.getWriteGeneration();
 
   const effectiveBatchSize =
     params.batchSize !== undefined &&
@@ -413,7 +422,8 @@ export async function flushPendingScansForEvent(
           acknowledgedClientScanIds: [],
           rejections: unrecoverableRejections,
           syncedAtIso: new Date(readNowMs()).toISOString(),
-        }
+        },
+        writeGeneration
       );
       rejectedCount += localOutcome.rejectedCount;
       rejectedScans.push(...unrecoverableRejections);
@@ -480,7 +490,8 @@ export async function flushPendingScansForEvent(
         acknowledgedClientScanIds,
         rejections: chunkRejections,
         syncedAtIso,
-      }
+      },
+      writeGeneration
     );
 
     if (outcome.syncedCount + outcome.rejectedCount === 0) {

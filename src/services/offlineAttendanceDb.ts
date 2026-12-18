@@ -547,11 +547,32 @@ function mapAttendanceScanRow(
 export class OfflineAttendanceStore {
   private initPromise: Promise<void> | null = null;
   private txQueue: Promise<unknown> = Promise.resolve();
+  private writeGeneration = 0;
 
   constructor(
     private readonly driver: SqliteDatabaseDriver,
     private readonly nameCipher: NameCipher | null = null
   ) {}
+
+  getWriteGeneration(): number {
+    return this.writeGeneration;
+  }
+
+  invalidatePendingWrites(): number {
+    this.writeGeneration += 1;
+    return this.writeGeneration;
+  }
+
+  private assertWriteGeneration(expectedGeneration?: number): void {
+    if (
+      expectedGeneration !== undefined &&
+      expectedGeneration !== this.writeGeneration
+    ) {
+      throw new Error(
+        'Offline attendance write cancelled: account session changed.'
+      );
+    }
+  }
 
   private encName(value: string): string {
     return this.nameCipher ? this.nameCipher.encrypt(value) : value;
@@ -597,10 +618,15 @@ export class OfflineAttendanceStore {
     }
   }
 
-  /** Erases all offline attendance data (sign-out / account deletion). */
+  /**
+   * Erases all offline attendance data (sign-out / account deletion).
+   * Invalidates in-flight writers synchronously and avoids cipher preparation
+   * so unreadable/locked keystores after restart never prevent erasure.
+   */
   async clearAllData(): Promise<void> {
-    await this.init();
+    this.writeGeneration += 1;
     await this.runInTransaction(async () => {
+      await this.driver.execAsync(OFFLINE_ATTENDANCE_SCHEMA_SQL);
       await this.driver.runAsync('DELETE FROM local_attendance_scans');
       await this.driver.runAsync('DELETE FROM local_event_roster');
       await this.driver.runAsync('DELETE FROM local_event_cache');
@@ -690,9 +716,12 @@ export class OfflineAttendanceStore {
 
   async saveEventBootstrapCache(
     cache: CachedEventAttendanceConfigInput,
-    roster: readonly EventRosterEntry[]
+    roster: readonly EventRosterEntry[],
+    expectedGeneration?: number
   ): Promise<void> {
+    this.assertWriteGeneration(expectedGeneration);
     await this.init();
+    this.assertWriteGeneration(expectedGeneration);
 
     const parsedCache = CachedEventAttendanceConfigSchema.parse(cache);
     const eventId = normalizeUuid(parsedCache.eventId);
@@ -700,6 +729,7 @@ export class OfflineAttendanceStore {
     const parsedRoster = roster.map((entry) => EventRosterEntrySchema.parse(entry));
 
     await this.runInTransaction(async () => {
+      this.assertWriteGeneration(expectedGeneration);
       await this.driver.runAsync(UPSERT_EVENT_CACHE_SQL, [
         eventId,
         organizationId,
@@ -738,10 +768,16 @@ export class OfflineAttendanceStore {
     });
   }
 
-  async markEventCalibrationInvalid(eventId: string): Promise<void> {
+  async markEventCalibrationInvalid(
+    eventId: string,
+    expectedGeneration?: number
+  ): Promise<void> {
+    this.assertWriteGeneration(expectedGeneration);
     await this.init();
+    this.assertWriteGeneration(expectedGeneration);
     const normalizedEventId = normalizeUuid(eventId);
     await this.runInTransaction(async () => {
+      this.assertWriteGeneration(expectedGeneration);
       await this.driver.runAsync(MARK_EVENT_CALIBRATION_INVALID_SQL, [
         normalizedEventId,
       ]);
@@ -1120,9 +1156,12 @@ export class OfflineAttendanceStore {
 
   async applySyncBatchOutcome(
     eventId: string,
-    params: ApplySyncBatchOutcomeParams
+    params: ApplySyncBatchOutcomeParams,
+    expectedGeneration?: number
   ): Promise<ApplySyncBatchOutcomeResult> {
+    this.assertWriteGeneration(expectedGeneration);
     await this.init();
+    this.assertWriteGeneration(expectedGeneration);
     const normalizedEventId = normalizeUuid(eventId);
     const normalizedSyncedAt = normalizeUtcIso(params.syncedAtIso);
 
@@ -1134,6 +1173,7 @@ export class OfflineAttendanceStore {
     }
 
     return this.runInTransaction(async () => {
+      this.assertWriteGeneration(expectedGeneration);
       const rejectedCount = await this.markScansRejectedInTx(
         normalizedEventId,
         params.rejections,
