@@ -1,7 +1,7 @@
 # Graph Report - MyCCS  (2026-12-18)
 
 ## Corpus Check
-- 348 files · ~975,936 words
+- 348 files · ~975,961 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 25 file(s) not represented in the graph (top: (none) 13, .example 2, .lock 2)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `58474605`
+- Built from commit: `d2f29c68`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -212,8 +212,8 @@
 ## God Nodes (most connected - your core abstractions)
 1. `useAppPreferences()` - 98 edges
 2. `MyCcsHubScreen()` - 75 edges
-3. `react-native` - 59 edges
-4. `AuthIdentityScreen()` - 59 edges
+3. `AuthIdentityScreen()` - 59 edges
+4. `react-native` - 59 edges
 5. `OfflineAttendanceStore` - 46 edges
 6. `AnimatedPressable()` - 43 edges
 7. `useEventsAndAttendance()` - 39 edges
@@ -224,14 +224,14 @@
 ## Surprising Connections (you probably didn't know these)
 - `3. Security & Release Verifier (`scripts/verify/security-release-audit.mjs`)` --references--> `PublicProfileDto`  [INFERRED]
   openspec/changes/spec-08-qa-security-release/design.md → shared/auth.ts
+- `3. Mobile Offline SQLite Queue, Pre-Event Sync & Event Services (`src/services/`, `tests/unit/`)` --references--> `SqliteDatabaseDriver`  [INFERRED]
+  openspec/changes/archive/2026-12-02-spec-06-events-and-offline-qr/tasks.md → src/services/offlineAttendanceDb.ts
 - `What Changes` --references--> `MobileHubRoute`  [INFERRED]
   openspec/changes/archive/2026-11-28-spec-05-gmetrix-csv-and-push/proposal.md → shared/dept-org.ts
 - `1. Shared Contracts, Edge Shared Primitives & Database Migration (`shared/`, `supabase/`)` --references--> `MobileHubRoute`  [INFERRED]
   openspec/changes/archive/2026-11-28-spec-05-gmetrix-csv-and-push/tasks.md → shared/dept-org.ts
 - `What Changes` --references--> `MobileHubRoute`  [INFERRED]
   openspec/changes/archive/2026-12-02-spec-06-events-and-offline-qr/proposal.md → shared/dept-org.ts
-- `Decisions` --references--> `resolveWebAdminRoute()`  [INFERRED]
-  openspec/changes/archive/2026-11-26-spec-03-web-admin-scaffold/design.md → shared/web-admin.ts
 
 ## Import Cycles
 - None detected.
@@ -942,7 +942,7 @@ Cohesion: 0.67
 Nodes (3): Requirement: Persistent mobile session storage, Scenario: Authenticated session persists across app restarts, Scenario: Sign-out clears persisted session
 
 ## Knowledge Gaps
-- **120 isolated node(s):** `@supabase/supabase-js`, `@types/qrcode`, `expo-blur`, `react`, `react-native-animated-splash-screen` (+115 more)
+- **120 isolated node(s):** `expo/tsconfig.base`, `react`, `@supabase/supabase-js`, `@types/react`, `typescript` (+115 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1524 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **25 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -950,15 +950,15 @@ Nodes (3): Requirement: Persistent mobile session storage, Scenario: Authenticat
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Software Architecture Baseline (SCRUM-9)` connect `core-schema-rls Specification` to `compress-image.test.ts`, `Mobile App Source Agent Instructions (`src/`)`, `Design: Standalone Web Admin Portal Scaffold`, `MyCCS Documentation Synchronization & Architecture Re-Baseline Brief`, `overrides`, `ADDED Requirements`, `CI/CD Pipeline Specification`, `Design: Core Schema & 3-Role RBAC RLS`, `Design: Auth & Privacy-First Identity`?**
-  _High betweenness centrality (0.047) - this node is a cross-community bridge._
+  _High betweenness centrality (0.045) - this node is a cross-community bridge._
 - **Are the 12 inferred relationships involving `MyCcsHubScreen()` (e.g. with `Decisions` and `Decisions`) actually correct?**
   _`MyCcsHubScreen()` has 12 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `@supabase/supabase-js`, `@types/qrcode`, `expo-blur` to the rest of the system?**
+- **What connects `expo/tsconfig.base`, `react`, `@supabase/supabase-js` to the rest of the system?**
   _120 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `events-attendance-backend.test.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.0673903211216644 - nodes in this community are weakly interconnected._
 - **Why does `react-native` connect `UiPrimitives.tsx` to `Add App Splash Loading Design`, `AppIcons.tsx`, `OrgDetailView.tsx`, `TimeScrubber.tsx`, `OrgMembershipApplicationsPanel.tsx`, `App.tsx`, `appPreferences.tsx`, `Skill Sync Script`, `MyCcsHubScreen.tsx`, `app-splash-loading.test.tsx`, `DepartmentAboutView.tsx`, `ConditionalFormBuilder.tsx`, `CertificationsAndKeysView.tsx`, `mobile-gmetrix-keys.test.ts`, `ADDED Requirements`, `swipe-undo-actions.test.tsx`, `pushNotifications.ts`, `EventsAndAttendanceView.tsx`, `Lanyard.tsx`, `AuthIdentityScreen.tsx`, `useRealtimeRefresh.ts`?**
-  _High betweenness centrality (0.041) - this node is a cross-community bridge._
+  _High betweenness centrality (0.042) - this node is a cross-community bridge._
 - **Are the 14 inferred relationships involving `AuthIdentityScreen()` (e.g. with `Added` and `Context`) actually correct?**
   _`AuthIdentityScreen()` has 14 INFERRED edges - model-reasoned connections that need verification._
 - **Should `compress-image.test.ts` be split into smaller, more focused modules?**
