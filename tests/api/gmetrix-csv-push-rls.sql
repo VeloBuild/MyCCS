@@ -908,6 +908,22 @@ BEGIN
     RAISE EXCEPTION 'Student B must not read Student A push token prior to handover';
   END IF;
 
+  -- Student B must NOT hijack Student A's active push token (42501).
+  BEGIN
+    PERFORM public.register_push_token(v_shared_push_token, 'ios');
+    v_blocked := false;
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'Student B must not hijack Student A active push token with register_push_token';
+  END IF;
+
+  -- After Student A unregisters their token on sign-out, Student B can register it cleanly.
+  PERFORM set_config('request.jwt.claim.sub', v_student_a::text, true);
+  DELETE FROM public.push_tokens WHERE expo_push_token = v_shared_push_token;
+
+  PERFORM set_config('request.jwt.claim.sub', v_student_b::text, true);
   v_token_b_json := public.register_push_token(v_shared_push_token, 'ios');
   IF (v_token_b_json ->> 'id') IS NULL
      OR (v_token_b_json ->> 'expoPushToken') IS DISTINCT FROM v_shared_push_token

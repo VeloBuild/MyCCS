@@ -349,6 +349,7 @@ BEGIN
   VALUES
     (v_host_officer_1, v_host_org_id, 'officer', 'approved'),
     (v_host_officer_2, v_host_org_id, 'officer', 'approved'),
+    (v_student_a, v_host_org_id, 'member', 'approved'),
     (v_other_officer, v_other_org_id, 'officer', 'approved')
   ON CONFLICT (profile_id, organization_id) DO NOTHING;
 
@@ -697,6 +698,14 @@ BEGIN
     RAISE EXCEPTION 'Bootstrap roster must exclude soft-deleted profiles';
   END IF;
 
+  IF EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(v_bootstrap -> 'roster') AS elem
+    WHERE (elem ->> 'profileId')::uuid IN (v_student_b, v_other_officer)
+  ) THEN
+    RAISE EXCEPTION 'Bootstrap roster must exclude profiles neither registered nor approved in the host organization';
+  END IF;
+
   -- Non-host officer is blocked from host org mutations, bootstrap, and auto-checkout.
   PERFORM set_config('request.jwt.claim.sub', v_other_officer::text, true);
   BEGIN
@@ -855,8 +864,9 @@ BEGIN
     RAISE EXCEPTION 'get_attendance_qr_secret must return non-empty secret';
   END IF;
 
-  -- Officer 1 syncs Student A check-in (+5m -> present), a duplicate retry,
-  -- Student B late check-in (+20m -> late), a forged QR, and a soft-deleted student scan.
+  -- Officer 1 syncs Student A check-in (+5m -> present), Student B late check-in (+20m -> late),
+  -- a skew-flagged scan (rejected with clock_skew_rejected), an out-of-window scan (rejected with
+  -- outside_event_window), a forged QR, and a soft-deleted student scan.
   v_sync_res := public.sync_attendance_scans_batch(
     v_onsite_event_id,
     v_host_officer_1,
@@ -874,8 +884,24 @@ BEGIN
         'student_profile_id', v_student_b,
         'qr_token', v_qr_b,
         'adjusted_scanned_at', v_starts_at + interval '20 minutes',
+        'clock_offset_ms', 0,
+        'skew_flagged', false
+      ),
+      jsonb_build_object(
+        'client_scan_id', 'e6300000-0000-4000-8000-000000000011'::uuid,
+        'student_profile_id', v_student_b,
+        'qr_token', v_qr_b,
+        'adjusted_scanned_at', v_starts_at + interval '10 minutes',
         'clock_offset_ms', 400000,
         'skew_flagged', true
+      ),
+      jsonb_build_object(
+        'client_scan_id', 'e6300000-0000-4000-8000-000000000012'::uuid,
+        'student_profile_id', v_student_b,
+        'qr_token', v_qr_b,
+        'adjusted_scanned_at', v_starts_at - interval '5 hours',
+        'clock_offset_ms', 0,
+        'skew_flagged', false
       ),
       jsonb_build_object(
         'client_scan_id', v_scan_forged,
@@ -900,7 +926,7 @@ BEGIN
   IF (v_sync_res ->> 'acceptedCount')::int IS DISTINCT FROM 2
      OR (v_sync_res ->> 'duplicateCount')::int IS DISTINCT FROM 0
      OR (v_sync_res ->> 'skewFlaggedCount')::int IS DISTINCT FROM 1
-     OR jsonb_array_length(v_sync_res -> 'rejectedScans') IS DISTINCT FROM 2 THEN
+     OR jsonb_array_length(v_sync_res -> 'rejectedScans') IS DISTINCT FROM 4 THEN
     RAISE EXCEPTION 'Unexpected Officer 1 sync result: %', v_sync_res;
   END IF;
 
@@ -914,8 +940,18 @@ BEGIN
     FROM jsonb_array_elements(v_sync_res -> 'rejectedScans') AS r
     WHERE (r ->> 'clientScanId')::uuid = v_scan_deleted
       AND r ->> 'reason' = 'inactive_or_missing_profile'
+  ) OR NOT EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(v_sync_res -> 'rejectedScans') AS r
+    WHERE (r ->> 'clientScanId')::uuid = 'e6300000-0000-4000-8000-000000000011'::uuid
+      AND r ->> 'reason' = 'clock_skew_rejected'
+  ) OR NOT EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(v_sync_res -> 'rejectedScans') AS r
+    WHERE (r ->> 'clientScanId')::uuid = 'e6300000-0000-4000-8000-000000000012'::uuid
+      AND r ->> 'reason' = 'outside_event_window'
   ) THEN
-    RAISE EXCEPTION 'Expected token_mismatch and inactive_or_missing_profile rejections, got %', v_sync_res -> 'rejectedScans';
+    RAISE EXCEPTION 'Expected token_mismatch, inactive_or_missing_profile, clock_skew_rejected, and outside_event_window rejections, got %', v_sync_res -> 'rejectedScans';
   END IF;
 
   -- Officer 2 first syncs the +7m cooldown scan (v_scan_2) alone and confirms it does NOT check Student A out.
