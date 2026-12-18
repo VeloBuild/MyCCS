@@ -12,6 +12,7 @@ import {
   AppPreferencesProvider,
   CCS_CREST_DARK_COLORS,
   FONT_SCALE_MULTIPLIER,
+  getAppThemeColors,
   getThemeColors,
   resetMemoryPreferencesForTesting,
   useAppPreferences,
@@ -97,12 +98,74 @@ describe('appPreferences theme tokens and helpers', () => {
     expect(darkHc.crestCanvas).toBe('#000000');
   });
 
+  it('exposes derived semantic action tokens for light, dark, and high contrast', () => {
+    const light = getAppThemeColors(false, false);
+    expect(light.primaryActionBg).toBe(CCS_CREST_COLORS.heroBlue);
+    expect(light.primaryActionBgPressed).toBe(CCS_CREST_COLORS.heroBlueDeep);
+    expect(light.onPrimaryAction).toBe(CCS_CREST_COLORS.paperWhite);
+    expect(light.cardSurface).toBe(CCS_CREST_COLORS.paperWhite);
+    expect(light.cardSurfaceBorder).toBe(CCS_CREST_COLORS.crestRule);
+
+    const dark = getAppThemeColors(true, false);
+    expect(dark.primaryActionBg).toBe(CCS_CREST_DARK_COLORS.circuitBlue);
+    expect(dark.primaryActionBgPressed).toBe(
+      CCS_CREST_DARK_COLORS.circuitBlueDeep
+    );
+    expect(dark.onPrimaryAction).toBe(CCS_CREST_DARK_COLORS.crestCanvas);
+    expect(dark.cardSurface).toBe(CCS_CREST_DARK_COLORS.paperWhite);
+    expect(dark.cardSurfaceBorder).toBe(CCS_CREST_DARK_COLORS.crestRule);
+
+    const darkHcPalette = getThemeColors(true, true);
+    const darkHc = getAppThemeColors(true, true);
+    expect(darkHc.primaryActionBg).toBe(darkHcPalette.circuitBlue);
+    expect(darkHc.primaryActionBgPressed).toBe(darkHcPalette.circuitBlueDeep);
+    expect(darkHc.onPrimaryAction).toBe(darkHcPalette.crestCanvas);
+    expect(darkHc.cardSurface).toBe(darkHcPalette.paperWhite);
+    expect(darkHc.cardSurfaceBorder).toBe(darkHcPalette.crestRule);
+  });
+
+  it('keeps getThemeColors palette-only while getAppThemeColors adds semantic tokens', () => {
+    expect('primaryActionBg' in getThemeColors(false, false)).toBe(false);
+    expect('primaryActionBg' in getAppThemeColors(false, false)).toBe(true);
+    expect('cardSurface' in getThemeColors(false, false)).toBe(false);
+    expect('cardSurface' in getAppThemeColors(false, false)).toBe(true);
+  });
+
   it('exports expected FONT_SCALE_MULTIPLIER values', () => {
     expect(FONT_SCALE_MULTIPLIER).toEqual({
       default: 1,
       large: 1.15,
       extra_large: 1.3,
     });
+  });
+
+  it('adds semantic tokens to useAppPreferences colors without removing palette keys', async () => {
+    const probe: { colors: Record<string, string> | null } = { colors: null };
+    function ColorsProbe() {
+      const { colors } = useAppPreferences();
+      probe.colors = colors as unknown as Record<string, string>;
+      return null;
+    }
+    await render(
+      <AppPreferencesProvider initialPreferences={{ themeMode: 'dark' }}>
+        <ColorsProbe />
+      </AppPreferencesProvider>
+    );
+
+    await waitFor(() => {
+      expect(probe.colors).not.toBeNull();
+    });
+    expect(probe.colors?.primaryActionBg).toBe(
+      CCS_CREST_DARK_COLORS.circuitBlue
+    );
+    expect(probe.colors?.onPrimaryAction).toBe(
+      CCS_CREST_DARK_COLORS.crestCanvas
+    );
+    expect(
+      Object.keys(CCS_CREST_COLORS).every(
+        (key) => key in (probe.colors as Record<string, string>)
+      )
+    ).toBe(true);
   });
 });
 

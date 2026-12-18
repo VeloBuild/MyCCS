@@ -75,6 +75,7 @@ import {
   useAppPreferences,
 } from '../theme/appPreferences';
 import { formatUserFacingError } from '../utils/userFacingError';
+import { pickSingleImageFromLibrary } from '../utils/imagePicker';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
@@ -502,6 +503,28 @@ function EventFormView({
     }
     if (Platform.OS === 'android') {
       setOpenPicker(null);
+    }
+  };
+
+  const handlePickFlyerPress = async () => {
+    if (uploadingFlyer) {
+      return;
+    }
+    setValidationError(null);
+    try {
+      const picked = await pickSingleImageFromLibrary();
+      if (!picked) {
+        return;
+      }
+      setFlyerLocalUri(picked.uri);
+    } catch (err) {
+      setValidationError(
+        formatUserFacingError(
+          err,
+          'We could not open your photo library. Please try again.',
+          'events-image-picker'
+        )
+      );
     }
   };
 
@@ -1128,6 +1151,29 @@ function EventFormView({
               placeholderTextColor={colors.inkMuted}
               testID="event-form-flyer-uri-input"
             />
+            <Pressable
+              style={[
+                styles.secondaryButton,
+                secondaryBtnThemeStyle,
+                styles.pickImageButton,
+                (mutating || uploadingFlyer) && styles.buttonDisabled,
+              ]}
+              onPress={() => void handlePickFlyerPress()}
+              disabled={mutating || uploadingFlyer}
+              accessibilityRole="button"
+              accessibilityLabel="Choose event flyer image from photo library"
+              accessibilityState={{ disabled: mutating || uploadingFlyer }}
+              testID="event-form-pick-flyer-button"
+            >
+              <Text
+                style={[
+                  styles.secondaryButtonText,
+                  { color: colors.inkPrimary },
+                ]}
+              >
+                Choose Image
+              </Text>
+            </Pressable>
             <View style={styles.inlineRow}>
               <Pressable
                 style={[styles.secondaryButton, secondaryBtnThemeStyle]}
@@ -3130,6 +3176,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: CCS_CREST_SPACING.sm,
+    marginTop: CCS_CREST_SPACING.xs,
+  },
+  pickImageButton: {
+    alignSelf: 'flex-start',
     marginTop: CCS_CREST_SPACING.xs,
   },
   successInlineText: {

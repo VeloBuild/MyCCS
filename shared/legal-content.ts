@@ -1,8 +1,11 @@
 export const PRIVACY_POLICY_VERSION = '1.0.0';
-export const PRIVACY_POLICY_LAST_UPDATED = 'December 10, 2026';
+export const PRIVACY_POLICY_LAST_UPDATED = 'December 17, 2026';
 export const PRIVACY_POLICY_JURISDICTION =
   'Republic of the Philippines (Data Privacy Act of 2012 — RA 10173)';
-export const PRIVACY_POLICY_DPO_EMAIL = 'dpo@lpunetwork.edu.ph';
+export const PRIVACY_POLICY_CONTROLLER_NAME = 'ReColor';
+export const PRIVACY_POLICY_DPO_NAME = 'Alexis John Rellon';
+export const PRIVACY_POLICY_DPO_EMAIL = 'alexisrellon.dev@gmail.com';
+export const PRIVACY_POLICY_DPO_PHONE = '+63 947 399 3939';
 export const PRIVACY_POLICY_PUBLIC_URL =
   'https://myccs-web-admin.pages.dev/privacy';
 export const TERMS_PUBLIC_URL = 'https://myccs-web-admin.pages.dev/terms';
@@ -10,7 +13,7 @@ export const ACCOUNT_DELETION_WEB_URL =
   'https://myccs-web-admin.pages.dev/delete-account';
 
 export const TERMS_VERSION = '1.0.0';
-export const TERMS_LAST_UPDATED = 'December 10, 2026';
+export const TERMS_LAST_UPDATED = 'December 17, 2026';
 
 export interface LegalDocumentSection {
   id: string;
@@ -40,7 +43,8 @@ export const PRIVACY_POLICY_SECTIONS: ReadonlyArray<LegalDocumentSection> = [
       'Account Credentials & Optional TOTP 2FA — managed by Supabase Auth for account security.',
       'Opaque Permanent QR Pass Token (v1.<uuid>.<hmac>) — used for offline-verifiable event attendance without exposing your Student ID.',
       'Active Session & Device Label — enforces single-active-session security and revokes displaced sessions.',
-      'Push Notification Token & Notification History — optional Expo push token and in-app alert log.',
+      'Push Notification Token — planned, not collected in v1.0.0. When push notifications ship, an Expo push token is collected only with your OS notification permission.',
+      'In-App Notification History — your personal alert inbox and read state.',
       'Technical Connection Logs — standard IP and request logs collected by cloud processors (Supabase, Cloudflare) for rate limiting and security.',
     ],
   },
@@ -65,9 +69,9 @@ export const PRIVACY_POLICY_SECTIONS: ReadonlyArray<LegalDocumentSection> = [
     ],
     bullets: [
       'Expo SecureStore (Hardware Keychain/Keystore): stores your Supabase auth session tokens; cleared on Sign Out.',
-      'AsyncStorage Cache: stores non-sensitive read data (announcements, orgs, events) for up to 24 hours; sensitive keys and form submissions are excluded and wiped immediately on Sign Out.',
-      'Officer Offline SQLite: temporarily queues QR scans and minimal display names during offline events until synced.',
-      'Organization Media (Officers/Admins): uploaded logos, covers, and flyers are converted to WebP with all EXIF metadata stripped server-side.',
+      'AsyncStorage Cache: stores non-sensitive read data (announcements, organizations, events) for up to 24 hours. Certification keys, membership applications, and form or evaluation submissions are excluded and kept in memory only. The cache is wiped on Sign Out.',
+      'Officer Offline SQLite (officer devices only): queues QR scan records and event roster entries during offline events until they sync. Student display names are encrypted with AES-256-GCM (key held in the device keystore), and QR tokens are cleared from the local table once their scan syncs.',
+      'Organization Media (Officers/Admins): logos, covers, and flyers are selected with the system photo picker (no broad storage permission) and converted to WebP with all EXIF metadata stripped server-side.',
     ],
   },
   {
@@ -77,9 +81,9 @@ export const PRIVACY_POLICY_SECTIONS: ReadonlyArray<LegalDocumentSection> = [
       'We share data only with vetted cloud processors strictly to operate MyCCS. Because cloud infrastructure may operate outside the Philippines, transfers are protected by TLS encryption in transit, AES-256 encryption at rest, and processor Data Processing Agreements:',
     ],
     bullets: [
-      'Supabase, Inc. — cloud PostgreSQL database, Auth, Storage (org-media), Realtime session broadcast, and Edge Functions.',
+      'Supabase, Inc. — cloud PostgreSQL database (AWS Northeast Asia / Tokyo ap-northeast-1), Auth, Storage (org-media), Realtime session broadcast, and Edge Functions.',
       'Resend — transactional SMTP delivery for 6-digit email OTPs and password resets.',
-      'Expo (650 Industries, Inc.) — relay for content-free push notifications.',
+      'Expo (650 Industries, Inc.) — relay for content-free push notifications once push notifications ship.',
       'Cloudflare, Inc. — Web Admin portal static hosting (and planned Turnstile anti-bot verification for future open-event guest passes).',
     ],
   },
@@ -110,8 +114,8 @@ export const PRIVACY_POLICY_SECTIONS: ReadonlyArray<LegalDocumentSection> = [
     id: 'children-and-contact',
     title: '8. Eligibility, Policy Updates & DPO Contact',
     paragraphs: [
-      'MyCCS is exclusively for college students, organization officers, and university faculty with verified @lpunetwork.edu.ph accounts and is not directed to children under 13.',
-      'Material updates to this policy will be announced in-app with an updated version and Last Updated date. For privacy inquiries or rights requests, contact our Data Protection Officer at dpo@lpunetwork.edu.ph.',
+      'MyCCS (published by ReColor) is exclusively for adult college students, organization officers, and university faculty (aged 18 and over) with verified @lpunetwork.edu.ph accounts and is not directed to children under 13.',
+      'Material updates to this policy will be announced in-app at least 30 days in advance with an updated version and Last Updated date. For privacy inquiries or rights requests (processed within 15 business days, max 30 calendar days), contact our Data Protection Officer, Alexis John Rellon, at alexisrellon.dev@gmail.com or +63 947 399 3939.',
     ],
   },
 ];

@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  isSecretSupabaseKeyPrefix,
+  isSupabaseServiceRoleJwt,
+} from './supabase-key-guard';
 
 const INSTITUTIONAL_EMAIL_DOMAIN = '@lpunetwork.edu.ph' as const;
 const INSTITUTIONAL_EMAIL_REGEX = /^[a-z0-9._%+-]+@lpunetwork\.edu\.ph$/;
@@ -199,8 +203,12 @@ export const SupabaseClientEnvSchema = z.object({
     .string()
     .min(1, 'SUPABASE_PUBLISHABLE_KEY is required.')
     .refine(
-      (value) => !value.startsWith('sb_secret_'),
+      (value) => !isSecretSupabaseKeyPrefix(value),
       'SUPABASE_SECRET_KEY must never be used as a publishable client key.'
+    )
+    .refine(
+      (value) => !isSupabaseServiceRoleJwt(value),
+      'Supabase service_role JWTs must never be used as a publishable client key.'
     ),
 });
 export type SupabaseClientEnv = z.infer<typeof SupabaseClientEnvSchema>;

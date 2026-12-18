@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { memo, useCallback, useMemo, useState } from 'react';
+import { FlatList, Image, StyleSheet, Text, View } from 'react-native';
 import type { Organization, OrgMembership } from '../../shared/core-schema';
 import {
   buildOrganizationTree,
   getMembershipForOrg,
   getOrgInitials,
+  type OrganizationTreeNode,
 } from '../../shared/dept-org';
 import { ChevronIcon, OrgsIcon, ShieldIcon } from './AppIcons';
 import { AnimatedPressable } from './MotionPrimitives';
@@ -83,7 +84,7 @@ export function resolveMembershipBadge(
   };
 }
 
-function OrgRow({
+const OrgRow = memo(function OrgRow({
   org,
   membership,
   isSubOrg,
@@ -96,7 +97,7 @@ function OrgRow({
 }) {
   const { colors, isDark } = useAppPreferences();
   const badge = resolveMembershipBadge(membership, colors, isDark);
-  const accentColor = isDark ? colors.circuitBlue : colors.heroBlue;
+  const accentColor = colors.primaryActionBg;
 
   return (
     <AnimatedPressable
@@ -181,7 +182,110 @@ function OrgRow({
       </View>
     </AnimatedPressable>
   );
-}
+});
+
+const OrgGroupRow = memo(function OrgGroupRow({
+  node,
+  memberships,
+  onSelectOrg,
+}: {
+  node: OrganizationTreeNode;
+  memberships: readonly OrgMembership[];
+  onSelectOrg: (orgId: string) => void;
+}) {
+  const { colors } = useAppPreferences();
+  const cardSurfaceStyle = {
+    backgroundColor: colors.cardSurface,
+    borderColor: colors.cardSurfaceBorder,
+  };
+
+  return (
+    <View style={styles.orgGroup}>
+      <View
+        style={[styles.card, cardSurfaceStyle]}
+        testID={`org-tree-group-${node.org.id}`}
+      >
+        <OrgRow
+          org={node.org}
+          membership={getMembershipForOrg(memberships, node.org.id)}
+          isSubOrg={false}
+          onSelectOrg={onSelectOrg}
+        />
+      </View>
+      {node.subOrgs.length > 0 ? (
+        <View
+          style={styles.groupDivider}
+          accessible
+          accessibilityRole="header"
+          accessibilityLabel={`${node.org.name} sub-organizations`}
+          testID={`org-divider-${node.org.id}`}
+        >
+          <View
+            style={[
+              styles.groupDividerLine,
+              { backgroundColor: colors.crestRuleStrong },
+            ]}
+          />
+          <Text
+            style={[styles.groupDividerLabel, { color: colors.inkSecondary }]}
+          >
+            {`SUB-ORGANIZATIONS · ${node.subOrgs.length}`}
+          </Text>
+          <View
+            style={[
+              styles.groupDividerLine,
+              { backgroundColor: colors.crestRuleStrong },
+            ]}
+          />
+        </View>
+      ) : null}
+      {node.subOrgs.map((subOrg) => (
+        <View key={subOrg.id} style={[styles.card, cardSurfaceStyle]}>
+          <OrgRow
+            org={subOrg}
+            membership={getMembershipForOrg(memberships, subOrg.id)}
+            isSubOrg
+            onSelectOrg={onSelectOrg}
+          />
+        </View>
+      ))}
+    </View>
+  );
+});
+
+const OrgGroupSeparator = memo(function OrgGroupSeparator() {
+  return <View style={styles.orgGroupGap} />;
+});
+
+const OrgDirectoryEmptyState = memo(function OrgDirectoryEmptyState() {
+  const { colors } = useAppPreferences();
+  return (
+    <View
+      style={[
+        styles.emptyCard,
+        {
+          backgroundColor: colors.cardSurface,
+          borderColor: colors.cardSurfaceBorder,
+        },
+      ]}
+      testID="org-directory-empty"
+    >
+      <View
+        style={[styles.emptyIconCircle, { backgroundColor: colors.circuitTint }]}
+        accessibilityElementsHidden
+      >
+        <OrgsIcon size={22} color={colors.primaryActionBg} />
+      </View>
+      <Text style={[styles.emptyText, { color: colors.inkMuted }]}>
+        No active organizations found.
+      </Text>
+    </View>
+  );
+});
+
+// Virtualization tuning: render the first batch of org groups up front and
+// mount the rest while scrolling long directories.
+const DIRECTORY_INITIAL_NUM_TO_RENDER = 12;
 
 export function OrgDirectoryView({
   organizations,
@@ -191,12 +295,11 @@ export function OrgDirectoryView({
   refreshing = false,
   onRefresh,
 }: OrgDirectoryViewProps) {
-  const { colors, isDark } = useAppPreferences();
+  const { colors } = useAppPreferences();
   const [query, setQuery] = useState('');
-  const accentColor = isDark ? colors.circuitBlue : colors.heroBlue;
   const cardSurfaceStyle = {
-    backgroundColor: colors.paperWhite,
-    borderColor: colors.crestRule,
+    backgroundColor: colors.cardSurface,
+    borderColor: colors.cardSurfaceBorder,
   };
 
   const tree = useMemo(() => {
@@ -226,138 +329,78 @@ export function OrgDirectoryView({
       .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
   }, [organizations, query]);
 
+  const renderOrgGroup = useCallback(
+    ({ item }: { item: OrganizationTreeNode }) => (
+      <OrgGroupRow
+        node={item}
+        memberships={memberships}
+        onSelectOrg={onSelectOrg}
+      />
+    ),
+    [memberships, onSelectOrg]
+  );
+
   return (
-    <ScrollView
+    <FlatList
       style={{ backgroundColor: colors.crestCanvas }}
-      contentContainerStyle={styles.content}
+      data={tree}
+      keyExtractor={(item) => item.org.id}
+      renderItem={renderOrgGroup}
+      ItemSeparatorComponent={OrgGroupSeparator}
+      ListEmptyComponent={OrgDirectoryEmptyState}
+      contentContainerStyle={[styles.content, styles.directoryColumn]}
       refreshControl={buildRefreshControl(refreshing, onRefresh)}
+      removeClippedSubviews
+      initialNumToRender={DIRECTORY_INITIAL_NUM_TO_RENDER}
       testID="org-directory-view"
-    >
-      <View style={styles.innerColumn}>
-        {onOpenDepartment ? (
-          <AnimatedPressable
-            style={[styles.deptBannerCard, cardSurfaceStyle]}
-            onPress={onOpenDepartment}
-            accessibilityRole="button"
-            accessibilityLabel="Open CCS Department info"
-            testID="open-department-button"
-          >
-            <View
-              style={[
-                styles.deptBannerIcon,
-                { backgroundColor: colors.circuitTint },
-              ]}
-              accessibilityElementsHidden
+      ListHeaderComponent={
+        <View style={styles.directoryHeader}>
+          {onOpenDepartment ? (
+            <AnimatedPressable
+              style={[styles.deptBannerCard, cardSurfaceStyle]}
+              onPress={onOpenDepartment}
+              accessibilityRole="button"
+              accessibilityLabel="Open CCS Department info"
+              testID="open-department-button"
             >
-              <ShieldIcon size={20} color={accentColor} />
-            </View>
-            <View style={styles.deptBannerTextCol}>
-              <Text
-                style={[styles.deptBannerTitle, { color: colors.inkPrimary }]}
-              >
-                CCS Department
-              </Text>
-              <Text
-                style={[styles.deptBannerSubtitle, { color: colors.inkMuted }]}
-              >
-                Mission, vision, leadership & contacts
-              </Text>
-            </View>
-            <View style={styles.chevronWrap} accessibilityElementsHidden>
-              <ChevronIcon size={16} color={colors.inkMuted} />
-            </View>
-          </AnimatedPressable>
-        ) : null}
-
-        <View style={styles.searchGroup}>
-          <SearchField
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Search CCS organizations..."
-            testID="org-search-input"
-          />
-        </View>
-
-        {tree.length === 0 ? (
-          <View
-            style={[styles.emptyCard, cardSurfaceStyle]}
-            testID="org-directory-empty"
-          >
-            <View
-              style={[
-                styles.emptyIconCircle,
-                { backgroundColor: colors.circuitTint },
-              ]}
-              accessibilityElementsHidden
-            >
-              <OrgsIcon size={22} color={accentColor} />
-            </View>
-            <Text style={[styles.emptyText, { color: colors.inkMuted }]}>
-              No active organizations found.
-            </Text>
-          </View>
-        ) : (
-          tree.map((node) => (
-            <View key={node.org.id} style={styles.orgGroup}>
               <View
-                style={[styles.card, cardSurfaceStyle]}
-                testID={`org-tree-group-${node.org.id}`}
+                style={[
+                  styles.deptBannerIcon,
+                  { backgroundColor: colors.circuitTint },
+                ]}
+                accessibilityElementsHidden
               >
-                <OrgRow
-                  org={node.org}
-                  membership={getMembershipForOrg(memberships, node.org.id)}
-                  isSubOrg={false}
-                  onSelectOrg={onSelectOrg}
-                />
+                <ShieldIcon size={20} color={colors.primaryActionBg} />
               </View>
-              {node.subOrgs.length > 0 ? (
-                <View
-                  style={styles.groupDivider}
-                  accessible
-                  accessibilityRole="header"
-                  accessibilityLabel={`${node.org.name} sub-organizations`}
-                  testID={`org-divider-${node.org.id}`}
+              <View style={styles.deptBannerTextCol}>
+                <Text
+                  style={[styles.deptBannerTitle, { color: colors.inkPrimary }]}
                 >
-                  <View
-                    style={[
-                      styles.groupDividerLine,
-                      { backgroundColor: colors.crestRuleStrong },
-                    ]}
-                  />
-                  <Text
-                    style={[
-                      styles.groupDividerLabel,
-                      { color: colors.inkSecondary },
-                    ]}
-                  >
-                    {`SUB-ORGANIZATIONS · ${node.subOrgs.length}`}
-                  </Text>
-                  <View
-                    style={[
-                      styles.groupDividerLine,
-                      { backgroundColor: colors.crestRuleStrong },
-                    ]}
-                  />
-                </View>
-              ) : null}
-              {node.subOrgs.map((subOrg) => (
-                <View
-                  key={subOrg.id}
-                  style={[styles.card, cardSurfaceStyle]}
+                  CCS Department
+                </Text>
+                <Text
+                  style={[styles.deptBannerSubtitle, { color: colors.inkMuted }]}
                 >
-                  <OrgRow
-                    org={subOrg}
-                    membership={getMembershipForOrg(memberships, subOrg.id)}
-                    isSubOrg
-                    onSelectOrg={onSelectOrg}
-                  />
-                </View>
-              ))}
-            </View>
-          ))
-        )}
-      </View>
-    </ScrollView>
+                  Mission, vision, leadership & contacts
+                </Text>
+              </View>
+              <View style={styles.chevronWrap} accessibilityElementsHidden>
+                <ChevronIcon size={16} color={colors.inkMuted} />
+              </View>
+            </AnimatedPressable>
+          ) : null}
+
+          <View style={styles.searchGroup}>
+            <SearchField
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Search CCS organizations..."
+              testID="org-search-input"
+            />
+          </View>
+        </View>
+      }
+    />
   );
 }
 
@@ -367,11 +410,17 @@ const styles = StyleSheet.create({
     paddingTop: CCS_CREST_SPACING.md,
     paddingBottom: CCS_CREST_SIZES.floatingNavClearance,
   },
-  innerColumn: {
+  directoryHeader: {
+    gap: CCS_CREST_SPACING.md,
+    paddingBottom: CCS_CREST_SPACING.md,
+  },
+  directoryColumn: {
     width: '100%',
     maxWidth: CCS_CREST_SIZES.maxContentWidth,
     alignSelf: 'center',
-    gap: CCS_CREST_SPACING.md,
+  },
+  orgGroupGap: {
+    height: CCS_CREST_SPACING.md,
   },
   searchGroup: {
     width: '100%',

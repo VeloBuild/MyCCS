@@ -165,7 +165,7 @@ describe('RA 10173 Privacy Policy & In-App Disclosures', () => {
       expect(screen.getByTestId('settings-delete-account-notice')).toBeTruthy();
     });
     expect(openUrlSpy).toHaveBeenCalledWith(
-      expect.stringContaining('mailto:dpo@lpunetwork.edu.ph')
+      expect.stringContaining('mailto:alexisrellon.dev@gmail.com')
     );
     openUrlSpy.mockRestore();
   });

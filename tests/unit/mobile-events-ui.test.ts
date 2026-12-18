@@ -12,7 +12,7 @@ import {
   within,
 } from '@testing-library/react-native';
 import { ImageManipulator, type ImageManipulatorContext } from 'expo-image-manipulator';
-import { Linking, Pressable, Text, View } from 'react-native';
+import { AppState, Linking, Pressable, Text, View } from 'react-native';
 import { computeEventQrTokenDigest } from '../../shared/attendance-engine';
 import { MAX_CLOCK_OFFSET_ABS_MS } from '../../supabase/functions/_shared/attendance-engine';
 import type { PublicProfileDto } from '../../shared/auth';
@@ -137,6 +137,12 @@ jest.mock('expo-image-manipulator', () => ({
   ImageManipulator: {
     manipulate: jest.fn(),
   },
+}));
+
+const mockLaunchImageLibraryAsync = jest.fn();
+jest.mock('expo-image-picker', () => ({
+  launchImageLibraryAsync: (...args: unknown[]) =>
+    mockLaunchImageLibraryAsync(...args),
 }));
 
 interface NodeSqliteStatement {
@@ -1015,7 +1021,23 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
     expect(screen.getByTestId('event-form-error')).toBeTruthy();
     expect(spies.insertEvent).not.toHaveBeenCalled();
 
-    // Upload flyer and submit valid Zoom URL.
+    // Pick flyer via photo picker, then upload flyer and submit valid Zoom URL.
+    mockLaunchImageLibraryAsync.mockResolvedValueOnce({
+      canceled: false,
+      assets: [{ uri: 'file:///tmp/picked-flyer.png' }],
+    });
+    await fireEvent.press(screen.getByTestId('event-form-pick-flyer-button'));
+    await waitFor(() => {
+      expect(screen.getByTestId('event-form-flyer-uri-input').props.value).toBe(
+        'file:///tmp/picked-flyer.png'
+      );
+    });
+    await fireEvent.press(screen.getByTestId('event-form-upload-flyer-button'));
+    expect(onUploadEventFlyer).toHaveBeenCalledWith(
+      ORG_ID,
+      'file:///tmp/picked-flyer.png'
+    );
+
     await fireEvent.changeText(
       screen.getByTestId('event-form-flyer-uri-input'),
       'file:///tmp/flyer.png'
@@ -3888,6 +3910,19 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       }
     );
 
+    const appStateListeners: Array<(state: string) => void> = [];
+    const appStateSpy = jest
+      .spyOn(AppState, 'addEventListener')
+      .mockImplementation((event, handler) => {
+        if (event === 'change') {
+          appStateListeners.push(handler as (state: string) => void);
+        }
+        return { remove: jest.fn() } as unknown as ReturnType<
+          typeof AppState.addEventListener
+        >;
+      });
+    let nowSpy: jest.SpyInstance<number, []> | null = null;
+
     setMockNetworkOnline(true);
     let hookApi!: UseEventsAndAttendanceResult;
     function Harness() {
@@ -3913,70 +3948,92 @@ describe('Mobile Events & Officer Offline QR Scanner UI', () => {
       return null;
     }
 
-    await renderWithHubClient(createElement(Harness));
+    try {
+      await renderWithHubClient(createElement(Harness));
 
-    // Online at mount/focus: the pending scan is uploaded without a manual tap.
-    await waitFor(() => {
-      expect(onSyncAttendanceBatch).toHaveBeenCalledTimes(1);
-      expect(hookApi.networkOnline).toBe(true);
+      // Online at mount/focus: the pending scan is uploaded without a manual tap.
+      await waitFor(() => {
+        expect(onSyncAttendanceBatch).toHaveBeenCalledTimes(1);
+        expect(hookApi.networkOnline).toBe(true);
+        expect(hookApi.scannerPendingCount).toBe(0);
+        expect(hookApi.autoSyncStatus).toBe('synced');
+      });
+
+      // Concurrent sync requests share one in-flight promise (single upload).
+      insertPending(2);
+      holdUploads = true;
+      let first!: Promise<void>;
+      let second!: Promise<void>;
+      await act(async () => {
+        first = hookApi.handleSyncPendingScans(EVENT_ONSITE_ID);
+        second = hookApi.handleSyncPendingScans(EVENT_ONSITE_ID);
+        await Promise.resolve();
+      });
+      await waitFor(() => {
+        expect(releaseUpload).not.toBeNull();
+      });
+      holdUploads = false;
+      await act(async () => {
+        releaseUpload?.();
+        await Promise.all([first, second]);
+      });
+      expect(onSyncAttendanceBatch).toHaveBeenCalledTimes(2);
+      // Idempotency: the already-synced scan is never re-uploaded.
+      expect(
+        onSyncAttendanceBatch.mock.calls[1][0].scans.map((scan) => scan.clientScanId)
+      ).toEqual(['f0000000-0000-4000-8000-000000000002']);
+
+      // Offline: no auto upload; regaining connectivity triggers a sync that fails.
+      await act(async () => {
+        setMockNetworkOnline(false);
+      });
+      expect(hookApi.networkOnline).toBe(false);
+      insertPending(3);
+      failNext = true;
+      await act(async () => {
+        setMockNetworkOnline(true);
+      });
+      await waitFor(() => {
+        expect(onSyncAttendanceBatch).toHaveBeenCalledTimes(3);
+        expect(hookApi.autoSyncStatus).toBe('failed');
+        expect(hookApi.scannerPendingCount).toBe(1);
+      });
+
+      // Backoff: foreground event before deadline stays suppressed.
+      await act(async () => {
+        for (const listener of appStateListeners) {
+          listener('active');
+        }
+        await Promise.resolve();
+      });
+      expect(onSyncAttendanceBatch).toHaveBeenCalledTimes(3);
+
+      // Once past the backoff deadline, foreground event resumes retrying.
+      const futureMs = Date.now() + 6_000;
+      nowSpy = jest.spyOn(Date, 'now').mockReturnValue(futureMs);
+      failNext = true;
+      await act(async () => {
+        for (const listener of appStateListeners) {
+          listener('active');
+        }
+      });
+      await waitFor(() => {
+        expect(onSyncAttendanceBatch).toHaveBeenCalledTimes(4);
+        expect(hookApi.autoSyncStatus).toBe('failed');
+      });
+
+      // Manual sync still works and resets the failure state.
+      await act(async () => {
+        await hookApi.handleSyncPendingScans(EVENT_ONSITE_ID);
+      });
+      expect(onSyncAttendanceBatch).toHaveBeenCalledTimes(5);
       expect(hookApi.scannerPendingCount).toBe(0);
       expect(hookApi.autoSyncStatus).toBe('synced');
-    });
-
-    // Concurrent sync requests share one in-flight promise (single upload).
-    insertPending(2);
-    holdUploads = true;
-    let first!: Promise<void>;
-    let second!: Promise<void>;
-    await act(async () => {
-      first = hookApi.handleSyncPendingScans(EVENT_ONSITE_ID);
-      second = hookApi.handleSyncPendingScans(EVENT_ONSITE_ID);
-      await Promise.resolve();
-    });
-    await waitFor(() => {
-      expect(releaseUpload).not.toBeNull();
-    });
-    holdUploads = false;
-    await act(async () => {
-      releaseUpload?.();
-      await Promise.all([first, second]);
-    });
-    expect(onSyncAttendanceBatch).toHaveBeenCalledTimes(2);
-    // Idempotency: the already-synced scan is never re-uploaded.
-    expect(
-      onSyncAttendanceBatch.mock.calls[1][0].scans.map((scan) => scan.clientScanId)
-    ).toEqual(['f0000000-0000-4000-8000-000000000002']);
-
-    // Offline: no auto upload; regaining connectivity triggers a sync that fails.
-    await act(async () => {
-      setMockNetworkOnline(false);
-    });
-    expect(hookApi.networkOnline).toBe(false);
-    insertPending(3);
-    failNext = true;
-    await act(async () => {
-      setMockNetworkOnline(true);
-    });
-    await waitFor(() => {
-      expect(onSyncAttendanceBatch).toHaveBeenCalledTimes(3);
-      expect(hookApi.autoSyncStatus).toBe('failed');
-      expect(hookApi.scannerPendingCount).toBe(1);
-    });
-
-    // Backoff: an immediate re-trigger (focus/foreground) does not retry.
-    await act(async () => {
-      setMockNetworkOnline(true);
-    });
-    expect(onSyncAttendanceBatch).toHaveBeenCalledTimes(3);
-
-    // Manual sync still works and resets the failure state.
-    await act(async () => {
-      await hookApi.handleSyncPendingScans(EVENT_ONSITE_ID);
-    });
-    expect(onSyncAttendanceBatch).toHaveBeenCalledTimes(4);
-    expect(hookApi.scannerPendingCount).toBe(0);
-    expect(hookApi.autoSyncStatus).toBe('synced');
-    expect((await store.listScansForEvent(EVENT_ONSITE_ID)).length).toBe(3);
+      expect((await store.listScansForEvent(EVENT_ONSITE_ID)).length).toBe(3);
+    } finally {
+      nowSpy?.mockRestore();
+      appStateSpy.mockRestore();
+    }
   });
 
   it('shows the manual sync button only when offline or after a failed auto-sync with pending scans', async () => {

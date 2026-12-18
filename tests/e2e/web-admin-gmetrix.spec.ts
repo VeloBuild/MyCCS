@@ -590,7 +590,8 @@ test.describe('MyCCS Web Admin GMetrix CSV distribution & faculty promotion', ()
 
     await page.getByRole('button', { name: 'Upload & Distribute Keys' }).click();
 
-    await expect(page.getByRole('alert')).toContainText(
+    await expect(page.getByRole('alert')).toContainText('Failed to upload Access Keys CSV batch.');
+    await expect(page.getByRole('alert')).not.toContainText(
       'Certification is inactive and cannot accept new key batches.'
     );
     await expect(page).toHaveURL(/\/$/);

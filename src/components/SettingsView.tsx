@@ -50,6 +50,7 @@ import {
   LockIcon,
   LogOutIcon,
   MailIcon,
+  OrgsIcon,
   ScanIcon,
   ShieldIcon,
   SunIcon,
@@ -251,6 +252,9 @@ export function SettingsView({
     if (id === 'notifications') {
       return <BellIcon size={18} color={colors.circuitBlue} />;
     }
+    if (id === 'photos') {
+      return <OrgsIcon size={18} color={colors.circuitBlue} />;
+    }
     return <SunIcon size={18} color={colors.circuitBlue} />;
   };
 
@@ -272,10 +276,12 @@ export function SettingsView({
         setDeleteConfirmText('');
         return;
       }
-      // shortcut: backend delete-my-account RPC/Edge Function must anonymize ON DELETE RESTRICT attendance rows before deleting auth.users; until wired, initiate verified DPO deletion request + clear local session.
+      // Fallback when no onDeleteAccount handler is wired: open a DPO request in the
+      // user's own mail client. The raw email is deliberately not pre-filled; the user
+      // sends from their institutional inbox.
       const subject = encodeURIComponent('MyCCS Account Deletion Request');
       const body = encodeURIComponent(
-        `Please permanently delete my MyCCS account (${profile.email}) and associated personal data under RA 10173.`
+        'Please permanently delete my MyCCS account and associated personal data under RA 10173. I am sending this from my @lpunetwork.edu.ph institutional email address.'
       );
       const mailtoUrl = `mailto:${PRIVACY_POLICY_DPO_EMAIL}?subject=${subject}&body=${body}`;
       try {

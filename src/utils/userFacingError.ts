@@ -42,12 +42,24 @@ const STACK_TRACE_REGEX = /\n\s+at\s+\S+/;
 const NETWORK_ERROR_REGEX =
   /network request failed|failed to fetch|\bload failed\b|the internet connection appears to be offline|request timed?\s*out/i;
 
-function logRawErrorForTelemetry(err: unknown, context?: string): void {
+function logSanitizedErrorForTelemetry(err: unknown, context?: string): void {
+  if (typeof __DEV__ === 'undefined' || !__DEV__) {
+    return;
+  }
   if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'test') {
     return;
   }
+  const record =
+    typeof err === 'object' && err !== null
+      ? (err as Record<string, unknown>)
+      : {};
+  const status = record.status;
   const tag = context ? `[MyCCS:${context}]` : '[MyCCS:Error]';
-  console.warn(tag, err);
+  console.warn(tag, {
+    name: err instanceof Error ? err.name : typeof record.name === 'string' ? record.name : '',
+    code: typeof record.code === 'string' ? record.code : '',
+    status: typeof status === 'number' || typeof status === 'string' ? status : '',
+  });
 }
 
 function mapStatusToHumanMessage(raw: string): string | null {
@@ -75,8 +87,8 @@ function mapStatusToHumanMessage(raw: string): string | null {
 /**
  * Converts unknown runtime, Zod, network, PostgREST, SQLite, or HTTP errors into
  * human-centered, actionable copy without leaking raw JSON, stack traces, regexes,
- * or technical status/error codes to the UI. Raw technical details are logged to
- * console/telemetry only.
+ * or technical status/error codes to the UI. Development builds log only sanitized
+ * error metadata; production and test builds log nothing.
  */
 export function formatUserFacingError(
   err: unknown,
@@ -97,7 +109,7 @@ export function formatUserFacingError(
 
   const trimmed = raw.trim();
   if (trimmed.length === 0) {
-    logRawErrorForTelemetry(err, context);
+    logSanitizedErrorForTelemetry(err, context);
     return fallback;
   }
 
@@ -107,22 +119,22 @@ export function formatUserFacingError(
   }
 
   if (STACK_TRACE_REGEX.test(trimmed)) {
-    logRawErrorForTelemetry(err, context);
+    logSanitizedErrorForTelemetry(err, context);
     return fallback;
   }
 
   if (NETWORK_ERROR_REGEX.test(trimmed)) {
-    logRawErrorForTelemetry(err, context);
+    logSanitizedErrorForTelemetry(err, context);
     return 'Unable to connect right now. Check your internet connection and try again.';
   }
 
   if (HTTP_STATUS_REGEX.test(trimmed)) {
-    logRawErrorForTelemetry(err, context);
+    logSanitizedErrorForTelemetry(err, context);
     return mapStatusToHumanMessage(trimmed) ?? fallback;
   }
 
   if (POSTGRES_OR_INTERNAL_CODE_REGEX.test(trimmed)) {
-    logRawErrorForTelemetry(err, context);
+    logSanitizedErrorForTelemetry(err, context);
     if (/23505|duplicate key/i.test(trimmed)) {
       return 'This record already exists. Please check your details and try again.';
     }
@@ -133,12 +145,12 @@ export function formatUserFacingError(
   }
 
   if (JS_RUNTIME_PREFIX_REGEX.test(trimmed)) {
-    logRawErrorForTelemetry(err, context);
+    logSanitizedErrorForTelemetry(err, context);
     return fallback;
   }
 
   if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
-    logRawErrorForTelemetry(err, context);
+    logSanitizedErrorForTelemetry(err, context);
     try {
       const parsed = JSON.parse(trimmed) as { message?: unknown; error?: unknown };
       const nested =

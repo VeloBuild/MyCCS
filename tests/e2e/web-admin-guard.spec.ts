@@ -380,7 +380,9 @@ test.describe('MyCCS Web Admin role guard', () => {
     await page.getByLabel('Password').fill('WrongPassword123!');
     await page.getByRole('button', { name: 'Sign in to Web Admin' }).click();
 
-    await expect(page.getByRole('alert')).toContainText('Invalid login credentials');
+    await expect(page.getByRole('alert')).toContainText(
+      'Invalid institutional email or password. Please check your credentials and try again.'
+    );
     expect(counters.tokenRequests).toBe(1);
     await expect(page).toHaveURL(/\/login$/);
   });
@@ -517,7 +519,8 @@ test.describe('MyCCS Web Admin role guard', () => {
     await page.getByRole('button', { name: 'Sign in to Web Admin' }).click();
 
     await expect(page).toHaveURL(/\/login$/);
-    await expect(page.getByRole('alert')).toContainText('Database unavailable');
+    await expect(page.getByRole('alert')).toContainText('Unable to verify institutional profile.');
+    await expect(page.getByRole('alert')).not.toContainText('Database unavailable');
     expect(counters.logoutRequests).toBe(1);
     expect(await readSessionStorageKeys(page)).toEqual([]);
   });

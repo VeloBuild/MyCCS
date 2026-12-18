@@ -87,6 +87,7 @@ export interface UseEventsAndAttendanceParams {
 
 export interface UseEventsAndAttendanceResult {
   events: VisibleEvent[];
+  realtimeEventsTick: number;
   eventsLoading: boolean;
   eventsError: string | null;
   eventMutating: boolean;
@@ -131,6 +132,8 @@ const EMPTY_SCANNER_SCANS: LocalAttendanceScanRow[] = [];
 export type AutoSyncStatus = 'idle' | 'syncing' | 'synced' | 'failed';
 const AUTO_SYNC_BACKOFF_BASE_MS = 5_000;
 const AUTO_SYNC_BACKOFF_MAX_MS = 5 * 60_000;
+// Upper bound for one scanner sync run (several batches); releases wedged in-flight state.
+const SCANNER_SYNC_WATCHDOG_MS = 3 * 60_000;
 
 function isNetworkStateOnline(state: {
   isConnected?: boolean;
@@ -292,6 +295,7 @@ export function useEventsAndAttendance({
   const loadEventAttendanceRef = useRef<
     ((eventId: string) => Promise<void>) | null
   >(null);
+  const [realtimeEventsTick, setRealtimeEventsTick] = useState(0);
   useRealtimeRefresh({
     getClient: () =>
       eventsClient || !isSupabaseConfigured()
@@ -301,6 +305,9 @@ export function useEventsAndAttendance({
     channelName: `events-refresh:${actor.profileId}`,
     bindings: EVENTS_REALTIME_BINDINGS,
     onChange: () => {
+      if (mountedRef.current) {
+        setRealtimeEventsTick((n) => n + 1);
+      }
       void queryClientInstance
         .refetchQueries({ queryKey: ['events', actor.profileId] })
         .catch(() => undefined);
@@ -1163,6 +1170,7 @@ export function useEventsAndAttendance({
         }
 
         if (scanResult.queuedScan) {
+          autoSyncPendingEventsRef.current.add(normalizedEventId);
           // Runs after the finally block releases scanInFlightRef.
           void Promise.resolve().then(() =>
             triggerAutoSyncRef.current(eventId)
@@ -1393,47 +1401,64 @@ export function useEventsAndAttendance({
         syncRerunRef.current.add(key);
         return existing;
       }
-      const promise = runScannerSync(eventId, mode)
-        .then(async (ok) => {
-          if (ok && syncRerunRef.current.delete(key)) {
-            try {
-              const store = await resolveOfflineStore();
-              if ((await store.countPendingScans(eventId)) > 0) {
-                return runScannerSync(eventId, mode);
-              }
-            } catch {
-              autoSyncPendingEventsRef.current.add(key);
-              const failures =
-                (autoSyncFailuresRef.current.get(key) ?? 0) + 1;
-              autoSyncFailuresRef.current.set(key, failures);
-              const delayMs = Math.min(
-                AUTO_SYNC_BACKOFF_BASE_MS * 2 ** (failures - 1),
-                AUTO_SYNC_BACKOFF_MAX_MS
-              );
-              autoSyncBlockedUntilRef.current.set(key, Date.now() + delayMs);
-              if (mountedRef.current) {
-                setAutoSyncStatusFor(key, 'failed');
-                if (networkOnlineRef.current) {
-                  const prev = autoSyncRetryTimersRef.current.get(key);
-                  if (prev) clearTimeout(prev);
-                  autoSyncRetryTimersRef.current.set(
-                    key,
-                    setTimeout(() => {
-                      autoSyncRetryTimersRef.current.delete(key);
-                      void triggerAutoSyncRef.current(eventId);
-                    }, delayMs)
-                  );
-                }
-              }
-              return false;
+      const work = (async () => {
+        let ok = await runScannerSync(eventId, mode);
+        while (ok && syncRerunRef.current.delete(key)) {
+          try {
+            const store = await resolveOfflineStore();
+            if ((await store.countPendingScans(eventId)) > 0) {
+              ok = await runScannerSync(eventId, mode);
+            } else {
+              break;
             }
+          } catch {
+            autoSyncPendingEventsRef.current.add(key);
+            const failures =
+              (autoSyncFailuresRef.current.get(key) ?? 0) + 1;
+            autoSyncFailuresRef.current.set(key, failures);
+            const delayMs = Math.min(
+              AUTO_SYNC_BACKOFF_BASE_MS * 2 ** (failures - 1),
+              AUTO_SYNC_BACKOFF_MAX_MS
+            );
+            autoSyncBlockedUntilRef.current.set(key, Date.now() + delayMs);
+            if (mountedRef.current) {
+              setAutoSyncStatusFor(key, 'failed');
+              if (networkOnlineRef.current) {
+                const prev = autoSyncRetryTimersRef.current.get(key);
+                if (prev) clearTimeout(prev);
+                autoSyncRetryTimersRef.current.set(
+                  key,
+                  setTimeout(() => {
+                    autoSyncRetryTimersRef.current.delete(key);
+                    void triggerAutoSyncRef.current(eventId);
+                  }, delayMs)
+                );
+              }
+            }
+            return false;
           }
-          return ok;
-        })
-        .finally(() => {
-          syncRerunRef.current.delete(key);
-          syncPromisesRef.current.delete(key);
-        });
+        }
+        return ok;
+      })();
+      // Watchdog: a hung upload/SQLite call must never wedge the per-event
+      // in-flight maps (and the Sync button spinner) permanently.
+      let watchdog: ReturnType<typeof setTimeout> | undefined;
+      const guard = new Promise<boolean>((resolve) => {
+        watchdog = setTimeout(() => {
+          syncInFlightEventsRef.current.delete(key);
+          if (mountedRef.current) {
+            setSyncingScanner(syncInFlightEventsRef.current.size > 0);
+          }
+          resolve(false);
+        }, SCANNER_SYNC_WATCHDOG_MS);
+      });
+      const promise = Promise.race([work, guard]).finally(() => {
+        if (watchdog !== undefined) {
+          clearTimeout(watchdog);
+        }
+        syncRerunRef.current.delete(key);
+        syncPromisesRef.current.delete(key);
+      });
       syncPromisesRef.current.set(key, promise);
       return promise;
     },
@@ -1629,6 +1654,7 @@ export function useEventsAndAttendance({
 
   return {
     events,
+    realtimeEventsTick,
     eventsLoading:
       eventsQuery.isPending && eventsQuery.fetchStatus === 'fetching',
     eventsError,

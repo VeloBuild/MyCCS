@@ -1,23 +1,39 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
 import type { PersistedClient } from '@tanstack/query-persist-client-core';
-import { defaultShouldDehydrateQuery, QueryClient } from '@tanstack/react-query';
+import {
+  defaultShouldDehydrateQuery,
+  focusManager,
+  onlineManager,
+  QueryClient,
+} from '@tanstack/react-query';
 
 export const QUERY_CACHE_STORAGE_KEY = 'MYCCS_QUERY_CACHE';
 export const QUERY_CACHE_WIPED_AT_KEY = 'MYCCS_QUERY_CACHE_WIPED_AT';
 export const QUERY_CACHE_OWNER_KEY = 'MYCCS_QUERY_CACHE_OWNER';
-export const QUERY_CACHE_BUSTER = 'client-query-cache-v1';
+// v2: persistence switched from a deny-list to an allow-list; drop v1 snapshots.
+export const QUERY_CACHE_BUSTER = 'client-query-cache-v2';
 export const QUERY_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+// Decrypted GMetrix keys must not linger in the JS heap for the 24h default.
+export const SENSITIVE_QUERY_GC_TIME_MS = 60_000;
 
-// Sensitive or free-text PII query families remain in-memory only and must
-// never be persisted to unencrypted AsyncStorage.
-const SENSITIVE_QUERY_KEY_PREFIXES = new Set([
-  'cert-keys',
-  'membership-applications',
-  'form-submission',
-  'evaluation-submission',
-  'evaluation-metrics',
+// Explicit allow-list of non-sensitive query families that may be persisted to
+// unencrypted AsyncStorage. Anything not listed (cert-keys, notifications,
+// membership-applications, form-submission, evaluation-submission/metrics, any
+// future family) stays in memory only; new families are private by default.
+export const PERSISTABLE_QUERY_KEY_PREFIXES: ReadonlySet<string> = new Set([
+  'dept-info',
+  'hub-snapshot',
+  'org-posts',
+  'events',
+  'certifications',
+  'membership-form',
+  'evaluation-form',
 ]);
+
+export function isPersistableQueryKey(queryKey: readonly unknown[]): boolean {
+  return PERSISTABLE_QUERY_KEY_PREFIXES.has(String(queryKey[0] ?? ''));
+}
 
 // shortcut: corrupt persisted JSON degrades to a cold fetch; no repair attempted, replace when payload shapes grow
 const safeDeserialize = (cachedString: string): PersistedClient => {
@@ -45,6 +61,61 @@ export function createAppQueryClient(): QueryClient {
 
 // Module-level client so non-React callers (sign-out) can clear the cache imperatively.
 export const queryClient = createAppQueryClient();
+
+/**
+ * Wires TanStack Query's focus/online managers to React Native (AppState and
+ * expo-network). Each native lookup is guarded so Jest/Node/web environments
+ * without those modules degrade to the defaults instead of throwing.
+ * Returns a cleanup function.
+ */
+export function setupReactNativeQueryManagers(): () => void {
+  const cleanups: Array<() => void> = [];
+
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { AppState } = require('react-native') as typeof import('react-native');
+    if (AppState && typeof AppState.addEventListener === 'function') {
+      const subscription = AppState.addEventListener('change', (status) => {
+        focusManager.setFocused(status === 'active');
+      });
+      focusManager.setFocused(AppState.currentState === 'active');
+      cleanups.push(() => subscription.remove());
+    }
+  } catch {
+    // Not a React Native runtime; keep default focus handling.
+  }
+
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const Network = require('expo-network') as typeof import('expo-network');
+    if (typeof Network.addNetworkStateListener === 'function') {
+      const toOnline = (state: {
+        isConnected?: boolean;
+        isInternetReachable?: boolean;
+      }): boolean =>
+        state.isConnected !== false && state.isInternetReachable !== false;
+      const subscription = Network.addNetworkStateListener((state) => {
+        onlineManager.setOnline(toOnline(state));
+      });
+      cleanups.push(() => subscription.remove());
+      void Network.getNetworkStateAsync()
+        .then((state) => onlineManager.setOnline(toOnline(state)))
+        .catch(() => undefined);
+    }
+  } catch {
+    // expo-network unavailable; TanStack assumes online.
+  }
+
+  return () => {
+    for (const cleanup of cleanups) {
+      try {
+        cleanup();
+      } catch {
+        // ignore
+      }
+    }
+  };
+}
 
 export function getQueryCacheGeneration(): number {
   return sessionCacheGeneration;
@@ -396,8 +467,7 @@ export const persistOptions = {
     shouldDehydrateQuery: (
       query: Parameters<typeof defaultShouldDehydrateQuery>[0]
     ) =>
-      defaultShouldDehydrateQuery(query) &&
-      !SENSITIVE_QUERY_KEY_PREFIXES.has(String(query.queryKey[0] ?? '')),
+      defaultShouldDehydrateQuery(query) && isPersistableQueryKey(query.queryKey),
   },
 } as const;
 

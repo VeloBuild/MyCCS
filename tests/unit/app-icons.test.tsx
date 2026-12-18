@@ -7,9 +7,10 @@ describe('AppIcons', () => {
   it('renders every exported SVG icon with default and explicit props', async () => {
     const iconEntries = Object.entries(AppIcons).filter(
       ([name, value]) =>
-        typeof value === 'function' &&
+        value !== null &&
+        typeof value === 'object' &&
         (name.endsWith('Icon') || name.endsWith('Mark'))
-    ) as Array<[string, React.ComponentType<AppIcons.IconProps>]>;
+    ) as unknown as Array<[string, React.ComponentType<AppIcons.IconProps>]>;
 
     expect(iconEntries.length).toBeGreaterThan(10);
 

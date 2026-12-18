@@ -9,6 +9,7 @@ import {
   type Notification,
 } from '../../shared/gmetrix';
 import { assertPublishableClientKey } from '../../shared/supabase-key-guard';
+import { assertHttpBaseUrl, fetchWithTimeout } from '../lib/edgeFunctions';
 
 const UuidSchema = z.string().uuid();
 const IsoTimestampSchema = z.string().datetime({ offset: true });
@@ -104,19 +105,6 @@ export function adaptCertificationsSupabaseClient(
   client: SupabaseClient
 ): CertificationsSupabaseClient {
   return client as unknown as CertificationsSupabaseClient;
-}
-
-function assertHttpBaseUrl(rawUrl: string): string {
-  const normalized = rawUrl.trim().replace(/\/+$/, '');
-  try {
-    const parsed = new URL(normalized);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      throw new Error('Supabase URL must use http or https protocol.');
-    }
-  } catch {
-    throw new Error('Supabase URL must use http or https protocol.');
-  }
-  return normalized;
 }
 
 export async function fetchActiveCertifications(
@@ -256,7 +244,7 @@ export async function fetchMyDecryptedCertificationKeys(
     throw new Error('Authenticated session access token is required.');
   }
 
-  const normalizedBaseUrl = assertHttpBaseUrl(params.supabaseUrl);
+  const normalizedBaseUrl = assertHttpBaseUrl(params.supabaseUrl, 'Supabase URL');
 
   const publishableKey = params.publishableKey.trim();
   if (publishableKey.length === 0) {
@@ -265,7 +253,8 @@ export async function fetchMyDecryptedCertificationKeys(
   assertPublishableClientKey(publishableKey, 'SUPABASE_PUBLISHABLE_KEY');
 
   const fetchFn = params.fetchFn ?? globalThis.fetch;
-  const response = await fetchFn(
+  const response = await fetchWithTimeout(
+    fetchFn,
     `${normalizedBaseUrl}/functions/v1/my-certification-keys`,
     {
       method: 'GET',
