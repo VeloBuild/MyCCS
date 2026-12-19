@@ -30,14 +30,11 @@ import { useAppPreferences } from '../theme/appPreferences';
 import { triggerHaptic } from '../utils/haptics';
 import {
   CCS_CREST_COLORS,
-  CCS_CREST_INTERACTION,
   CCS_CREST_MOTION,
   CCS_CREST_RADII,
   CCS_CREST_SAFE_AREA,
-  CCS_CREST_SHADOWS,
   CCS_CREST_SIZES,
   CCS_CREST_SPACING,
-  CCS_CREST_TYPOGRAPHY,
   M3_ELEVATION,
   M3_MOTION,
   M3_SHAPE,

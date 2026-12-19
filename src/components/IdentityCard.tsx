@@ -608,7 +608,6 @@ export function IdentityCard({
     setLanyardDragging(false);
   };
 
-  const initial = getProfileInitial(profile.fullName);
   const statItems = stats
     ? [
         { value: stats.registeredEvents, label: 'Events', tone: 'success' as const },
