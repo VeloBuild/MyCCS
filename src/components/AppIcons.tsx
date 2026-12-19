@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import QRCode from 'qrcode';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 import { useAppPreferences } from '../theme/appPreferences';
@@ -10,7 +10,7 @@ export interface IconProps {
   strokeWidth?: number;
 }
 
-export function HomeIcon({
+export const HomeIcon = memo(function HomeIcon({
   size = 20,
   color = CCS_CREST_COLORS.inkMuted,
   strokeWidth = 1.8,
@@ -33,9 +33,9 @@ export function HomeIcon({
       />
     </Svg>
   );
-}
+});
 
-export function ShieldIcon({
+export const ShieldIcon = memo(function ShieldIcon({
   size = 20,
   color = CCS_CREST_COLORS.inkMuted,
   strokeWidth = 1.8,
@@ -51,9 +51,9 @@ export function ShieldIcon({
       />
     </Svg>
   );
-}
+});
 
-export function OrgsIcon({
+export const OrgsIcon = memo(function OrgsIcon({
   size = 20,
   color = CCS_CREST_COLORS.inkMuted,
   strokeWidth = 1.8,
@@ -92,9 +92,9 @@ export function OrgsIcon({
       />
     </Svg>
   );
-}
+});
 
-export function EventsIcon({
+export const EventsIcon = memo(function EventsIcon({
   size = 20,
   color = CCS_CREST_COLORS.inkMuted,
   strokeWidth = 1.8,
@@ -121,9 +121,9 @@ export function EventsIcon({
       />
     </Svg>
   );
-}
+});
 
-export function CertsIcon({
+export const CertsIcon = memo(function CertsIcon({
   size = 20,
   color = CCS_CREST_COLORS.inkMuted,
   strokeWidth = 1.8,
@@ -148,9 +148,9 @@ export function CertsIcon({
       />
     </Svg>
   );
-}
+});
 
-export function PersonIcon({
+export const PersonIcon = memo(function PersonIcon({
   size = 20,
   color = CCS_CREST_COLORS.inkMuted,
   strokeWidth = 1.8,
@@ -175,9 +175,9 @@ export function PersonIcon({
       />
     </Svg>
   );
-}
+});
 
-export function PencilIcon({
+export const PencilIcon = memo(function PencilIcon({
   size = 20,
   color = CCS_CREST_COLORS.inkMuted,
   strokeWidth = 1.8,
@@ -193,9 +193,9 @@ export function PencilIcon({
       />
     </Svg>
   );
-}
+});
 
-export function QrIcon({
+export const QrIcon = memo(function QrIcon({
   size = 20,
   color = CCS_CREST_COLORS.inkMuted,
   strokeWidth = 1.8,
@@ -238,9 +238,9 @@ export function QrIcon({
       />
     </Svg>
   );
-}
+});
 
-export function ScanIcon({
+export const ScanIcon = memo(function ScanIcon({
   size = 20,
   color = CCS_CREST_COLORS.inkMuted,
   strokeWidth = 1.8,
@@ -265,9 +265,9 @@ export function ScanIcon({
       />
     </Svg>
   );
-}
+});
 
-export function KeyIcon({
+export const KeyIcon = memo(function KeyIcon({
   size = 18,
   color = CCS_CREST_COLORS.inkPrimary,
   strokeWidth = 1.8,
@@ -290,9 +290,9 @@ export function KeyIcon({
       />
     </Svg>
   );
-}
+});
 
-export function RefreshIcon({
+export const RefreshIcon = memo(function RefreshIcon({
   size = 16,
   color = CCS_CREST_COLORS.inkPrimary,
   strokeWidth = 1.8,
@@ -315,9 +315,9 @@ export function RefreshIcon({
       />
     </Svg>
   );
-}
+});
 
-export function BackIcon({
+export const BackIcon = memo(function BackIcon({
   size = 16,
   color = CCS_CREST_COLORS.inkPrimary,
   strokeWidth = 2,
@@ -333,9 +333,9 @@ export function BackIcon({
       />
     </Svg>
   );
-}
+});
 
-export function ChevronIcon({
+export const ChevronIcon = memo(function ChevronIcon({
   size = 16,
   color = CCS_CREST_COLORS.inkMuted,
   strokeWidth = 2,
@@ -351,9 +351,9 @@ export function ChevronIcon({
       />
     </Svg>
   );
-}
+});
 
-export function FlipIcon({
+export const FlipIcon = memo(function FlipIcon({
   size = 16,
   color = CCS_CREST_COLORS.inkPrimary,
   strokeWidth = 1.8,
@@ -369,9 +369,9 @@ export function FlipIcon({
       />
     </Svg>
   );
-}
+});
 
-export function SunIcon({
+export const SunIcon = memo(function SunIcon({
   size = 16,
   color = CCS_CREST_COLORS.inkPrimary,
   strokeWidth = 1.8,
@@ -387,9 +387,9 @@ export function SunIcon({
       />
     </Svg>
   );
-}
+});
 
-export function BellIcon({
+export const BellIcon = memo(function BellIcon({
   size = 16,
   color = CCS_CREST_COLORS.inkPrimary,
   strokeWidth = 1.8,
@@ -412,9 +412,9 @@ export function BellIcon({
       />
     </Svg>
   );
-}
+});
 
-export function LockIcon({
+export const LockIcon = memo(function LockIcon({
   size = 15,
   color = CCS_CREST_COLORS.inkMuted,
   strokeWidth = 1.8,
@@ -438,9 +438,9 @@ export function LockIcon({
       />
     </Svg>
   );
-}
+});
 
-export function MailIcon({
+export const MailIcon = memo(function MailIcon({
   size = 15,
   color = CCS_CREST_COLORS.inkMuted,
   strokeWidth = 1.8,
@@ -465,9 +465,9 @@ export function MailIcon({
       />
     </Svg>
   );
-}
+});
 
-export function MapPinIcon({
+export const MapPinIcon = memo(function MapPinIcon({
   size = 15,
   color = CCS_CREST_COLORS.inkMuted,
   strokeWidth = 1.8,
@@ -484,9 +484,9 @@ export function MapPinIcon({
       <Circle cx={12} cy={10} r={3} stroke={color} strokeWidth={strokeWidth} />
     </Svg>
   );
-}
+});
 
-export function MegaphoneIcon({
+export const MegaphoneIcon = memo(function MegaphoneIcon({
   size = 16,
   color = CCS_CREST_COLORS.circuitBlue,
   strokeWidth = 1.8,
@@ -509,9 +509,9 @@ export function MegaphoneIcon({
       />
     </Svg>
   );
-}
+});
 
-export function PlusIcon({
+export const PlusIcon = memo(function PlusIcon({
   size = 16,
   color = CCS_CREST_COLORS.paperWhite,
   strokeWidth = 2.2,
@@ -526,9 +526,9 @@ export function PlusIcon({
       />
     </Svg>
   );
-}
+});
 
-export function LogOutIcon({
+export const LogOutIcon = memo(function LogOutIcon({
   size = 16,
   color = CCS_CREST_COLORS.absentCrimson,
   strokeWidth = 1.8,
@@ -544,9 +544,9 @@ export function LogOutIcon({
       />
     </Svg>
   );
-}
+});
 
-export function CheckCircleIcon({
+export const CheckCircleIcon = memo(function CheckCircleIcon({
   size = 16,
   color = CCS_CREST_COLORS.presentEmerald,
   strokeWidth = 1.8,
@@ -563,9 +563,9 @@ export function CheckCircleIcon({
       />
     </Svg>
   );
-}
+});
 
-export function SearchIcon({
+export const SearchIcon = memo(function SearchIcon({
   size = 16,
   color = CCS_CREST_COLORS.inkMuted,
   strokeWidth = 1.9,
@@ -581,9 +581,9 @@ export function SearchIcon({
       />
     </Svg>
   );
-}
+});
 
-export function UserIcon({
+export const UserIcon = memo(function UserIcon({
   size = 16,
   color = CCS_CREST_COLORS.inkMuted,
   strokeWidth = 1.8,
@@ -599,9 +599,9 @@ export function UserIcon({
       />
     </Svg>
   );
-}
+});
 
-export function IdCardIcon({
+export const IdCardIcon = memo(function IdCardIcon({
   size = 16,
   color = CCS_CREST_COLORS.inkMuted,
   strokeWidth = 1.8,
@@ -626,9 +626,9 @@ export function IdCardIcon({
       />
     </Svg>
   );
-}
+});
 
-export function EyeIcon({
+export const EyeIcon = memo(function EyeIcon({
   size = 16,
   color = CCS_CREST_COLORS.inkMuted,
   strokeWidth = 1.8,
@@ -645,9 +645,9 @@ export function EyeIcon({
       <Circle cx={12} cy={12} r={3} stroke={color} strokeWidth={strokeWidth} />
     </Svg>
   );
-}
+});
 
-export function EyeOffIcon({
+export const EyeOffIcon = memo(function EyeOffIcon({
   size = 16,
   color = CCS_CREST_COLORS.inkMuted,
   strokeWidth = 1.8,
@@ -663,9 +663,9 @@ export function EyeOffIcon({
       />
     </Svg>
   );
-}
+});
 
-export function ClockIcon({
+export const ClockIcon = memo(function ClockIcon({
   size = 16,
   color = CCS_CREST_COLORS.circuitBlue,
   strokeWidth = 1.8,
@@ -682,9 +682,9 @@ export function ClockIcon({
       />
     </Svg>
   );
-}
+});
 
-export function CloseIcon({
+export const CloseIcon = memo(function CloseIcon({
   size = 14,
   color = CCS_CREST_COLORS.inkMuted,
   strokeWidth = 2,
@@ -699,9 +699,9 @@ export function CloseIcon({
       />
     </Svg>
   );
-}
+});
 
-export function ExpandIcon({
+export const ExpandIcon = memo(function ExpandIcon({
   size = 16,
   color = CCS_CREST_COLORS.paperWhite,
   strokeWidth = 1.9,
@@ -717,9 +717,9 @@ export function ExpandIcon({
       />
     </Svg>
   );
-}
+});
 
-export function CcsCrestMark({
+export const CcsCrestMark = memo(function CcsCrestMark({
   size = 38,
   tone = 'auto',
   color,
@@ -757,12 +757,12 @@ export function CcsCrestMark({
       <Circle cx={128} cy={128} r={12} fill={fillColor} />
     </Svg>
   );
-}
+});
 
 /**
  * Standards-compliant ISO/IEC 18004 scannable QR Code SVG encoding the opaque signed token (zero PII).
  */
-export function QrMatrixSvg({
+export const QrMatrixSvg = memo(function QrMatrixSvg({
   token,
   size = 188,
 }: {
@@ -808,9 +808,9 @@ export function QrMatrixSvg({
       <Path d={pathData} fill={CCS_CREST_COLORS.inkPrimary} />
     </Svg>
   );
-}
+});
 
-export function ArchiveIcon({
+export const ArchiveIcon = memo(function ArchiveIcon({
   size = 20,
   color = CCS_CREST_COLORS.inkMuted,
   strokeWidth = 1.8,
@@ -843,9 +843,9 @@ export function ArchiveIcon({
       />
     </Svg>
   );
-}
+});
 
-export function TrashIcon({
+export const TrashIcon = memo(function TrashIcon({
   size = 20,
   color = CCS_CREST_COLORS.inkMuted,
   strokeWidth = 1.8,
@@ -867,9 +867,9 @@ export function TrashIcon({
       />
     </Svg>
   );
-}
+});
 
-export function SettingsIcon({
+export const SettingsIcon = memo(function SettingsIcon({
   size = 20,
   color = CCS_CREST_COLORS.inkMuted,
   strokeWidth = 1.8,
@@ -894,4 +894,4 @@ export function SettingsIcon({
       />
     </Svg>
   );
-}
+});

@@ -225,6 +225,52 @@ export const CCS_CREST_DARK_COLORS: CcsCrestPalette = {
   scannerGoldBorder: 'rgba(253, 224, 71, 0.55)',
 };
 
+/**
+ * Derived semantic action/surface roles (CR-H10) mapped from the resolved
+ * CCS Crest palette so feature screens never re-derive `isDark` hex pairs.
+ */
+export interface SemanticActionColors {
+  primaryActionBg: string;
+  primaryActionBgPressed: string;
+  onPrimaryAction: string;
+  cardSurface: string;
+  cardSurfaceBorder: string;
+}
+
+/**
+ * Mapped (not intersected) so it keeps TypeScript's implicit index signature:
+ * callers may pass it where a plain string-keyed palette is expected.
+ */
+export type AppThemeColors = {
+  [K in keyof (CcsCrestPalette & SemanticActionColors)]: (CcsCrestPalette &
+    SemanticActionColors)[K];
+};
+
+export function getSemanticActionColors(
+  palette: CcsCrestPalette,
+  isDark: boolean
+): SemanticActionColors {
+  return {
+    primaryActionBg: isDark ? palette.circuitBlue : palette.heroBlue,
+    primaryActionBgPressed: isDark
+      ? palette.circuitBlueDeep
+      : palette.heroBlueDeep,
+    // Dark ink on the primary action: the dark canvas itself (WCAG >= 4.5:1
+    // against circuitBlue/heroBlue in every theme, including high contrast).
+    onPrimaryAction: isDark ? palette.crestCanvas : palette.paperWhite,
+    cardSurface: palette.paperWhite,
+    cardSurfaceBorder: palette.crestRule,
+  };
+}
+
+export function getAppThemeColors(
+  isDark: boolean,
+  highContrast = false
+): AppThemeColors {
+  const palette = getThemeColors(isDark, highContrast);
+  return { ...palette, ...getSemanticActionColors(palette, isDark) };
+}
+
 export function getThemeColors(
   isDark: boolean,
   highContrast = false
@@ -364,7 +410,7 @@ export interface AppPreferencesContextValue {
   fontMultiplier: number;
   highContrast: boolean;
   reduceMotion: boolean;
-  colors: CcsCrestPalette;
+  colors: AppThemeColors;
   m3: M3ColorScheme;
   isHydrated: boolean;
   setThemeMode: (mode: ThemePreference) => void;
@@ -373,7 +419,7 @@ export interface AppPreferencesContextValue {
   setReduceMotion: (enabled: boolean) => void;
 }
 
-const DEFAULT_LIGHT_COLORS = getThemeColors(false, false);
+const DEFAULT_LIGHT_COLORS = getAppThemeColors(false, false);
 
 const DEFAULT_CONTEXT_VALUE: AppPreferencesContextValue = {
   themeMode: DEFAULT_PREFERENCES.themeMode,
@@ -519,7 +565,7 @@ export function AppPreferencesProvider({
     (prefs.themeMode === 'system' && systemScheme === 'dark');
 
   const colors = useMemo(
-    () => getThemeColors(isDark, prefs.highContrast),
+    () => getAppThemeColors(isDark, prefs.highContrast),
     [isDark, prefs.highContrast]
   );
 

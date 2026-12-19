@@ -669,6 +669,7 @@ describe('spec-05-gmetrix-csv-and-push (SCRUM-14) — Mobile Keys, Alerts & Push
             Authorization: 'Bearer jwt-valid-student',
             apikey: 'sb_publishable_test_key',
           },
+          signal: expect.any(AbortSignal),
         }
       );
     });

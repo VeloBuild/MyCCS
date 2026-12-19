@@ -89,6 +89,12 @@ jest.mock('expo-image-manipulator', () => ({
   },
 }));
 
+const mockLaunchImageLibraryAsync = jest.fn();
+jest.mock('expo-image-picker', () => ({
+  launchImageLibraryAsync: (...args: unknown[]) =>
+    mockLaunchImageLibraryAsync(...args),
+}));
+
 const NOW = new Date('2026-11-27T12:00:00.000Z');
 const DEPT_ID = '11111111-1111-4111-8111-111111111111';
 const ORG_A_ID = '22222222-2222-4222-8222-222222222222';
@@ -2285,6 +2291,17 @@ describe('spec-04-dept-and-org-pages (SCRUM-13) — Mobile & Shared', () => {
       expect(screen.getByTestId('org-edit-error').props.children).toMatch(
         /local cover image URI/i
       );
+
+      mockLaunchImageLibraryAsync.mockResolvedValueOnce({
+        canceled: false,
+        assets: [{ uri: 'file:///tmp/picked-cover.jpg' }],
+      });
+      await fireEvent.press(screen.getByTestId('org-cover-pick-image-button'));
+      await waitFor(() => {
+        expect(screen.getByTestId('org-cover-uri-input').props.value).toBe(
+          'file:///tmp/picked-cover.jpg'
+        );
+      });
 
       await fireEvent.changeText(
         screen.getByTestId('org-cover-uri-input'),

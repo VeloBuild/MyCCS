@@ -11,7 +11,16 @@ export interface NameCipher {
   prepare(): Promise<void>;
   encrypt(plain: string): string;
   decrypt(stored: string): string;
+  /**
+   * Non-throwing decrypt for read paths. Returns null when the value is
+   * encrypted but cannot be authenticated (keystore key lost/rotated, or a
+   * corrupted row), so one bad row never bricks listing or flushing.
+   */
+  tryDecrypt?(stored: string): string | null;
 }
+
+/** Shown in place of a name that can no longer be decrypted (key loss). */
+export const NAME_UNAVAILABLE_PLACEHOLDER = '[name unavailable]';
 
 const PREFIX = 'enc:v1:';
 const KEY_STORE_NAME = 'myccs_offline_name_key_v1';
@@ -69,6 +78,16 @@ export function createNameCipher(
     return key;
   };
 
+  const decryptStrict = (stored: string): string => {
+    if (!stored.startsWith(PREFIX)) {
+      return stored;
+    }
+    const packed = fromBase64(stored.slice(PREFIX.length));
+    const nonce = packed.slice(0, NONCE_BYTES);
+    const ct = packed.slice(NONCE_BYTES);
+    return new TextDecoder().decode(gcm(requireKey(), nonce).decrypt(ct));
+  };
+
   return {
     prepare() {
       if (!loading) {
@@ -89,14 +108,15 @@ export function createNameCipher(
       packed.set(ct, nonce.length);
       return `${PREFIX}${toBase64(packed)}`;
     },
-    decrypt(stored) {
-      if (!stored.startsWith(PREFIX)) {
-        return stored;
+    decrypt: decryptStrict,
+    tryDecrypt(stored) {
+      // Calling before prepare() is a programming error, not key loss: rethrow.
+      requireKey();
+      try {
+        return decryptStrict(stored);
+      } catch {
+        return null;
       }
-      const packed = fromBase64(stored.slice(PREFIX.length));
-      const nonce = packed.slice(0, NONCE_BYTES);
-      const ct = packed.slice(NONCE_BYTES);
-      return new TextDecoder().decode(gcm(requireKey(), nonce).decrypt(ct));
     },
   };
 }

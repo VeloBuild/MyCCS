@@ -189,9 +189,9 @@ function auditSqlMigrations(repoRoot) {
         stmt
       );
     if (createMatch) {
-      if (/^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"?public"?\./i.test(stmt)) {
-        publicTables.add(createMatch[1].toLowerCase());
-      }
+      // Unqualified CREATE TABLE resolves to public via search_path; the regex
+      // only matches unqualified or public-qualified names, so both count here.
+      publicTables.add(createMatch[1].toLowerCase());
       continue;
     }
 
@@ -276,7 +276,8 @@ function auditSqlMigrations(repoRoot) {
         const targets = grantMatch[1]
           .split(',')
           .map((part) => part.trim())
-          .map((part) => /^"?public"?\."?([a-zA-Z_][a-zA-Z0-9_]*)"?$/i.exec(part)?.[1]?.toLowerCase())
+          // Unqualified table names resolve to public; any other schema is rejected here.
+          .map((part) => /^(?:"?public"?\.)?"?([a-zA-Z_][a-zA-Z0-9_]*)"?$/i.exec(part)?.[1]?.toLowerCase())
           .filter(Boolean);
 
         const roles = grantMatch[2]
@@ -778,11 +779,20 @@ async function expectRejects(fn) {
   }
 }
 
-async function auditCryptoKeyRotation() {
-  const cryptoModuleUrl = pathToFileURL(
-    path.join(DEFAULT_REPO_ROOT, 'supabase', 'functions', '_shared', 'gmetrix-crypto.ts')
-  ).href;
-  const { encryptKeyCode, decryptKeyCode } = await import(cryptoModuleUrl);
+async function auditCryptoKeyRotation(repoRoot) {
+  const cryptoModulePath = path.join(repoRoot, 'supabase', 'functions', '_shared', 'gmetrix-crypto.ts');
+  if (!fs.existsSync(cryptoModulePath)) {
+    // Partial repo roots (e.g. negative-test fixtures) fail this check instead of aborting the audit.
+    return [
+      {
+        id: 'crypto-module-present',
+        category: 'crypto-key-rotation',
+        passed: false,
+        detail: 'supabase/functions/_shared/gmetrix-crypto.ts not found under the audited repo root.',
+      },
+    ];
+  }
+  const { encryptKeyCode, decryptKeyCode } = await import(pathToFileURL(cryptoModulePath).href);
 
   const checks = [];
   const keyV1 = 'audit-v1-key-material-32-bytes!!';
@@ -875,7 +885,7 @@ export async function runSecurityReleaseAudit(repoRoot = DEFAULT_REPO_ROOT) {
   const piiChecks = auditRa10173Pii(repoRoot, statements);
   const isolationChecks = auditWebAdminIsolation(repoRoot);
   const releaseChecks = auditReleasePipeline(repoRoot);
-  const cryptoChecks = await auditCryptoKeyRotation();
+  const cryptoChecks = await auditCryptoKeyRotation(repoRoot);
 
   const checks = [
     ...rlsChecks,

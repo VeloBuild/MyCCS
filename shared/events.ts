@@ -334,6 +334,8 @@ export const RejectedAttendanceScanReasonSchema = z.enum([
   'inactive_or_missing_profile',
   'token_mismatch',
   'client_scan_id_conflict',
+  'clock_skew_rejected',
+  'outside_event_window',
 ]);
 export type RejectedAttendanceScanReason = z.infer<
   typeof RejectedAttendanceScanReasonSchema

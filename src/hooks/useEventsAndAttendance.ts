@@ -132,6 +132,8 @@ const EMPTY_SCANNER_SCANS: LocalAttendanceScanRow[] = [];
 export type AutoSyncStatus = 'idle' | 'syncing' | 'synced' | 'failed';
 const AUTO_SYNC_BACKOFF_BASE_MS = 5_000;
 const AUTO_SYNC_BACKOFF_MAX_MS = 5 * 60_000;
+// Upper bound for one scanner sync run (several batches); releases wedged in-flight state.
+const SCANNER_SYNC_WATCHDOG_MS = 3 * 60_000;
 
 function isNetworkStateOnline(state: {
   isConnected?: boolean;
@@ -1399,7 +1401,7 @@ export function useEventsAndAttendance({
         syncRerunRef.current.add(key);
         return existing;
       }
-      const promise = (async () => {
+      const work = (async () => {
         let ok = await runScannerSync(eventId, mode);
         while (ok && syncRerunRef.current.delete(key)) {
           try {
@@ -1437,7 +1439,23 @@ export function useEventsAndAttendance({
           }
         }
         return ok;
-      })().finally(() => {
+      })();
+      // Watchdog: a hung upload/SQLite call must never wedge the per-event
+      // in-flight maps (and the Sync button spinner) permanently.
+      let watchdog: ReturnType<typeof setTimeout> | undefined;
+      const guard = new Promise<boolean>((resolve) => {
+        watchdog = setTimeout(() => {
+          syncInFlightEventsRef.current.delete(key);
+          if (mountedRef.current) {
+            setSyncingScanner(syncInFlightEventsRef.current.size > 0);
+          }
+          resolve(false);
+        }, SCANNER_SYNC_WATCHDOG_MS);
+      });
+      const promise = Promise.race([work, guard]).finally(() => {
+        if (watchdog !== undefined) {
+          clearTimeout(watchdog);
+        }
         syncRerunRef.current.delete(key);
         syncPromisesRef.current.delete(key);
       });

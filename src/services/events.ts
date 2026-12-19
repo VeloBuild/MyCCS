@@ -39,6 +39,7 @@ import {
 } from '../../shared/events';
 import type { CompressImageResponse } from '../../shared/media-upload';
 import { assertPublishableClientKey } from '../../shared/supabase-key-guard';
+import { assertHttpBaseUrl, fetchWithTimeout } from '../lib/edgeFunctions';
 import {
   uploadCompressedOrgMedia,
   type UploadCompressedOrgMediaParams,
@@ -177,19 +178,6 @@ export function adaptEventsSupabaseClient(
   client: SupabaseClient
 ): EventsSupabaseClient {
   return client as unknown as EventsSupabaseClient;
-}
-
-function assertHttpBaseUrl(rawUrl: string): string {
-  const normalized = rawUrl.trim().replace(/\/+$/, '');
-  try {
-    const parsed = new URL(normalized);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      throw new Error('Supabase URL must use http or https protocol.');
-    }
-  } catch {
-    throw new Error('Supabase URL must use http or https protocol.');
-  }
-  return normalized;
 }
 
 function resolveRecordsLimit(limit: number): number {
@@ -428,7 +416,7 @@ export async function syncAttendanceScansBatch(
     throw new Error('Authenticated session access token is required.');
   }
 
-  const normalizedBaseUrl = assertHttpBaseUrl(params.supabaseUrl);
+  const normalizedBaseUrl = assertHttpBaseUrl(params.supabaseUrl, 'Supabase URL');
 
   const publishableKey = params.publishableKey.trim();
   if (publishableKey.length === 0) {
@@ -439,7 +427,8 @@ export async function syncAttendanceScansBatch(
   const parsedRequest = SyncAttendanceScansRequestSchema.parse(params.request);
   const fetchFn = params.fetchFn ?? globalThis.fetch;
 
-  const response = await fetchFn(
+  const response = await fetchWithTimeout(
+    fetchFn,
     `${normalizedBaseUrl}/functions/v1/sync-attendance-scans`,
     {
       method: 'POST',
@@ -447,6 +436,7 @@ export async function syncAttendanceScansBatch(
         Authorization: `Bearer ${accessToken}`,
         apikey: publishableKey,
         'Content-Type': 'application/json',
+        'x-myccs-sync-protocol': '2',
       },
       body: JSON.stringify(parsedRequest),
     }

@@ -19,12 +19,13 @@ export interface QrCameraSlotProps {
  * Native device camera QR reader. Permission is requested only on user tap.
  * After each read the camera pauses until the officer taps "Scan Next", so one
  * QR presentation can never create both a check-in and a check-out, and a read
- * is never silently dropped while a previous scan is processing.
+ * is never silently dropped while a previous scan is processing. While paused
+ * the CameraView is unmounted outright (P2-HAIKU-08): the sensor stops
+ * streaming between scans instead of staying live, and a "Camera live" pill
+ * announces active capture to screen readers via a polite live region.
  */
 export function QrCameraSlot({ onScanned, busy = false }: QrCameraSlotProps) {
-  const { colors, isDark } = useAppPreferences();
-  const primaryActionBg = isDark ? colors.circuitBlue : colors.heroBlue;
-  const primaryActionInk = isDark ? '#081426' : CCS_CREST_COLORS.paperWhite;
+  const { colors } = useAppPreferences();
   const [permission, requestPermission, getPermission] =
     useCameraPermissions();
   const [paused, setPaused] = useState(false);
@@ -70,7 +71,7 @@ export function QrCameraSlot({ onScanned, busy = false }: QrCameraSlotProps) {
             : 'Camera access is blocked. Enable it in system settings to scan QR passes.'}
         </Text>
         <AnimatedPressable
-          style={[styles.button, { backgroundColor: primaryActionBg }]}
+          style={[styles.button, { backgroundColor: colors.primaryActionBg }]}
           onPress={() =>
             canAsk ? void requestPermission() : void Linking.openSettings()
           }
@@ -78,7 +79,7 @@ export function QrCameraSlot({ onScanned, busy = false }: QrCameraSlotProps) {
           accessibilityLabel={canAsk ? 'Allow camera' : 'Open settings'}
           testID="qr-camera-allow-button"
         >
-          <Text style={[styles.buttonText, { color: primaryActionInk }]}>
+          <Text style={[styles.buttonText, { color: colors.onPrimaryAction }]}>
             {canAsk ? 'Allow Camera' : 'Open Settings'}
           </Text>
         </AnimatedPressable>
@@ -89,16 +90,38 @@ export function QrCameraSlot({ onScanned, busy = false }: QrCameraSlotProps) {
   return (
     <View style={styles.box} testID="qr-camera-view">
       <View style={styles.cameraWrap}>
-        <CameraView
-          style={StyleSheet.absoluteFill}
-          facing="back"
-          barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-          onBarcodeScanned={paused || busy ? undefined : handleScan}
-        />
+        {paused ? null : (
+          <>
+            <CameraView
+              style={StyleSheet.absoluteFill}
+              facing="back"
+              barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+              onBarcodeScanned={busy ? undefined : handleScan}
+            />
+            <View
+              style={[
+                styles.liveBadge,
+                {
+                  backgroundColor: colors.auditoriumNavy,
+                  borderColor: colors.auditoriumBorder,
+                },
+              ]}
+              accessibilityLiveRegion="polite"
+              testID="qr-camera-live-badge"
+            >
+              <View
+                style={[styles.liveDot, { backgroundColor: colors.presentEmerald }]}
+              />
+              <Text style={[styles.liveBadgeText, { color: colors.darkInk }]}>
+                Camera live
+              </Text>
+            </View>
+          </>
+        )}
       </View>
       {paused ? (
         <AnimatedPressable
-          style={[styles.button, { backgroundColor: primaryActionBg }]}
+          style={[styles.button, { backgroundColor: colors.primaryActionBg }]}
           onPress={() => setPaused(false)}
           disabled={busy}
           accessibilityState={{ disabled: busy }}
@@ -106,7 +129,7 @@ export function QrCameraSlot({ onScanned, busy = false }: QrCameraSlotProps) {
           accessibilityLabel="Scan next QR"
           testID="qr-camera-rearm-button"
         >
-          <Text style={[styles.buttonText, { color: primaryActionInk }]}>
+          <Text style={[styles.buttonText, { color: colors.onPrimaryAction }]}>
             Scan Next
           </Text>
         </AnimatedPressable>
@@ -122,6 +145,27 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderRadius: CCS_CREST_RADII.md,
     backgroundColor: '#000',
+  },
+  liveBadge: {
+    position: 'absolute',
+    top: CCS_CREST_SPACING.sm,
+    right: CCS_CREST_SPACING.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: CCS_CREST_RADII.pill,
+    borderWidth: 0,
+    paddingHorizontal: CCS_CREST_SPACING.sm,
+    paddingVertical: 4,
+  },
+  liveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: CCS_CREST_RADII.pill,
+  },
+  liveBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   muted: {
     ...CCS_CREST_TYPOGRAPHY.body,

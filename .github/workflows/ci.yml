@@ -4,7 +4,7 @@
 # =============================================================================
 # Triggers:
 #   - pull_request (main, develop) -> CI only (Phases 1–3)
-#   - push (main, develop)         -> Post-merge Build & CD (Phases 4–5)
+#   - push (main)                  -> Post-merge Build & CD (Phases 4–5)
 # =============================================================================
 
 name: CI/CD Pipeline
@@ -269,14 +269,14 @@ jobs:
           retention-days: 30
 
   # =============================================================================
-  # PHASE 4 — BUILD (Post-Merge to develop / main)
+  # PHASE 4 — BUILD (Post-Merge to main ONLY)
   # Expo EAS cloud build → .apk / .ipa → GitHub Artifact upload
   # =============================================================================
   build:
     name: "Phase 4 · Expo EAS Build"
     runs-on: ubuntu-latest
     needs: [jest, newman, playwright]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     env:
       HAS_EXPO_TOKEN: ${{ secrets.EXPO_TOKEN != '' }}
     strategy:
@@ -307,33 +307,15 @@ jobs:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           EAS_BUILD_NO_EXPO_GO_WARNING: "true"
         run: |
-          if [ "${{ github.ref }}" = "refs/heads/main" ]; then
-            PROFILE="production"
-          else
-            PROFILE="preview"
-          fi
-
           if [ "$HAS_EXPO_TOKEN" != "true" ]; then
-            if [ "${{ github.ref }}" = "refs/heads/main" ]; then
-              echo "::error::EXPO_TOKEN secret is required for production EAS builds on main."
-              exit 1
-            fi
-            echo "::warning::EXPO_TOKEN is not configured — skipping preview EAS build on develop."
-            exit 0
+            echo "::error::EXPO_TOKEN secret is required for production EAS builds on main."
+            exit 1
           fi
 
-          if [ "${{ github.ref }}" = "refs/heads/main" ]; then
-            eas build \
-              --platform ${{ matrix.platform }} \
-              --profile "$PROFILE" \
-              --non-interactive
-          else
-            eas build \
-              --platform ${{ matrix.platform }} \
-              --profile "$PROFILE" \
-              --non-interactive \
-              --no-wait
-          fi
+          eas build \
+            --platform ${{ matrix.platform }} \
+            --profile production \
+            --non-interactive
 
   # =============================================================================
   # PHASE 5 — CONTINUOUS DEPLOYMENT (Post-Merge to main ONLY)
