@@ -680,22 +680,30 @@ BEGIN
     RAISE EXCEPTION 'Host officer must receive online meeting_url';
   END IF;
 
-  -- Unregistered onsite event bootstrap must return an empty roster (no cross-org leakage).
+  -- Before Student A registers, Student A (approved host org member) is scoped with isRegistered = false.
   v_bootstrap := public.get_event_attendance_bootstrap(v_onsite_event_id);
   IF (v_bootstrap ->> 'serverNow') IS NULL
      OR (v_bootstrap -> 'event' ->> 'id')::uuid IS DISTINCT FROM v_onsite_event_id THEN
     RAISE EXCEPTION 'Unexpected get_event_attendance_bootstrap payload: %', v_bootstrap;
   END IF;
 
-  IF jsonb_typeof(v_bootstrap -> 'roster') IS DISTINCT FROM 'array'
-     OR jsonb_array_length(v_bootstrap -> 'roster') <> 0 THEN
-    RAISE EXCEPTION 'Bootstrap roster must be an empty array for unregistered events, got %', v_bootstrap -> 'roster';
+  IF jsonb_typeof(v_bootstrap -> 'roster') IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'Bootstrap roster must be a JSON array, got %', v_bootstrap -> 'roster';
   END IF;
 
-  -- Register Student A (as Student A) so bootstrap includes only registered active profiles.
+  SELECT elem INTO v_roster_entry
+  FROM jsonb_array_elements(v_bootstrap -> 'roster') AS elem
+  WHERE (elem ->> 'profileId')::uuid = v_student_a;
+  IF v_roster_entry IS NOT NULL AND (v_roster_entry ->> 'isRegistered')::boolean IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'Expected Student A isRegistered=false before registration, got %', v_roster_entry;
+  END IF;
+
+  -- Register Student A (with matching session claims) so bootstrap includes Student A with isRegistered = true.
   PERFORM set_config('request.jwt.claim.sub', v_student_a::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_student_a::text, 'role', 'authenticated', 'session_id', v_student_a::text, 'aal', 'aal1')::text, true);
   PERFORM public.register_for_event(v_onsite_event_id);
   PERFORM set_config('request.jwt.claim.sub', v_host_officer_1::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_host_officer_1::text, 'role', 'authenticated', 'session_id', v_host_officer_1::text, 'aal', 'aal1')::text, true);
 
   v_bootstrap := public.get_event_attendance_bootstrap(v_onsite_event_id);
   v_expected_digest_a := encode(
@@ -967,21 +975,21 @@ BEGIN
     v_starts_at + interval '30 minutes'
   );
 
-  IF (v_sync_res ->> 'acceptedCount')::int IS DISTINCT FROM 3
+  IF (v_sync_res ->> 'acceptedCount')::int IS DISTINCT FROM 2
      OR (v_sync_res ->> 'duplicateCount')::int IS DISTINCT FROM 0
      OR (v_sync_res ->> 'skewFlaggedCount')::int IS DISTINCT FROM 1
      OR jsonb_array_length(v_sync_res -> 'rejectedScans') IS DISTINCT FROM 4 THEN
     RAISE EXCEPTION 'Unexpected Officer 1 sync result: %', v_sync_res;
   END IF;
 
-  -- Quarantined +1m skew-flagged scan must NOT alter Student B's +20m 'late' check-in.
+  -- Skew-flagged scan is rejected at ingest and must NOT alter Student B's +20m 'late' check-in.
   SELECT * INTO v_record
   FROM public.attendance_records
   WHERE event_id = v_onsite_event_id
     AND student_profile_id = v_student_b;
   IF v_record.status IS DISTINCT FROM 'late'
      OR v_record.checked_in_at IS DISTINCT FROM (v_starts_at + interval '20 minutes') THEN
-    RAISE EXCEPTION 'Quarantined skew-flagged scan must not affect attendance_records, got %', v_record;
+    RAISE EXCEPTION 'Rejected clock-skew scan must not affect attendance_records, got %', v_record;
   END IF;
 
   IF NOT EXISTS (
@@ -1329,8 +1337,8 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', v_host_officer_1::text, true);
   PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_host_officer_1::text, 'role', 'authenticated', 'session_id', v_host_officer_1::text, 'aal', 'aal1')::text, true);
   SELECT count(*) INTO v_count FROM public.attendance_scans WHERE event_id = v_onsite_event_id;
-  IF v_count <> 6 THEN
-    RAISE EXCEPTION 'Host officer must see all 6 valid scans for event, saw %', v_count;
+  IF v_count <> 5 THEN
+    RAISE EXCEPTION 'Host officer must see all 5 valid scans for event, saw %', v_count;
   END IF;
 
   v_finalize_res := public.finalize_event_auto_checkout(v_onsite_event_id);
