@@ -80,3 +80,6 @@ graphify-out/20??-??-??/
 
 # Strix security scan run artifacts
 strix_runs/
+
+# Security Scans
+docs/security

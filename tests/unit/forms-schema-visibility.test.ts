@@ -704,6 +704,15 @@ describe('shared/forms visibility, answer pruning, and RBAC helpers', () => {
         satisfaction: 4,
       },
     });
+
+    const tooManyMultiChoice = validateAndPruneFormAnswers(schema, {
+      role_choice: 'Member',
+      topics: Array.from({ length: 21 }, () => 'Security'),
+    });
+    expect(tooManyMultiChoice.ok).toBe(false);
+    if (!tooManyMultiChoice.ok) {
+      expect(tooManyMultiChoice.fieldErrors.topics).toMatch(/at most 20/i);
+    }
   });
 
   it('validates forward-referenced controllers using normalized controller values in two passes', () => {

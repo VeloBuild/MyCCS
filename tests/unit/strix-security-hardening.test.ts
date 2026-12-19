@@ -19,7 +19,7 @@ const HARDENING_MIGRATION_PATH = path.join(
 );
 
 describe('Strix security hardening migration & contracts', () => {
-  const migrationSql = fs.readFileSync(HARDENING_MIGRATION_PATH, 'utf8');
+  const migrationSql = fs.readFileSync(HARDENING_MIGRATION_PATH, 'utf8').replace(/\r\n/g, '\n');
 
   it('scopes get_event_attendance_bootstrap roster and version_keys to event registrants or host org members', () => {
     expect(migrationSql).toContain('CREATE OR REPLACE FUNCTION public.get_event_attendance_bootstrap(');

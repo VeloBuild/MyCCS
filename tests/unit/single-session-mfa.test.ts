@@ -291,12 +291,74 @@ describe('Single-session-per-user enforcement and Free-Tier TOTP 2FA', () => {
       });
 
       const restored = await restoreAuthenticatedSession(client);
+      expect(mocks.rpc).toHaveBeenCalledWith('ensure_active_session_claimed', {
+        p_device_label: 'mobile',
+      });
       expect(restored).toEqual({
         session: null,
         profile: null,
         sessionRevoked: true,
       });
       expect(mocks.signOut).toHaveBeenCalledWith({ scope: 'local' });
+    });
+
+    it('claims unbound legacy session on mobile restore and signs out other sessions only when newlyClaimed', async () => {
+      const { client, mocks } = createMobileAuthMock();
+      const jwtA = makeJwt({ session_id: SESSION_A_ID, aal: 'aal1' });
+
+      mocks.getSession.mockResolvedValue({
+        data: { session: { access_token: jwtA, user: { id: USER_ID, email: STUDENT_PROFILE.email } } },
+        error: null,
+      });
+      mocks.rpc.mockImplementation(async (fn: string) => {
+        if (fn === 'ensure_active_session_claimed') {
+          return {
+            data: {
+              profileId: USER_ID,
+              activeSessionId: SESSION_A_ID,
+              deviceLabel: 'mobile',
+              claimedAt: '2026-12-04T00:00:00.000Z',
+              newlyClaimed: true,
+            },
+            error: null,
+          };
+        }
+        if (fn === 'get_my_profile') {
+          return { data: STUDENT_PROFILE, error: null };
+        }
+        return { data: null, error: null };
+      });
+
+      const newlyClaimed = await restoreAuthenticatedSession(client);
+      expect(newlyClaimed.profile?.id).toBe(USER_ID);
+      expect(mocks.rpc).toHaveBeenCalledWith('ensure_active_session_claimed', {
+        p_device_label: 'mobile',
+      });
+      expect(mocks.signOut).toHaveBeenCalledWith({ scope: 'others' });
+
+      mocks.signOut.mockClear();
+      mocks.rpc.mockImplementation(async (fn: string) => {
+        if (fn === 'ensure_active_session_claimed') {
+          return {
+            data: {
+              profileId: USER_ID,
+              activeSessionId: SESSION_A_ID,
+              deviceLabel: 'mobile',
+              claimedAt: '2026-12-04T00:00:00.000Z',
+              newlyClaimed: false,
+            },
+            error: null,
+          };
+        }
+        if (fn === 'get_my_profile') {
+          return { data: STUDENT_PROFILE, error: null };
+        }
+        return { data: null, error: null };
+      });
+
+      const alreadyClaimed = await restoreAuthenticatedSession(client);
+      expect(alreadyClaimed.profile?.id).toBe(USER_ID);
+      expect(mocks.signOut).not.toHaveBeenCalledWith({ scope: 'others' });
     });
 
     it('recovers from GoTrue session_not_found during getMfaStatus on restore without surfacing raw error', async () => {
@@ -799,7 +861,21 @@ describe('Single-session-per-user enforcement and Free-Tier TOTP 2FA', () => {
         data: { all: [], totp: [], phone: [] },
         error: null,
       });
-      mocks.rpc.mockResolvedValue({ data: STUDENT_PROFILE, error: null });
+      mocks.rpc.mockImplementation(async (fn: string) => {
+        if (fn === 'ensure_active_session_claimed') {
+          return {
+            data: {
+              profileId: USER_ID,
+              activeSessionId: SESSION_A_ID,
+              deviceLabel: 'mobile',
+              claimedAt: '2026-12-04T00:00:00.000Z',
+              newlyClaimed: false,
+            },
+            error: null,
+          };
+        }
+        return { data: STUDENT_PROFILE, error: null };
+      });
 
       const screen = await render(createElement(AuthIdentityScreen, { client }));
       await waitFor(() => {
@@ -849,6 +925,15 @@ describe('Single-session-per-user enforcement and Free-Tier TOTP 2FA', () => {
       expect(broadcastSql).toContain("'session_revoked'");
       expect(broadcastSql).toContain('ON realtime.messages');
       expect(broadcastSql).toContain("topic = 'session:' || auth.uid()::text");
+
+      const webAdminAuthTs = fs.readFileSync(
+        path.join(REPO_ROOT, 'web-admin', 'src', 'services', 'adminAuth.ts'),
+        'utf8'
+      );
+      expect(webAdminAuthTs).toContain("'ensure_active_session_claimed'");
+      expect(webAdminAuthTs).toContain(
+        'ensureClaimedSessionToken: data.session.access_token'
+      );
     });
   });
 });
