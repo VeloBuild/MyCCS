@@ -359,7 +359,8 @@ BEGIN
     (v_student_b, v_student_b, 'test'),
     (v_officer_id, v_officer_id, 'test'),
     (v_faculty_id, v_faculty_id, 'test'),
-    (v_admin_id, v_admin_id, 'test')
+    (v_admin_id, v_admin_id, 'test'),
+    (v_deleted_admin, v_deleted_admin, 'test')
   ON CONFLICT (profile_id) DO UPDATE SET active_session_id = EXCLUDED.active_session_id;
 
   INSERT INTO public.certifications (title, provider, description, is_active)
