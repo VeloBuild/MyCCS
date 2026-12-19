@@ -1094,8 +1094,14 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
       expect(protectBranchesSh).toContain('--input scripts/branch-protection-body.json');
       expect(protectBranchesSh).not.toContain('STATUS_CHECKS');
       expect(ghReleaseSh).not.toContain('\\n\\n');
-      expect(ciYml).toContain('HAS_SNYK_TOKEN');
-      expect(ciYml).not.toMatch(/snyk\/actions\/node@master[\s\S]{0,200}continue-on-error:\s*true/);
+      const snykScaYml = nodeFs.readFileSync(
+        nodePath.join(repoRoot, '.github', 'workflows', 'snyk-sca.yml'),
+        'utf8'
+      );
+      expect(ciYml).not.toContain('secrets.SNYK_TOKEN');
+      expect(snykScaYml).toContain('HAS_SNYK_TOKEN');
+      expect(snykScaYml).not.toMatch(/^\s*pull_request:/m);
+      expect(snykScaYml).not.toMatch(/snyk\/actions\/node@master[\s\S]{0,200}continue-on-error:\s*true/);
       expect(gitattributes).toContain('.husky/* text eol=lf');
     });
   });

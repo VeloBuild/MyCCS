@@ -122,11 +122,20 @@ function validateEventTimingAndModality(
   }
 }
 
+export const MAX_EVENT_DESCRIPTION_LENGTH = 2000;
+
+const EventDescriptionSchema = z
+  .string()
+  .max(
+    MAX_EVENT_DESCRIPTION_LENGTH,
+    `Event description must be at most ${MAX_EVENT_DESCRIPTION_LENGTH} characters.`
+  );
+
 const EventBaseShape = {
   id: z.string().uuid(),
   organization_id: z.string().uuid(),
   title: z.string().trim().min(1, 'Event title is required.').max(200),
-  description: z.string(),
+  description: EventDescriptionSchema,
   flyer_url: SafeHttpUrlSchema.nullable(),
   modality: EventModalitySchema,
   meeting_url: OnlineMeetingUrlSchema.nullable(),
@@ -167,7 +176,7 @@ export const EventCreateInputSchema = z
   .object({
     organization_id: z.string().uuid(),
     title: z.string().trim().min(1, 'Event title is required.').max(200),
-    description: z.string().default(''),
+    description: EventDescriptionSchema.default(''),
     flyer_url: SafeHttpUrlSchema.nullable().default(null),
     modality: EventModalitySchema,
     meeting_url: OnlineMeetingUrlSchema.nullable().default(null),
@@ -189,7 +198,7 @@ export type EventCreateInput = z.input<typeof EventCreateInputSchema>;
 export const EventUpdateInputSchema = z
   .object({
     title: z.string().trim().min(1, 'Event title is required.').max(200).optional(),
-    description: z.string().optional(),
+    description: EventDescriptionSchema.optional(),
     flyer_url: SafeHttpUrlSchema.nullable().optional(),
     modality: EventModalitySchema.optional(),
     meeting_url: OnlineMeetingUrlSchema.nullable().optional(),

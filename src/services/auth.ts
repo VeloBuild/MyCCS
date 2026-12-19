@@ -3,8 +3,10 @@ import { z } from 'zod';
 import {
   ActiveSessionClaimSchema,
   ActiveSessionStatusSchema,
+  EnsureActiveSessionClaimSchema,
   type ActiveSessionClaim,
   type ActiveSessionStatus,
+  type EnsureActiveSessionClaim,
   extractSessionIdFromAccessToken,
   isMfaRequiredError,
   isSessionRevokedError,
@@ -209,6 +211,37 @@ export async function enforceSingleActiveSession(
   if (revokeOthersError) {
     // Non-fatal for current device because server-side user_active_sessions already blocks displaced JWTs.
     void revokeOthersError;
+  }
+
+  return claim;
+}
+
+export async function ensureRestoredSessionClaimed(
+  client: AuthSupabaseClient,
+  accessToken: string | null | undefined,
+  deviceLabel = 'mobile'
+): Promise<EnsureActiveSessionClaim | null> {
+  const sessionId = extractSessionIdFromAccessToken(accessToken);
+  if (!sessionId) {
+    return null;
+  }
+
+  const { data, error } = await client.rpc('ensure_active_session_claimed', {
+    p_device_label: deviceLabel,
+  });
+  if (error || !data) {
+    throw new Error(error?.message ?? 'Unable to verify active session.');
+  }
+
+  const claim = EnsureActiveSessionClaimSchema.parse(data);
+  if (claim.newlyClaimed) {
+    const { error: revokeOthersError } = await client.auth.signOut({
+      scope: 'others',
+    });
+    if (revokeOthersError) {
+      // Non-fatal for current device because server-side user_active_sessions already blocks displaced JWTs.
+      void revokeOthersError;
+    }
   }
 
   return claim;
@@ -725,6 +758,14 @@ export async function restoreAuthenticatedSession(
         mfaRequired: true,
         mfaFactorId: primaryTotpFactorId,
       };
+    }
+
+    try {
+      await ensureRestoredSessionClaimed(client, data.session.access_token, 'mobile');
+    } catch (err) {
+      if (!isUnprovisionedProfileClaimError(err)) {
+        throw err;
+      }
     }
 
     const profile = await fetchCurrentProfile(client);

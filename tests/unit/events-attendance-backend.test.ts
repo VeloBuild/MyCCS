@@ -33,6 +33,7 @@ import {
   EventRosterEntrySchema,
   EventSchema,
   EventUpdateInputSchema,
+  MAX_EVENT_DESCRIPTION_LENGTH,
   OnlineMeetingUrlSchema,
   SyncAttendanceScansRequestSchema,
   SyncAttendanceScansResponseSchema,
@@ -361,6 +362,33 @@ describe('shared/events Zod contracts, online URL guard, and RBAC helpers', () =
       }).success
     ).toBe(false);
 
+    // Description bounds
+    expect(
+      EventCreateInputSchema.safeParse({
+        organization_id: ORG_A_ID,
+        title: 'Max Description',
+        description: 'a'.repeat(MAX_EVENT_DESCRIPTION_LENGTH),
+        modality: 'onsite',
+        starts_at: EVENT_START_ISO,
+        ends_at: EVENT_END_ISO,
+      }).success
+    ).toBe(true);
+    expect(
+      EventCreateInputSchema.safeParse({
+        organization_id: ORG_A_ID,
+        title: 'Too Long Description',
+        description: 'a'.repeat(MAX_EVENT_DESCRIPTION_LENGTH + 1),
+        modality: 'onsite',
+        starts_at: EVENT_START_ISO,
+        ends_at: EVENT_END_ISO,
+      }).success
+    ).toBe(false);
+    expect(
+      EventUpdateInputSchema.safeParse({
+        description: 'b'.repeat(MAX_EVENT_DESCRIPTION_LENGTH + 1),
+      }).success
+    ).toBe(false);
+
     // Positive bounds
     expect(
       EventCreateInputSchema.safeParse({
@@ -676,6 +704,8 @@ describe('shared/attendance-engine pure SHA-256, clock skew, local scanner FSM &
     expect(isSuspiciousClockSkew(-MAX_CLOCK_SKEW_MS, baseMs, baseMs)).toBe(false);
     expect(isSuspiciousClockSkew(MAX_CLOCK_SKEW_MS + 1, baseMs, baseMs)).toBe(true);
     expect(isSuspiciousClockSkew(0, baseMs, baseMs + MAX_SYNC_DELAY_MS + 1)).toBe(true);
+    expect(isSuspiciousClockSkew(0, baseMs + MAX_CLOCK_SKEW_MS, baseMs)).toBe(false);
+    expect(isSuspiciousClockSkew(0, baseMs + MAX_CLOCK_SKEW_MS + 1, baseMs)).toBe(true);
     expect(isSuspiciousClockSkew(Number.NaN, baseMs, baseMs)).toBe(true);
 
     // Starts 09:00, grace 15m (09:15:00), late 30m (09:45:00)
@@ -1745,6 +1775,21 @@ describe('spec-06 static SQL, config, Edge Function boundary, seed, and Postman 
     expect(migrationSql).not.toContain('get_pii_encryption_key_for_version(p.key_version)');
     expect(migrationSql).not.toContain('v_rejected_scans || jsonb_build_array');
     expect(migrationSql).not.toContain('v_reconciled || jsonb_build_array');
+
+    const hardeningSql = nodeFs.readFileSync(
+      nodePath.join(
+        REPO_ROOT,
+        'supabase',
+        'migrations',
+        '20261220000001_harden_security_audit_findings.sql'
+      ),
+      'utf8'
+    );
+    expect(hardeningSql).toContain('chk_events_description_length');
+    expect(hardeningSql).toContain('public.ensure_active_session_claimed(');
+    expect(hardeningSql).toContain('public.commit_organization_media_url(');
+    expect(hardeningSql).toContain('jsonb_array_length(v_raw_val) > 20');
+    expect(hardeningSql).toContain('FOR SHARE OF om');
   });
 
   it('verifies supabase/config.toml, ESZip boundary, dev seed events, and package.json db:test', () => {
