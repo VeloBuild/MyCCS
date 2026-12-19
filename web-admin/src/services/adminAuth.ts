@@ -3,6 +3,8 @@ import {
   ActiveSessionClaimSchema,
   type ActiveSessionStatus,
   ActiveSessionStatusSchema,
+  type EnsureActiveSessionClaim,
+  EnsureActiveSessionClaimSchema,
   extractSessionIdFromAccessToken,
   isSessionRevokedError,
   MFA_REQUIRED_MESSAGE,
@@ -107,14 +109,17 @@ function parseForbiddenRoleFromClaimError(
 
 async function claimSingleAdminSessionIfSupported(
   client: WebAdminSupabaseClient,
-  accessToken: string | null | undefined
+  accessToken: string | null | undefined,
+  mode: 'claim' | 'ensure' = 'claim'
 ): Promise<ClaimAdminSessionResult> {
   const sessionId = extractSessionIdFromAccessToken(accessToken);
   if (!sessionId) {
     return { outcome: 'skipped' };
   }
 
-  const { data, error } = await client.rpc('claim_active_session', {
+  const rpcName =
+    mode === 'ensure' ? 'ensure_active_session_claimed' : 'claim_active_session';
+  const { data, error } = await client.rpc(rpcName, {
     p_device_label: 'web-admin',
     p_require_admin: true,
   });
@@ -135,12 +140,21 @@ async function claimSingleAdminSessionIfSupported(
   if (!data) {
     throw new Error('Unable to claim single active session for Web Admin.');
   }
-  ActiveSessionClaimSchema.parse(data);
 
-  try {
-    await client.auth.signOut({ scope: 'others' });
-  } catch {
-    // Non-fatal: user_active_sessions already enforces single-session server-side.
+  let shouldRevokeOthers = true;
+  if (mode === 'ensure') {
+    const claim: EnsureActiveSessionClaim = EnsureActiveSessionClaimSchema.parse(data);
+    shouldRevokeOthers = claim.newlyClaimed;
+  } else {
+    ActiveSessionClaimSchema.parse(data);
+  }
+
+  if (shouldRevokeOthers) {
+    try {
+      await client.auth.signOut({ scope: 'others' });
+    } catch {
+      // Non-fatal: user_active_sessions already enforces single-session server-side.
+    }
   }
 
   return { outcome: 'claimed' };
@@ -165,13 +179,20 @@ async function fetchVerifiedProfile(
 async function resolveProfileSession(
   client: WebAdminSupabaseClient,
   fallbackEmail?: string,
-  options?: { claimSingleSessionToken?: string | null }
+  options?: {
+    claimSingleSessionToken?: string | null;
+    ensureClaimedSessionToken?: string | null;
+  }
 ): Promise<AdminSessionState> {
-  if (options?.claimSingleSessionToken) {
+  const sessionToken =
+    options?.claimSingleSessionToken ?? options?.ensureClaimedSessionToken;
+  const sessionMode = options?.claimSingleSessionToken ? 'claim' : 'ensure';
+  if (sessionToken) {
     try {
       const claimResult = await claimSingleAdminSessionIfSupported(
         client,
-        options.claimSingleSessionToken
+        sessionToken,
+        sessionMode
       );
       if (claimResult.outcome === 'forbidden') {
         await revokeLocalSessionSafely(client);
@@ -184,6 +205,13 @@ async function resolveProfileSession(
       }
     } catch (err) {
       await revokeLocalSessionSafely(client);
+      if (isSessionRevokedError(err)) {
+        return {
+          status: 'unauthenticated',
+          message: SESSION_REVOKED_MESSAGE,
+          noticeTone: 'info',
+        };
+      }
       return {
         status: 'unauthenticated',
         message: formatWebAdminError(
@@ -258,7 +286,9 @@ export async function restoreAdminSession(
       };
     }
 
-    return resolveProfileSession(client, data.session.user?.email);
+    return resolveProfileSession(client, data.session.user?.email, {
+      ensureClaimedSessionToken: data.session.access_token,
+    });
   } catch (err) {
     return {
       status: 'unauthenticated',

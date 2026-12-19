@@ -694,6 +694,7 @@ describe('spec-04 supabase/functions/compress-image/core.ts helpers & HTTP handl
     const validStreamRes = await handleCompressImageRequest(validStreamReq, deps);
     expect(validStreamRes.status).toBe(201);
     expect(deps.persistOrganizationMediaUrl).toHaveBeenCalledWith({
+      actorId: USER_ID,
       organizationId: ORG_A_ID,
       kind: 'logo',
       publicUrl: `${SUPABASE_URL}/storage/v1/object/public/org-media/orgs/${ORG_A_ID}/logo/${ASSET_ID}.webp`,
@@ -1160,6 +1161,27 @@ describe('spec-04 supabase/functions/compress-image/core.ts helpers & HTTP handl
     });
     expect(unknownPersistDeps.deleteUploadedWebp).not.toHaveBeenCalled();
 
+    const unauthorizedPersistDeps = makeDeps({
+      persistOrganizationMediaUrl: jest.fn().mockResolvedValue({
+        ok: false,
+        outcome: 'unauthorized',
+        message: 'Officer membership revoked.',
+      }),
+    });
+    const unauthorizedPersistRes = await handleCompressImageRequest(
+      makeMultipartRequest({ formData: buildValidFormData({ kind: 'logo' }) }),
+      unauthorizedPersistDeps
+    );
+    expect(unauthorizedPersistRes.status).toBe(403);
+    await expect(unauthorizedPersistRes.json()).resolves.toEqual({
+      error:
+        'Only Department Admins or approved officers of this organization may upload media.',
+    });
+    expect(unauthorizedPersistDeps.deleteUploadedWebp).toHaveBeenCalledWith({
+      bucket: 'org-media',
+      path: `orgs/${ORG_A_ID}/logo/${ASSET_ID}.webp`,
+    });
+
     const thrownPersistDeps = makeDeps({
       persistOrganizationMediaUrl: jest.fn().mockRejectedValue(new Error('network reset')),
     });
@@ -1217,6 +1239,7 @@ describe('spec-04 supabase/functions/compress-image/core.ts helpers & HTTP handl
       contentType: 'image/webp',
     });
     expect(officerDeps.persistOrganizationMediaUrl).toHaveBeenCalledWith({
+      actorId: USER_ID,
       organizationId: ORG_A_ID,
       kind: 'cover',
       publicUrl: `${SUPABASE_URL}/storage/v1/object/public/org-media/orgs/${ORG_A_ID}/cover/${ASSET_ID}.webp`,
@@ -1286,6 +1309,7 @@ describe('spec-04 supabase/functions/compress-image/core.ts helpers & HTTP handl
     const realBody = CompressImageResponseSchema.parse(await realRes.json());
     expect(realBody.path).toBe(`orgs/${ORG_A_ID}/logo/${ASSET_ID}.webp`);
     expect(realDeps.persistOrganizationMediaUrl).toHaveBeenCalledWith({
+      actorId: USER_ID,
       organizationId: ORG_A_ID,
       kind: 'logo',
       publicUrl: `${SUPABASE_URL}/storage/v1/object/public/org-media/orgs/${ORG_A_ID}/logo/${ASSET_ID}.webp`,

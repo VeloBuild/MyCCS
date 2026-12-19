@@ -49,7 +49,7 @@ export interface CompressImageAuthContext {
 
 export type PersistOrganizationMediaResult =
   | { ok: true }
-  | { ok: false; outcome: 'rejected' | 'unknown'; message?: string };
+  | { ok: false; outcome: 'unauthorized' | 'rejected' | 'unknown'; message?: string };
 
 export interface CompressImageDeps {
   supabaseUrl: string;
@@ -76,6 +76,7 @@ export interface CompressImageDeps {
     contentType: typeof OUTPUT_IMAGE_MIME_TYPE;
   }) => Promise<{ publicUrl: string }>;
   persistOrganizationMediaUrl: (input: {
+    actorId: string;
     organizationId: string;
     kind: 'logo' | 'cover';
     publicUrl: string;
@@ -430,6 +431,7 @@ export async function handleCompressImageRequest(
     let persistResult: PersistOrganizationMediaResult | void;
     try {
       persistResult = await deps.persistOrganizationMediaUrl({
+        actorId: userId,
         organizationId,
         kind,
         publicUrl: uploaded.publicUrl,
@@ -439,13 +441,22 @@ export async function handleCompressImageRequest(
     }
 
     if (persistResult && !persistResult.ok) {
-      if (persistResult.outcome === 'rejected') {
+      if (persistResult.outcome === 'rejected' || persistResult.outcome === 'unauthorized') {
         try {
           await deps.deleteUploadedWebp?.({
             bucket: MEDIA_STORAGE_BUCKET,
             path: storagePath,
           });
         } catch {}
+      }
+      if (persistResult.outcome === 'unauthorized') {
+        return json(
+          {
+            error:
+              'Only Department Admins or approved officers of this organization may upload media.',
+          },
+          403
+        );
       }
       return json({ error: 'Failed to update organization media URL.' }, 500);
     }

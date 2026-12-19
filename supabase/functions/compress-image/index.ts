@@ -222,16 +222,25 @@ function getOrCreateRuntime(): RuntimeInitResult {
           ),
         };
       },
-      persistOrganizationMediaUrl: async ({ organizationId, kind, publicUrl }) => {
-        const { data, error, status } = await serviceClient
-          .from('organizations')
-          .update(kind === 'logo' ? { logo_url: publicUrl } : { cover_url: publicUrl })
-          .eq('id', organizationId)
-          .is('deleted_at', null)
-          .select('id')
-          .single();
+      persistOrganizationMediaUrl: async ({ actorId, organizationId, kind, publicUrl }) => {
+        const { data, error, status } = await serviceClient.rpc(
+          'commit_organization_media_url',
+          {
+            p_actor_id: actorId,
+            p_organization_id: organizationId,
+            p_kind: kind,
+            p_public_url: publicUrl,
+          }
+        );
         if (!error && data) {
           return { ok: true };
+        }
+        if (error?.code === '42501') {
+          return {
+            ok: false,
+            outcome: 'unauthorized',
+            message: error.message,
+          };
         }
         return {
           ok: false,

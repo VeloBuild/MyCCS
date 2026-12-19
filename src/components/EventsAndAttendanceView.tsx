@@ -28,6 +28,7 @@ import {
   canScanEventAttendance,
   EventCreateInputSchema,
   EventUpdateInputSchema,
+  MAX_EVENT_DESCRIPTION_LENGTH,
   OnlineMeetingUrlSchema,
   type AttendanceRecord,
   type EventCreateInput,
@@ -790,6 +791,7 @@ function EventFormView({
             placeholder="Agenda, venue, or joining notes"
             placeholderTextColor={colors.inkMuted}
             multiline
+            maxLength={MAX_EVENT_DESCRIPTION_LENGTH}
             testID="event-form-description-input"
           />
         </View>
