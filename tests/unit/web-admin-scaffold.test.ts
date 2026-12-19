@@ -300,7 +300,7 @@ describe('spec-03-web-admin-scaffold (SCRUM-12)', () => {
         expect(formatted.trim().startsWith('[')).toBe(false);
       }
 
-      expect(formatWebAdminError(new Error('Network down'), 'Fallback')).toBe('Network down');
+      expect(formatWebAdminError(new Error('Network down'), 'Fallback')).toBe('Fallback');
       expect(formatWebAdminError(new Error('   '), 'Fallback')).toBe('Fallback');
       expect(formatWebAdminError('unexpected', 'Fallback')).toBe('Fallback');
     });

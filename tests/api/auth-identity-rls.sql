@@ -164,8 +164,17 @@ BEGIN
     (v_faculty_b, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'faculty.b@lpunetwork.edu.ph', 'test-hash', now(), '', '', '', '', '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb, now(), now())
   ON CONFLICT (id) DO NOTHING;
 
+  INSERT INTO public.user_active_sessions (profile_id, active_session_id, device_label)
+  VALUES (v_admin_id, v_admin_id, 'test-admin')
+  ON CONFLICT (profile_id) DO UPDATE SET active_session_id = EXCLUDED.active_session_id;
+
   PERFORM set_config('request.jwt.claim.sub', v_student_a::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', v_student_a::text, 'role', 'authenticated', 'session_id', v_student_a::text, 'aal', 'aal1')::text,
+    true
+  );
   SET LOCAL ROLE authenticated;
 
   PERFORM public.provision_profile('Student Alpha', '2026-0001');
@@ -177,10 +186,20 @@ BEGIN
   END IF;
 
   PERFORM set_config('request.jwt.claim.sub', v_faculty_b::text, true);
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', v_faculty_b::text, 'role', 'authenticated', 'session_id', v_faculty_b::text, 'aal', 'aal1')::text,
+    true
+  );
   PERFORM public.provision_profile('Prof. Beta', 'FAC-0002');
 
   -- Switch back to Student A: verify cross-student SELECT & UPDATE isolation.
   PERFORM set_config('request.jwt.claim.sub', v_student_a::text, true);
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', v_student_a::text, 'role', 'authenticated', 'session_id', v_student_a::text, 'aal', 'aal1')::text,
+    true
+  );
   SELECT count(*) INTO v_visible_count FROM public.profiles;
   IF v_visible_count <> 1 THEN
     RAISE EXCEPTION 'Student should see exactly 1 own profile row, saw %', v_visible_count;
@@ -235,6 +254,11 @@ BEGIN
 
   -- Switch to seeded Department Admin: verify direct RLS SELECT/UPDATE (profiles_select_admin / profiles_update_admin).
   PERFORM set_config('request.jwt.claim.sub', v_admin_id::text, true);
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', v_admin_id::text, 'role', 'authenticated', 'session_id', v_admin_id::text, 'aal', 'aal1')::text,
+    true
+  );
   SELECT count(*) INTO v_visible_count FROM public.profiles;
   IF v_visible_count < 3 THEN
     RAISE EXCEPTION 'Admin RLS select policy must see active profiles, saw %', v_visible_count;
@@ -253,6 +277,11 @@ BEGIN
   UPDATE public.profiles SET deleted_at = now() WHERE id = v_student_a;
   SET LOCAL ROLE authenticated;
   PERFORM set_config('request.jwt.claim.sub', v_student_a::text, true);
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object('sub', v_student_a::text, 'role', 'authenticated', 'session_id', v_student_a::text, 'aal', 'aal1')::text,
+    true
+  );
   SELECT count(*) INTO v_visible_count FROM public.profiles;
   IF v_visible_count <> 0 THEN
     RAISE EXCEPTION 'Soft-deleted profile must not be visible via SELECT';

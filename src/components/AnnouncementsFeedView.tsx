@@ -1,7 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  FlatList,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -65,6 +72,172 @@ const FILTER_OPTIONS: ReadonlyArray<{ id: AnnouncementFilter; label: string }> =
   { id: 'my_orgs', label: 'My Orgs' },
 ];
 
+// Virtualization tuning: render roughly the first screen and a half of feed
+// cards up front; the rest mount lazily as the officer scrolls.
+const FEED_INITIAL_NUM_TO_RENDER = 12;
+
+interface AnnouncementRowProps {
+  item: Announcement;
+  organizationsById: Map<string, Organization>;
+  actor: RbacActor;
+  referenceNow: Date;
+  onArchive?: (announcement: Announcement) => void;
+  onDelete?: (announcement: Announcement) => void;
+  reduceMotion: boolean;
+}
+
+const AnnouncementRow = memo(function AnnouncementRow({
+  item,
+  organizationsById,
+  actor,
+  referenceNow,
+  onArchive,
+  onDelete,
+  reduceMotion,
+}: AnnouncementRowProps) {
+  const { colors } = useAppPreferences();
+  const org = item.organization_id
+    ? (organizationsById.get(item.organization_id) ?? null)
+    : null;
+  const scopeLabel =
+    item.organization_id === null
+      ? 'Department-wide'
+      : org
+        ? item.global_visibility
+          ? `${org.name} · Department-wide`
+          : org.name
+        : 'Organization';
+  const expired = isAnnouncementExpired(item, referenceNow);
+  const canSwipeManage =
+    (Boolean(onArchive) || Boolean(onDelete)) &&
+    canManageAnnouncement(actor, item);
+  const handleArchive = useCallback(() => onArchive?.(item), [onArchive, item]);
+  const handleDelete = useCallback(() => onDelete?.(item), [onDelete, item]);
+
+  const cardContent = (
+    <View
+      style={[
+        styles.announcementCard,
+        {
+          backgroundColor: colors.cardSurface,
+          borderColor: colors.cardSurfaceBorder,
+        },
+      ]}
+      testID={`announcement-item-${item.id}`}
+    >
+      <View style={styles.badgeRow}>
+        <View
+          style={[
+            styles.scopeBadge,
+            item.organization_id === null
+              ? [styles.deptBadge, { backgroundColor: colors.circuitTint }]
+              : [styles.orgBadge, { backgroundColor: colors.slateWell }],
+          ]}
+        >
+          <Text
+            style={[
+              styles.scopeBadgeText,
+              item.organization_id === null
+                ? [styles.deptBadgeText, { color: colors.circuitBlue }]
+                : [styles.orgBadgeText, { color: colors.inkSecondary }],
+            ]}
+          >
+            {scopeLabel}
+          </Text>
+        </View>
+
+        {expired ? (
+          <View
+            style={[
+              styles.expiredBadge,
+              {
+                backgroundColor: colors.laurelGoldSoft,
+                borderColor: colors.laurelGoldBorder,
+              },
+            ]}
+            testID={`announcement-expired-badge-${item.id}`}
+          >
+            <Text style={[styles.expiredBadgeText, { color: colors.laurelGoldInk }]}>
+              Expired
+            </Text>
+          </View>
+        ) : null}
+      </View>
+
+      <Text style={[styles.itemTitle, { color: colors.inkPrimary }]}>
+        {item.title}
+      </Text>
+      <Text style={[styles.bodyText, { color: colors.inkSecondary }]}>
+        {item.content}
+      </Text>
+
+      <View style={[styles.metaFooter, { borderTopColor: colors.cardSurfaceBorder }]}>
+        <Text style={[styles.metaText, { color: colors.inkMuted }]}>
+          {`Published ${formatManilaDate(item.published_at)}`}
+        </Text>
+        {item.expires_at ? (
+          <Text
+            style={[styles.metaText, { color: colors.inkMuted }]}
+            testID={`announcement-expires-${item.id}`}
+          >
+            {`Expires ${formatManilaDate(item.expires_at)}`}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  );
+
+  if (!canSwipeManage) {
+    return cardContent;
+  }
+
+  return (
+    <SwipeableActionRow
+      enabled={canSwipeManage}
+      itemLabel={item.title}
+      onArchive={onArchive ? handleArchive : undefined}
+      onDelete={onDelete ? handleDelete : undefined}
+      reduceMotion={reduceMotion}
+      testID={`announcement-swipe-${item.id}`}
+    >
+      {cardContent}
+    </SwipeableActionRow>
+  );
+});
+
+const AnnouncementsEmptyState = memo(function AnnouncementsEmptyState() {
+  const { colors } = useAppPreferences();
+  return (
+    <View
+      style={[
+        styles.emptyCard,
+        {
+          backgroundColor: colors.cardSurface,
+          borderColor: colors.cardSurfaceBorder,
+        },
+      ]}
+      testID="announcements-empty"
+    >
+      <View
+        style={[styles.emptyIconCircle, { backgroundColor: colors.circuitTint }]}
+        accessibilityElementsHidden
+      >
+        <MegaphoneIcon size={22} color={colors.primaryActionBg} />
+      </View>
+      <Text style={[styles.emptyTitle, { color: colors.inkPrimary }]}>
+        Nothing here yet
+      </Text>
+      <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
+        No announcements match this filter.
+      </Text>
+    </View>
+  );
+});
+
+const FeedItemSeparator = memo(function FeedItemSeparator() {
+  return <View style={styles.feedItemGap} />;
+});
+
 export function AnnouncementsFeedView({
   announcements,
   organizations,
@@ -78,7 +251,7 @@ export function AnnouncementsFeedView({
   onDeleteAnnouncement,
   reduceMotion = false,
 }: AnnouncementsFeedViewProps) {
-  const { colors, isDark } = useAppPreferences();
+  const { colors } = useAppPreferences();
   const [filter, setFilter] = useState<AnnouncementFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [composerOpen, setComposerOpen] = useState(false);
@@ -96,7 +269,7 @@ export function AnnouncementsFeedView({
     };
   }, []);
 
-  const referenceNow = now ?? new Date();
+  const referenceNow = useMemo(() => now ?? new Date(), [now]);
   const canPublishDepartment =
     Boolean(onPublishDepartmentAnnouncement) &&
     canPublishAnnouncement(actor, {
@@ -195,351 +368,222 @@ export function AnnouncementsFeedView({
     }
   };
 
+  const renderAnnouncement = useCallback(
+    ({ item }: { item: Announcement }) => (
+      <AnnouncementRow
+        item={item}
+        organizationsById={organizationsById}
+        actor={actor}
+        referenceNow={referenceNow}
+        onArchive={onArchiveAnnouncement}
+        onDelete={onDeleteAnnouncement}
+        reduceMotion={reduceMotion}
+      />
+    ),
+    [
+      organizationsById,
+      actor,
+      referenceNow,
+      onArchiveAnnouncement,
+      onDeleteAnnouncement,
+      reduceMotion,
+    ]
+  );
+
   return (
-    <ScrollView
-      contentContainerStyle={styles.content}
-      keyboardShouldPersistTaps="handled"
-      refreshControl={buildRefreshControl(refreshing, onRefresh)}
-      testID="announcements-feed-view"
-    >
-      <View style={styles.innerColumn}>
-        <View style={styles.filterGroup}>
-          <SegmentedControl
-            value={filter}
-            onChange={setFilter}
-            options={FILTER_OPTIONS.map((opt) => ({
-              id: opt.id,
-              label: opt.label,
-              testID: `feed-filter-${opt.id}`,
-            }))}
-          />
-          <SearchField
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="Search notices or organizations..."
-            testID="feed-search-input"
-          />
-          {canPublishDepartment ? (
-            <AnimatedPressable
-              style={({ pressed }) => [
-                styles.primaryButton,
-                pressed && styles.primaryButtonPressed,
-                busy && styles.buttonDisabled,
-              ]}
-              onPress={() => {
-                setFormError(null);
-                setComposerOpen((open) => !open);
-              }}
-              disabled={busy}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: busy }}
-              testID="dept-new-notice-button"
-            >
-              <View style={styles.inlineIconRow}>
-                <PlusIcon size={15} color={CCS_CREST_COLORS.paperWhite} />
-                <Text style={styles.primaryButtonText}>
-                  {composerOpen
-                    ? 'Close Notice Composer'
-                    : 'New Department Notice'}
-                </Text>
-              </View>
-            </AnimatedPressable>
-          ) : null}
-        </View>
-
-        {canPublishDepartment && composerOpen ? (
-          <View
-            style={[
-              styles.composerCard,
-              { backgroundColor: colors.paperWhite, borderColor: colors.crestRule },
-            ]}
-            testID="dept-notice-composer"
-          >
-            <Text style={[styles.headline, { color: colors.inkPrimary }]}>
-              New Department Notice
-            </Text>
-
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.fieldLabel, { color: colors.inkSecondary }]}>
-                Title
-              </Text>
-              <TextInput
-                style={[
-                  styles.input,
-                  {
-                    backgroundColor: colors.inputBg,
-                    borderColor: colors.crestRule,
-                    color: colors.inkPrimary,
-                  },
-                ]}
-                value={title}
-                onChangeText={setTitle}
-                placeholder="Announcement headline"
-                placeholderTextColor={colors.inkMuted}
-                testID="dept-notice-title-input"
+    <View style={styles.feedShell} testID="announcements-feed-list">
+      <FlatList
+        data={visibleAnnouncements}
+        keyExtractor={(item) => item.id}
+        renderItem={renderAnnouncement}
+        ItemSeparatorComponent={FeedItemSeparator}
+        ListEmptyComponent={AnnouncementsEmptyState}
+        contentContainerStyle={[styles.content, styles.feedColumn]}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={buildRefreshControl(refreshing, onRefresh)}
+        removeClippedSubviews
+        initialNumToRender={FEED_INITIAL_NUM_TO_RENDER}
+        testID="announcements-feed-view"
+        ListHeaderComponent={
+          <View style={styles.innerColumn}>
+            <View style={styles.filterGroup}>
+              <SegmentedControl
+                value={filter}
+                onChange={setFilter}
+                options={FILTER_OPTIONS.map((opt) => ({
+                  id: opt.id,
+                  label: opt.label,
+                  testID: `feed-filter-${opt.id}`,
+                }))}
               />
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.fieldLabel, { color: colors.inkSecondary }]}>
-                Details
-              </Text>
-              <TextInput
-                style={[
-                  styles.input,
-                  styles.multilineInput,
-                  {
-                    backgroundColor: colors.inputBg,
-                    borderColor: colors.crestRule,
-                    color: colors.inkPrimary,
-                  },
-                ]}
-                value={content}
-                onChangeText={setContent}
-                multiline
-                placeholder="Share department-wide details..."
-                placeholderTextColor={CCS_CREST_COLORS.inkMuted}
-                testID="dept-notice-content-input"
+              <SearchField
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder="Search notices or organizations..."
+                testID="feed-search-input"
               />
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>Expiration (optional)</Text>
-              <TextInput
-                style={styles.input}
-                value={expiresInput}
-                onChangeText={setExpiresInput}
-                placeholder="YYYY-MM-DD or ISO timestamp"
-                placeholderTextColor={CCS_CREST_COLORS.inkMuted}
-                autoCapitalize="none"
-                testID="dept-notice-expires-input"
-              />
-            </View>
-
-            {formError ? (
-              <View style={styles.errorBanner}>
-                <Text
-                  style={styles.errorText}
-                  accessibilityRole="alert"
-                  accessibilityLiveRegion="polite"
-                  testID="dept-notice-error"
+              {canPublishDepartment ? (
+                <AnimatedPressable
+                  style={({ pressed }) => [
+                    styles.primaryButton,
+                    pressed && styles.primaryButtonPressed,
+                    busy && styles.buttonDisabled,
+                  ]}
+                  onPress={() => {
+                    setFormError(null);
+                    setComposerOpen((open) => !open);
+                  }}
+                  disabled={busy}
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: busy }}
+                  testID="dept-new-notice-button"
                 >
-                  {formError}
+                  <View style={styles.inlineIconRow}>
+                    <PlusIcon size={15} color={CCS_CREST_COLORS.paperWhite} />
+                    <Text style={styles.primaryButtonText}>
+                      {composerOpen
+                        ? 'Close Notice Composer'
+                        : 'New Department Notice'}
+                    </Text>
+                  </View>
+                </AnimatedPressable>
+              ) : null}
+            </View>
+
+            {canPublishDepartment && composerOpen ? (
+              <View
+                style={[
+                  styles.composerCard,
+                  {
+                    backgroundColor: colors.cardSurface,
+                    borderColor: colors.cardSurfaceBorder,
+                  },
+                ]}
+                testID="dept-notice-composer"
+              >
+                <Text style={[styles.headline, { color: colors.inkPrimary }]}>
+                  New Department Notice
                 </Text>
+
+                <View style={styles.fieldGroup}>
+                  <Text style={[styles.fieldLabel, { color: colors.inkSecondary }]}>
+                    Title
+                  </Text>
+                  <TextInput
+                    style={[
+                      styles.input,
+                      {
+                        backgroundColor: colors.inputBg,
+                        borderColor: colors.crestRule,
+                        color: colors.inkPrimary,
+                      },
+                    ]}
+                    value={title}
+                    onChangeText={setTitle}
+                    placeholder="Announcement headline"
+                    placeholderTextColor={colors.inkMuted}
+                    testID="dept-notice-title-input"
+                  />
+                </View>
+
+                <View style={styles.fieldGroup}>
+                  <Text style={[styles.fieldLabel, { color: colors.inkSecondary }]}>
+                    Details
+                  </Text>
+                  <TextInput
+                    style={[
+                      styles.input,
+                      styles.multilineInput,
+                      {
+                        backgroundColor: colors.inputBg,
+                        borderColor: colors.crestRule,
+                        color: colors.inkPrimary,
+                      },
+                    ]}
+                    value={content}
+                    onChangeText={setContent}
+                    multiline
+                    placeholder="Share department-wide details..."
+                    placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                    testID="dept-notice-content-input"
+                  />
+                </View>
+
+                <View style={styles.fieldGroup}>
+                  <Text style={styles.fieldLabel}>Expiration (optional)</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={expiresInput}
+                    onChangeText={setExpiresInput}
+                    placeholder="YYYY-MM-DD or ISO timestamp"
+                    placeholderTextColor={CCS_CREST_COLORS.inkMuted}
+                    autoCapitalize="none"
+                    testID="dept-notice-expires-input"
+                  />
+                </View>
+
+                {formError ? (
+                  <View style={styles.errorBanner}>
+                    <Text
+                      style={styles.errorText}
+                      accessibilityRole="alert"
+                      accessibilityLiveRegion="polite"
+                      testID="dept-notice-error"
+                    >
+                      {formError}
+                    </Text>
+                  </View>
+                ) : null}
+
+                <View style={styles.actionRow}>
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.primaryButton,
+                      styles.actionFlex,
+                      pressed && styles.primaryButtonPressed,
+                      busy && styles.buttonDisabled,
+                    ]}
+                    onPress={() => void handlePublish()}
+                    disabled={busy}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: busy }}
+                    testID="dept-notice-publish-button"
+                  >
+                    <Text style={styles.primaryButtonText}>Publish Notice</Text>
+                  </Pressable>
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.secondaryButton,
+                      pressed && styles.pressed,
+                      busy && styles.buttonDisabled,
+                    ]}
+                    onPress={() => {
+                      setFormError(null);
+                      setComposerOpen(false);
+                    }}
+                    disabled={busy}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: busy }}
+                    testID="dept-notice-cancel-button"
+                  >
+                    <Text style={styles.secondaryButtonText}>Cancel</Text>
+                  </Pressable>
+                </View>
               </View>
             ) : null}
 
-            <View style={styles.actionRow}>
-              <Pressable
-                style={({ pressed }) => [
-                  styles.primaryButton,
-                  styles.actionFlex,
-                  pressed && styles.primaryButtonPressed,
-                  busy && styles.buttonDisabled,
-                ]}
-                onPress={() => void handlePublish()}
-                disabled={busy}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: busy }}
-                testID="dept-notice-publish-button"
-              >
-                <Text style={styles.primaryButtonText}>Publish Notice</Text>
-              </Pressable>
-              <Pressable
-                style={({ pressed }) => [
-                  styles.secondaryButton,
-                  pressed && styles.pressed,
-                  busy && styles.buttonDisabled,
-                ]}
-                onPress={() => {
-                  setFormError(null);
-                  setComposerOpen(false);
-                }}
-                disabled={busy}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: busy }}
-                testID="dept-notice-cancel-button"
-              >
-                <Text style={styles.secondaryButtonText}>Cancel</Text>
-              </Pressable>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={[styles.sectionHeading, { color: colors.inkPrimary }]}>
+                Latest Updates
+              </Text>
+              <Text style={[styles.sectionCount, { color: colors.inkMuted }]}>
+                {`${visibleAnnouncements.length} ${visibleAnnouncements.length === 1 ? 'post' : 'posts'}`}
+              </Text>
             </View>
           </View>
-        ) : null}
-
-        <View style={styles.sectionHeaderRow}>
-          <Text style={[styles.sectionHeading, { color: colors.inkPrimary }]}>
-            Latest Updates
-          </Text>
-          <Text style={[styles.sectionCount, { color: colors.inkMuted }]}>
-            {`${visibleAnnouncements.length} ${visibleAnnouncements.length === 1 ? 'post' : 'posts'}`}
-          </Text>
-        </View>
-
-        <View style={styles.feedStack} testID="announcements-feed-list">
-          {visibleAnnouncements.length === 0 ? (
-            <View
-              style={[
-                styles.emptyCard,
-                { backgroundColor: colors.paperWhite, borderColor: colors.crestRule },
-              ]}
-              testID="announcements-empty"
-            >
-              <View
-                style={[
-                  styles.emptyIconCircle,
-                  { backgroundColor: colors.circuitTint },
-                ]}
-                accessibilityElementsHidden
-              >
-                <MegaphoneIcon
-                  size={22}
-                  color={isDark ? colors.circuitBlue : CCS_CREST_COLORS.heroBlue}
-                />
-              </View>
-              <Text style={[styles.emptyTitle, { color: colors.inkPrimary }]}>
-                Nothing here yet
-              </Text>
-              <Text style={[styles.mutedText, { color: colors.inkMuted }]}>
-                No announcements match this filter.
-              </Text>
-            </View>
-          ) : (
-            visibleAnnouncements.map((item) => {
-              const org = item.organization_id
-                ? (organizationsById.get(item.organization_id) ?? null)
-                : null;
-              const scopeLabel =
-                item.organization_id === null
-                  ? 'Department-wide'
-                  : org
-                    ? item.global_visibility
-                      ? `${org.name} · Department-wide`
-                      : org.name
-                    : 'Organization';
-              const expired = isAnnouncementExpired(item, referenceNow);
-              const canSwipeManage =
-                (Boolean(onArchiveAnnouncement) || Boolean(onDeleteAnnouncement)) &&
-                canManageAnnouncement(actor, item);
-
-              const cardContent = (
-                <View
-                  style={[
-                    styles.announcementCard,
-                    {
-                      backgroundColor: colors.paperWhite,
-                      borderColor: colors.crestRule,
-                    },
-                  ]}
-                  testID={`announcement-item-${item.id}`}
-                >
-                  <View style={styles.badgeRow}>
-                    <View
-                      style={[
-                        styles.scopeBadge,
-                        item.organization_id === null
-                          ? [
-                              styles.deptBadge,
-                              { backgroundColor: colors.circuitTint },
-                            ]
-                          : [
-                              styles.orgBadge,
-                              { backgroundColor: colors.slateWell },
-                            ],
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.scopeBadgeText,
-                          item.organization_id === null
-                            ? [styles.deptBadgeText, { color: colors.circuitBlue }]
-                            : [styles.orgBadgeText, { color: colors.inkSecondary }],
-                        ]}
-                      >
-                        {scopeLabel}
-                      </Text>
-                    </View>
-
-                    {expired ? (
-                      <View
-                        style={[
-                          styles.expiredBadge,
-                          {
-                            backgroundColor: colors.laurelGoldSoft,
-                            borderColor: colors.laurelGoldBorder,
-                          },
-                        ]}
-                        testID={`announcement-expired-badge-${item.id}`}
-                      >
-                        <Text
-                          style={[
-                            styles.expiredBadgeText,
-                            { color: colors.laurelGoldInk },
-                          ]}
-                        >
-                          Expired
-                        </Text>
-                      </View>
-                    ) : null}
-                  </View>
-
-                  <Text style={[styles.itemTitle, { color: colors.inkPrimary }]}>
-                    {item.title}
-                  </Text>
-                  <Text style={[styles.bodyText, { color: colors.inkSecondary }]}>
-                    {item.content}
-                  </Text>
-
-                  <View
-                    style={[
-                      styles.metaFooter,
-                      { borderTopColor: colors.crestRule },
-                    ]}
-                  >
-                    <Text style={[styles.metaText, { color: colors.inkMuted }]}>
-                      {`Published ${formatManilaDate(item.published_at)}`}
-                    </Text>
-                    {item.expires_at ? (
-                      <Text
-                        style={[styles.metaText, { color: colors.inkMuted }]}
-                        testID={`announcement-expires-${item.id}`}
-                      >
-                        {`Expires ${formatManilaDate(item.expires_at)}`}
-                      </Text>
-                    ) : null}
-                  </View>
-                </View>
-              );
-
-              if (!canSwipeManage) {
-                return <View key={item.id}>{cardContent}</View>;
-              }
-
-              return (
-                <SwipeableActionRow
-                  key={item.id}
-                  enabled={canSwipeManage}
-                  itemLabel={item.title}
-                  onArchive={
-                    onArchiveAnnouncement
-                      ? () => onArchiveAnnouncement(item)
-                      : undefined
-                  }
-                  onDelete={
-                    onDeleteAnnouncement
-                      ? () => onDeleteAnnouncement(item)
-                      : undefined
-                  }
-                  reduceMotion={reduceMotion}
-                  testID={`announcement-swipe-${item.id}`}
-                >
-                  {cardContent}
-                </SwipeableActionRow>
-              );
-            })
-          )}
-        </View>
-      </View>
-    </ScrollView>
+        }
+      />
+    </View>
   );
 }
 
@@ -554,6 +598,8 @@ const styles = StyleSheet.create({
     maxWidth: CCS_CREST_SIZES.maxContentWidth,
     alignSelf: 'center',
     gap: CCS_CREST_SPACING.lg,
+    // FlatList header: preserves the old innerColumn gap before the first card.
+    paddingBottom: CCS_CREST_SPACING.lg,
   },
   filterGroup: {
     gap: CCS_CREST_SPACING.md,
@@ -582,8 +628,16 @@ const styles = StyleSheet.create({
     color: CCS_CREST_COLORS.inkMuted,
     fontVariant: ['tabular-nums'],
   },
-  feedStack: {
-    gap: CCS_CREST_SPACING.md,
+  feedShell: {
+    flex: 1,
+  },
+  feedColumn: {
+    width: '100%',
+    maxWidth: CCS_CREST_SIZES.maxContentWidth,
+    alignSelf: 'center',
+  },
+  feedItemGap: {
+    height: CCS_CREST_SPACING.md,
   },
   announcementCard: {
     backgroundColor: CCS_CREST_COLORS.paperWhite,

@@ -82,7 +82,13 @@ export interface LanyardProps {
   testID?: string;
 }
 
-function escapeInlineJson(value: unknown): string {
+export const LANYARD_ORIGIN_WHITELIST: string[] = ['about:blank', 'data:'];
+
+export function shouldAllowLanyardRequest(request: { url: string }): boolean {
+  return request.url === 'about:blank' || request.url.startsWith('data:');
+}
+
+export function escapeInlineJson(value: unknown): string {
   return JSON.stringify(value).replace(/</g, '\\u003c');
 }
 
@@ -99,12 +105,13 @@ function buildQrPayload(qrToken: string): { qrSize: number; qrBits: string } {
   return { qrSize: size, qrBits: bits };
 }
 
-function buildLanyardHtml(configJson: string): string {
+export function buildLanyardHtml(configJson: string): string {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; frame-src 'none';" />
 <style>
   html, body, #root, canvas {
     margin: 0;
@@ -285,21 +292,23 @@ export const Lanyard = forwardRef<LanyardHandle, LanyardProps>(function Lanyard(
   }
 
   return (
-    <View
-      style={[styles.container, style]}
-      onTouchStart={() => onDragChange?.(true)}
-      onTouchEnd={() => onDragChange?.(false)}
-      onTouchCancel={() => onDragChange?.(false)}
-      testID={testID}
-    >
+    <View style={[styles.container, style]} testID={testID}>
       <NativeWebView
         ref={webViewRef}
-        originWhitelist={['*']}
+        originWhitelist={LANYARD_ORIGIN_WHITELIST}
+        onShouldStartLoadWithRequest={shouldAllowLanyardRequest}
         source={{ html }}
         style={styles.webView}
         containerStyle={styles.webViewContainer}
         javaScriptEnabled
         domStorageEnabled={false}
+        allowFileAccess={false}
+        allowFileAccessFromFileURLs={false}
+        allowUniversalAccessFromFileURLs={false}
+        mixedContentMode="never"
+        setSupportMultipleWindows={false}
+        incognito={true}
+        cacheEnabled={false}
         scrollEnabled={false}
         nestedScrollEnabled
         bounces={false}

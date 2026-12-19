@@ -565,7 +565,6 @@ export function IdentityCard({
 
   const handleToggleBrightness = async () => {
     const next = !maxBrightness;
-    setMaxBrightness(next);
     try {
       if (next) {
         if (Platform.OS === 'android') {
@@ -582,8 +581,10 @@ export function IdentityCard({
             current >= 0 && current <= 1 ? current : null;
         }
         await Brightness.setBrightnessAsync(1);
+        setMaxBrightness(true);
       } else {
         await restoreBrightness();
+        setMaxBrightness(false);
       }
     } catch {
       // Non-fatal on simulators/web where native brightness API is unavailable.
@@ -607,7 +608,6 @@ export function IdentityCard({
     setLanyardDragging(false);
   };
 
-  const initial = getProfileInitial(profile.fullName);
   const statItems = stats
     ? [
         { value: stats.registeredEvents, label: 'Events', tone: 'success' as const },

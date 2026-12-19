@@ -17,7 +17,7 @@ export {
 export type PrivacyPolicySection = LegalDocumentSection;
 
 export interface PermissionDisclosureItem {
-  id: 'camera' | 'notifications' | 'brightness';
+  id: 'camera' | 'notifications' | 'brightness' | 'photos';
   title: string;
   status: string;
   whatIsAccessed: string;
@@ -40,22 +40,34 @@ export const PERMISSION_DISCLOSURES: ReadonlyArray<PermissionDisclosureItem> = [
   {
     id: 'notifications',
     title: 'Push Notifications',
-    status: 'System Managed',
-    whatIsAccessed: 'Device push token (ExponentPushToken) and OS platform.',
+    status: 'Planned',
+    whatIsAccessed:
+      'None in v1.0.0. No push token is acquired and no notification permission is requested.',
     whyItIsUsed:
-      'Delivers content-free alerts for GMetrix certification key assignments, organization applications, and events (never contains raw keys or Student IDs).',
+      'When shipped: delivers content-free alerts for GMetrix certification key assignments, organization applications, and events (never contains raw keys or Student IDs).',
     description:
-      'Delivers content-free Access Key assignments and department alerts without exposing raw keys.',
+      'Planned — no notification permission is requested until push notifications ship.',
   },
   {
     id: 'brightness',
     title: 'Screen Brightness',
-    status: 'Automatic',
+    status: 'User-triggered',
     whatIsAccessed:
-      'Temporary hardware screen brightness level while viewing your QR pass.',
+      'Window brightness level, raised while your Digital ID QR pass is open and restored to the prior level when you close it.',
     whyItIsUsed:
-      'Improves QR code readability during event check-in and automatically restores your prior brightness when closed.',
+      'Improves QR code readability during event check-in.',
     description:
-      'Temporarily boosts brightness for Digital ID QR scans and restores it automatically.',
+      'User-triggered screen brightness boost while viewing Digital ID (window-scoped; no system permission required; restored automatically).',
+  },
+  {
+    id: 'photos',
+    title: 'Photos & Media Uploads',
+    status: 'Officers & Admins only',
+    whatIsAccessed:
+      'Only the single image you pick for an organization logo, cover image, or event flyer. No broad storage or media-library access.',
+    whyItIsUsed:
+      'Lets authorized officers and admins publish organization media. Images are re-encoded to WebP and EXIF metadata (including GPS) is stripped server-side.',
+    description:
+      'Selected through the Android system Photo Picker (PickVisualMedia), which requires no broad storage permission. Used only when officers or admins upload organization or event media.',
   },
 ];

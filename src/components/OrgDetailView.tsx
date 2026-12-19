@@ -50,6 +50,7 @@ import { canManageAnnouncement } from '../services/announcementActions';
 import { buildRefreshControl } from './UiPrimitives';
 import { useAppPreferences } from '../theme/appPreferences';
 import { formatUserFacingError } from '../utils/userFacingError';
+import { pickSingleImageFromLibrary } from '../utils/imagePicker';
 import {
   CCS_CREST_COLORS,
   CCS_CREST_INTERACTION,
@@ -292,6 +293,37 @@ function OrgEditPanel({
     }
   };
 
+  const handlePickAsset = async (kind: 'cover' | 'logo') => {
+    if (controlsDisabled || submittingRef.current) {
+      return;
+    }
+
+    setEditError(null);
+    setMediaStatus(null);
+
+    try {
+      const picked = await pickSingleImageFromLibrary();
+      if (!picked || !mountedRef.current) {
+        return;
+      }
+      if (kind === 'cover') {
+        setCoverLocalUri(picked.uri);
+      } else {
+        setLogoLocalUri(picked.uri);
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setEditError(
+          formatUserFacingError(
+            err,
+            'We could not open your photo library. Please try again.',
+            'org-image-picker'
+          )
+        );
+      }
+    }
+  };
+
   const handleUploadAsset = async (kind: 'cover' | 'logo') => {
     if (controlsDisabled || submittingRef.current) {
       return;
@@ -412,6 +444,24 @@ function OrgEditPanel({
           </Text>
         </Pressable>
       </View>
+      <Pressable
+        style={[
+          styles.secondaryButton,
+          secondaryBtnThemeStyle,
+          styles.pickImageButton,
+          controlsDisabled && styles.buttonDisabled,
+        ]}
+        onPress={() => void handlePickAsset('cover')}
+        disabled={controlsDisabled}
+        accessibilityRole="button"
+        accessibilityLabel="Choose cover image from photo library"
+        accessibilityState={{ disabled: controlsDisabled }}
+        testID="org-cover-pick-image-button"
+      >
+        <Text style={[styles.secondaryButtonText, { color: colors.inkPrimary }]}>
+          Choose Image
+        </Text>
+      </Pressable>
 
       <Text style={[styles.fieldLabel, { color: colors.inkMuted }]}>
         Logo Image Local URI
@@ -439,6 +489,24 @@ function OrgEditPanel({
           </Text>
         </Pressable>
       </View>
+      <Pressable
+        style={[
+          styles.secondaryButton,
+          secondaryBtnThemeStyle,
+          styles.pickImageButton,
+          controlsDisabled && styles.buttonDisabled,
+        ]}
+        onPress={() => void handlePickAsset('logo')}
+        disabled={controlsDisabled}
+        accessibilityRole="button"
+        accessibilityLabel="Choose logo image from photo library"
+        accessibilityState={{ disabled: controlsDisabled }}
+        testID="org-logo-pick-image-button"
+      >
+        <Text style={[styles.secondaryButtonText, { color: colors.inkPrimary }]}>
+          Choose Image
+        </Text>
+      </Pressable>
 
       {mediaStatus ? (
         <Text
@@ -2346,6 +2414,10 @@ const styles = StyleSheet.create({
   uploadInput: {
     flex: 1,
     marginBottom: 0,
+  },
+  pickImageButton: {
+    alignSelf: 'flex-start',
+    marginBottom: CCS_CREST_SPACING.md,
   },
   actionRow: {
     flexDirection: 'row',

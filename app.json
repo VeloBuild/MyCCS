@@ -43,7 +43,14 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.velobuild.myccs"
+      "package": "com.velobuild.myccs",
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.WRITE_SETTINGS",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -64,6 +71,13 @@
       ],
       "expo-secure-store",
       "expo-sqlite",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "MyCCS accesses your photo library only when officers or admins select an organization logo, cover image, or event flyer to upload.",
+          "microphonePermission": false
+        }
+      ],
       [
         "expo-camera",
         {

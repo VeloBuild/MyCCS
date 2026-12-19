@@ -281,7 +281,7 @@ describe('spec-04 supabase/functions/compress-image/core.ts helpers & HTTP handl
     expect(coreDetectMagicBytes(webpBadChunk)).toBeNull();
   });
 
-  it('resolves public Storage base URLs, Storage object URLs, and runtime environment variables with fallbacks', () => {
+  it('resolves public Storage base URLs, Storage object URLs, and runtime environment with fail-closed public keys', () => {
     const readFrom = (map: Record<string, string | undefined>) => (key: string) => map[key];
 
     expect(
@@ -346,13 +346,7 @@ describe('spec-04 supabase/functions/compress-image/core.ts helpers & HTTP handl
           SUPABASE_JWT_ISSUER: 'http://127.0.0.1:54321/auth/v1',
         })
       )
-    ).toEqual({
-      supabaseUrl: 'http://kong:8000',
-      publicStorageBaseUrl: 'https://public.myccs.example',
-      serviceRoleKey: 'sb_secret_modern',
-      publishableKey: 'sb_secret_modern',
-      expectedJwtIssuer: 'http://127.0.0.1:54321/auth/v1',
-    });
+    ).toBeNull();
 
     expect(
       resolveRuntimeEnv(
@@ -365,13 +359,7 @@ describe('spec-04 supabase/functions/compress-image/core.ts helpers & HTTP handl
           SUPABASE_PUBLIC_URL: '   ',
         })
       )
-    ).toEqual({
-      supabaseUrl: `${SUPABASE_URL}/`,
-      publicStorageBaseUrl: SUPABASE_URL,
-      serviceRoleKey: 'sb_secret_modern',
-      publishableKey: 'sb_secret_modern',
-      expectedJwtIssuer: undefined,
-    });
+    ).toBeNull();
 
     expect(
       resolveRuntimeEnv(

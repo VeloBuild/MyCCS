@@ -35,11 +35,18 @@ import {
 } from '../../src/services/events';
 import {
   OfflineAttendanceStore,
+  clearOfflineAttendanceOnSignOut,
   createOfflineAttendanceStore,
   openDefaultOfflineAttendanceDriver,
+  registerOfflineStoreCleaner,
   type SqliteBindValue,
   type SqliteDatabaseDriver,
 } from '../../src/services/offlineAttendanceDb';
+import {
+  NAME_UNAVAILABLE_PLACEHOLDER,
+  createNameCipher,
+  type KeyStorage,
+} from '../../src/services/offlineNameCipher';
 import {
   flushPendingScansForEvent,
   scanStudentQrOffline,
@@ -1812,6 +1819,313 @@ describe('Offline SQLite attendance store & sync orchestrator (real node:sqlite)
     } finally {
       legacyDb.close();
     }
+  });
+
+  describe('encrypted qr_token, key-loss recovery, and erasure', () => {
+    let keySeed = 0;
+    const seededRandom = (n: number): Uint8Array => {
+      const out = new Uint8Array(n);
+      for (let i = 0; i < n; i += 1) {
+        out[i] = (keySeed * 37 + i * 11 + 3) % 256;
+      }
+      keySeed += 1;
+      return out;
+    };
+    const memoryKeyStorage = (): KeyStorage & { data: Map<string, string> } => {
+      const data = new Map<string, string>();
+      return {
+        data,
+        getItemAsync: async (k) => data.get(k) ?? null,
+        setItemAsync: async (k, v) => {
+          data.set(k, v);
+        },
+      };
+    };
+    const scanInput = (n: number, token = TOKEN_A) => ({
+      clientScanId: makeUuid(n),
+      eventId: EVENT_ONSITE_ID,
+      studentProfileId: STUDENT_A_ID,
+      qrToken: token,
+      adjustedScannedAt: EVENT_START_ISO,
+      clockOffsetMs: 0,
+      scanKind: 'check_in' as const,
+      provisionalStatus: 'present' as const,
+      verifiedOffline: true,
+      displayName: 'Juan Dela Cruz',
+      createdAt: EVENT_START_ISO,
+    });
+
+    it('encrypts pending qr_token at rest, decrypts for upload, and reads legacy plaintext rows', async () => {
+      const cipher = createNameCipher(memoryKeyStorage(), seededRandom);
+      const encStore = createOfflineAttendanceStore(driver, cipher);
+      const queued = await encStore.enqueueScan(scanInput(1001));
+      expect(queued.qrToken).toBe(TOKEN_A);
+
+      const raw = db
+        .prepare('SELECT qr_token FROM local_attendance_scans WHERE client_scan_id = ?')
+        .get(makeUuid(1001)) as { qr_token: string };
+      expect(raw.qr_token.startsWith('enc:v1:')).toBe(true);
+      expect(raw.qr_token).not.toContain(STUDENT_A_ID);
+
+      // Legacy unprefixed row written before at-rest token encryption.
+      db.prepare(
+        `INSERT INTO local_attendance_scans (
+          client_scan_id, event_id, student_profile_id, qr_token,
+          adjusted_scanned_at, clock_offset_ms, scan_kind, provisional_status,
+          verified_offline, display_name, sync_state, created_at
+        ) VALUES (?, ?, ?, ?, ?, 0, 'check_in', 'present', 1, NULL, 'pending', ?)`
+      ).run(
+        makeUuid(1002),
+        EVENT_ONSITE_ID,
+        STUDENT_B_ID,
+        TOKEN_B,
+        EVENT_START_ISO,
+        EVENT_START_ISO
+      );
+
+      const pending = await encStore.listPendingScans(EVENT_ONSITE_ID);
+      expect(pending.map((p) => p.qrToken).sort()).toEqual(
+        [TOKEN_A, TOKEN_B].sort()
+      );
+
+      // Idempotent re-enqueue still matches the decrypted token.
+      await expect(encStore.enqueueScan(scanInput(1001))).resolves.toMatchObject({
+        qrToken: TOKEN_A,
+      });
+    });
+
+    it('recovers fail-soft when the keystore key is lost: names degrade, undecryptable scans are rejected locally, and flush does not throw', async () => {
+      const firstCipher = createNameCipher(memoryKeyStorage(), seededRandom);
+      const firstStore = createOfflineAttendanceStore(driver, firstCipher);
+      await firstStore.saveEventBootstrapCache(
+        {
+          eventId: EVENT_ONSITE_ID,
+          organizationId: ORG_ID,
+          title: 'Key Loss Event',
+          startsAt: EVENT_START_ISO,
+          endsAt: EVENT_END_ISO,
+          onTimeGraceMins: 15,
+          lateWindowMins: 30,
+          cooldownSecs: 300,
+          autoCheckoutMins: 120,
+          clockOffsetMs: 0,
+          serverNowAtSync: EVENT_START_ISO,
+          syncedAt: EVENT_START_ISO,
+        },
+        [
+          {
+            profileId: STUDENT_A_ID,
+            displayName: 'Juan Dela Cruz',
+            qrTokenDigest: 'a'.repeat(64),
+            isRegistered: true,
+          },
+        ]
+      );
+      await firstStore.enqueueScan(scanInput(1101));
+
+      // Keystore wiped: a brand-new key is generated against the same database.
+      const lostKeyStore = createOfflineAttendanceStore(
+        driver,
+        createNameCipher(memoryKeyStorage(), seededRandom)
+      );
+      const pending = await lostKeyStore.listPendingScans(EVENT_ONSITE_ID);
+      expect(pending).toHaveLength(1);
+      expect(pending[0].displayName).toBe(NAME_UNAVAILABLE_PLACEHOLDER);
+      expect(pending[0].qrToken).toBe('');
+      const roster = await lostKeyStore.getEventRosterMap(EVENT_ONSITE_ID);
+      expect(roster.get(STUDENT_A_ID)?.displayName).toBe(
+        NAME_UNAVAILABLE_PLACEHOLDER
+      );
+
+      const uploadBatch = jest.fn();
+      const summary = await flushPendingScansForEvent({
+        store: lostKeyStore,
+        eventId: EVENT_ONSITE_ID,
+        uploadBatch,
+        nowMs: () => EVENT_START_MS,
+      });
+      expect(uploadBatch).not.toHaveBeenCalled();
+      expect(summary.rejectedCount).toBe(1);
+      expect(summary.rejectedScans[0]).toMatchObject({
+        clientScanId: makeUuid(1101),
+        reason: 'invalid_qr_format',
+      });
+      expect(summary.remainingPendingCount).toBe(0);
+    });
+
+    it('clearAllData erases scans, roster, and event cache, and the registered cleaner never throws', async () => {
+      const encStore = createOfflineAttendanceStore(
+        driver,
+        createNameCipher(memoryKeyStorage(), seededRandom)
+      );
+      await encStore.saveEventBootstrapCache(
+        {
+          eventId: EVENT_ONSITE_ID,
+          organizationId: ORG_ID,
+          title: 'Erase Me',
+          startsAt: EVENT_START_ISO,
+          endsAt: EVENT_END_ISO,
+          onTimeGraceMins: 15,
+          lateWindowMins: 30,
+          cooldownSecs: 300,
+          autoCheckoutMins: 120,
+          clockOffsetMs: 0,
+          serverNowAtSync: EVENT_START_ISO,
+          syncedAt: EVENT_START_ISO,
+        },
+        [
+          {
+            profileId: STUDENT_A_ID,
+            displayName: 'Juan Dela Cruz',
+            qrTokenDigest: 'b'.repeat(64),
+            isRegistered: true,
+          },
+        ]
+      );
+      await encStore.enqueueScan(scanInput(1201));
+
+      registerOfflineStoreCleaner(() => encStore.clearAllData());
+      try {
+        await clearOfflineAttendanceOnSignOut();
+      } finally {
+        registerOfflineStoreCleaner(null);
+      }
+
+      for (const table of [
+        'local_attendance_scans',
+        'local_event_roster',
+        'local_event_cache',
+      ]) {
+        const row = db.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get() as {
+          c: number;
+        };
+        expect(Number(row.c)).toBe(0);
+      }
+
+      registerOfflineStoreCleaner(async () => {
+        throw new Error('SQLite never opened');
+      });
+      try {
+        await expect(clearOfflineAttendanceOnSignOut()).resolves.toBeUndefined();
+      } finally {
+        registerOfflineStoreCleaner(null);
+      }
+    });
+
+    it('clearAllData erases encrypted tables without requiring cipher key preparation', async () => {
+      const seededStore = createOfflineAttendanceStore(
+        driver,
+        createNameCipher(memoryKeyStorage(), seededRandom)
+      );
+      await seededStore.saveEventBootstrapCache(
+        {
+          eventId: EVENT_ONSITE_ID,
+          organizationId: ORG_ID,
+          title: 'Keystore Failure Test',
+          startsAt: EVENT_START_ISO,
+          endsAt: EVENT_END_ISO,
+          onTimeGraceMins: 15,
+          lateWindowMins: 30,
+          cooldownSecs: 300,
+          autoCheckoutMins: 120,
+          clockOffsetMs: 0,
+          serverNowAtSync: EVENT_START_ISO,
+          syncedAt: EVENT_START_ISO,
+        },
+        [
+          {
+            profileId: STUDENT_A_ID,
+            displayName: 'Juan Dela Cruz',
+            qrTokenDigest: computeEventQrTokenDigest(EVENT_ONSITE_ID, TOKEN_A),
+            isRegistered: true,
+          },
+        ]
+      );
+      await seededStore.enqueueScan(scanInput(1202));
+
+      // Fresh uninitialized store instance (e.g. after app restart) whose keystore fails.
+      const brokenKeyStorage: KeyStorage = {
+        getItemAsync: async () => {
+          throw new Error('Keystore unavailable after restart');
+        },
+        setItemAsync: async () => {
+          throw new Error('Keystore unavailable after restart');
+        },
+      };
+      const coldStore = createOfflineAttendanceStore(
+        driver,
+        createNameCipher(brokenKeyStorage)
+      );
+
+      await expect(coldStore.clearAllData()).resolves.toBeUndefined();
+
+      for (const table of [
+        'local_attendance_scans',
+        'local_event_roster',
+        'local_event_cache',
+      ]) {
+        const row = db.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get() as {
+          c: number;
+        };
+        expect(Number(row.c)).toBe(0);
+      }
+    });
+
+    it('rejects an in-flight bootstrap write that resolves after clearAllData, while allowing subsequent writes', async () => {
+      const bootstrap = makeBootstrapResponse();
+      let releaseFetch!: () => void;
+      let fetchStartedResolve!: () => void;
+      const fetchStarted = new Promise<void>((resolve) => {
+        fetchStartedResolve = resolve;
+      });
+
+      const delayedClient: EventsSupabaseClient = {
+        auth: {
+          async getSession() {
+            return { data: { session: null }, error: null };
+          },
+        },
+        from() {
+          throw new Error('Unexpected from()');
+        },
+        async rpc() {
+          fetchStartedResolve();
+          await new Promise<void>((resolve) => {
+            releaseFetch = resolve;
+          });
+          return { data: bootstrap, error: null };
+        },
+      };
+
+      const staleBootstrap = syncEventBootstrapToOfflineCache({
+        client: delayedClient,
+        store,
+        eventId: EVENT_ONSITE_ID,
+        nowMs: () => Date.parse(bootstrap.serverNow),
+      });
+
+      await fetchStarted;
+      await store.clearAllData();
+      releaseFetch();
+
+      await expect(staleBootstrap).rejects.toThrow(/account session changed/i);
+
+      for (const table of ['local_event_roster', 'local_event_cache']) {
+        const row = db.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get() as {
+          c: number;
+        };
+        expect(Number(row.c)).toBe(0);
+      }
+
+      // A fresh bootstrap for the next signed-in account succeeds normally.
+      const freshResult = await syncEventBootstrapToOfflineCache({
+        client: createBootstrapClient(bootstrap),
+        store,
+        eventId: EVENT_ONSITE_ID,
+        nowMs: () => Date.parse(bootstrap.serverNow),
+      });
+      expect(freshResult.rosterCount).toBe(bootstrap.roster.length);
+    });
   });
 });
 
