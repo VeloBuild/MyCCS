@@ -1052,6 +1052,25 @@ BEGIN
 
   -- Student B (status = 'late') submits with rating = 3 (conditional highlight_reason hidden & pruned).
   PERFORM set_config('request.jwt.claim.sub', v_student_b::text, true);
+
+  -- Oversized multi_choice array (>20 items) must fail with 22023 before iteration.
+  BEGIN
+    PERFORM public.submit_post_event_evaluation(
+      v_onsite_event_id,
+      jsonb_build_object(
+        'overall_rating', 3,
+        'recommend', 'No',
+        'topics', (SELECT jsonb_agg('Workshop'::text) FROM generate_series(1, 21))
+      )
+    );
+    v_blocked := false;
+  EXCEPTION WHEN invalid_parameter_value THEN
+    v_blocked := true;
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'multi_choice array with >20 items must fail with 22023';
+  END IF;
+
   v_eval_res := public.submit_post_event_evaluation(
     v_onsite_event_id,
     '{"overall_rating":3,"highlight_reason":"Stale hidden note","recommend":"No","topics":["Workshop","Workshop"]}'::jsonb

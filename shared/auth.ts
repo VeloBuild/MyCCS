@@ -61,6 +61,11 @@ export const ActiveSessionClaimSchema = z
   .strict();
 export type ActiveSessionClaim = z.infer<typeof ActiveSessionClaimSchema>;
 
+export const EnsureActiveSessionClaimSchema = ActiveSessionClaimSchema.extend({
+  newlyClaimed: z.boolean(),
+}).strict();
+export type EnsureActiveSessionClaim = z.infer<typeof EnsureActiveSessionClaimSchema>;
+
 export const ActiveSessionStatusSchema = z
   .object({
     active: z.boolean(),

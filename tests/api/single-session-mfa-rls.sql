@@ -158,6 +158,55 @@ BEGIN
   SET LOCAL ROLE authenticated;
   PERFORM public.provision_profile('Session Guard Student', '2026-9101');
 
+  -- ensure_active_session_claimed atomically binds an unclaimed legacy session (newlyClaimed = true).
+  v_claim_json := public.ensure_active_session_claimed('android');
+  IF (v_claim_json ->> 'profileId')::uuid IS DISTINCT FROM v_user_id
+     OR (v_claim_json ->> 'activeSessionId')::uuid IS DISTINCT FROM v_session_a
+     OR (v_claim_json ->> 'newlyClaimed')::boolean IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'Device A ensure_active_session_claimed (initial) returned unexpected payload: %', v_claim_json;
+  END IF;
+
+  -- Calling ensure_active_session_claimed again from the same session returns newlyClaimed = false.
+  v_claim_json := public.ensure_active_session_claimed('android');
+  IF (v_claim_json ->> 'newlyClaimed')::boolean IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'Device A ensure_active_session_claimed (idempotent) must return newlyClaimed=false: %', v_claim_json;
+  END IF;
+
+  -- Calling ensure_active_session_claimed from a second session must fail without displacing S1.
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object(
+      'sub', v_user_id::text,
+      'role', 'authenticated',
+      'session_id', v_session_b::text,
+      'aal', 'aal1'
+    )::text,
+    true
+  );
+  BEGIN
+    PERFORM public.ensure_active_session_claimed('mobile');
+    v_blocked := false;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_errcode = RETURNED_SQLSTATE, v_errmsg = MESSAGE_TEXT;
+    v_blocked := (v_errcode = '42501' AND v_errmsg ILIKE '%Session revoked%');
+  END;
+  IF NOT v_blocked THEN
+    RAISE EXCEPTION 'Device B ensure_active_session_claimed must fail with 42501 Session revoked (got code=%, msg=%)',
+      v_errcode, v_errmsg;
+  END IF;
+
+  -- Restore Device A claims before continuing claim_active_session tests.
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object(
+      'sub', v_user_id::text,
+      'role', 'authenticated',
+      'session_id', v_session_a::text,
+      'aal', 'aal1'
+    )::text,
+    true
+  );
+
   -- Device A claims active session.
   v_claim_json := public.claim_active_session('android');
   IF (v_claim_json ->> 'profileId')::uuid <> v_user_id

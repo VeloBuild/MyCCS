@@ -342,7 +342,8 @@ export function isSuspiciousClockSkew(
   }
   return (
     Math.abs(clockOffsetMs) > MAX_CLOCK_SKEW_MS ||
-    Math.abs(syncedAtMs - adjustedScannedAtMs) > MAX_SYNC_DELAY_MS
+    syncedAtMs - adjustedScannedAtMs > MAX_SYNC_DELAY_MS ||
+    adjustedScannedAtMs - syncedAtMs > MAX_CLOCK_SKEW_MS
   );
 }
 

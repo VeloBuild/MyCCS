@@ -583,6 +583,12 @@ function validateSingleFieldAnswer(
       if (!Array.isArray(rawValue)) {
         return { ok: false, error: 'Answer must be a list of selected options.' };
       }
+      if (rawValue.length > MAX_CHOICE_OPTIONS) {
+        return {
+          ok: false,
+          error: `You can select at most ${MAX_CHOICE_OPTIONS} options for this field.`,
+        };
+      }
       const deduped: string[] = [];
       const seen = new Set<string>();
       for (const item of rawValue) {

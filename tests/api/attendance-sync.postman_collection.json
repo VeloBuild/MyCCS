@@ -287,6 +287,8 @@
                   "  pm.expect(studentARec.status).to.equal('present');",
                   "  pm.expect(studentARec.checkout_source).to.equal('scan');",
                   "  pm.expect(studentARec.checked_out_at).to.not.be.null;",
+                  "  const studentBRec = body.reconciledRecords.find(function (r) { return r.student_profile_id === pm.variables.get('STUDENT_B_ID'); });",
+                  "  pm.expect(studentBRec).to.be.undefined;",
                   "});"
                 ]
               }

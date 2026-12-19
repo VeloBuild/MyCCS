@@ -93,12 +93,12 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # Snyk — Software Composition Analysis (SCA)
+  # Authenticated Snyk scans run strictly in .github/workflows/snyk-sca.yml on
+  # trusted pushes/schedules so SNYK_TOKEN is never exposed to pull_request runs.
   # ---------------------------------------------------------------------------
   snyk:
     name: "Phase 2 · Snyk SCA"
     runs-on: ubuntu-latest
-    env:
-      HAS_SNYK_TOKEN: ${{ secrets.SNYK_TOKEN != '' }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -115,26 +115,15 @@ jobs:
       - name: Install Web Admin dependencies
         run: npm --prefix web-admin ci
 
-      - name: Run Snyk on root mobile workspace
-        if: env.HAS_SNYK_TOKEN == 'true'
-        uses: snyk/actions/node@11b673cfb4b0dc0d860a1323caa199d54950dcce # master
-        env:
-          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
-        with:
-          args: --severity-threshold=high
+      - name: Audit root mobile production dependencies
+        run: npm audit --omit=dev --audit-level=high
 
-      - name: Run Snyk on standalone web-admin workspace
-        if: env.HAS_SNYK_TOKEN == 'true'
-        uses: snyk/actions/node@11b673cfb4b0dc0d860a1323caa199d54950dcce # master
-        env:
-          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
-        with:
-          args: --file=web-admin/package.json --severity-threshold=high
+      - name: Audit standalone web-admin production dependencies
+        run: npm --prefix web-admin audit --omit=dev --audit-level=high
 
-      - name: Warn when SNYK_TOKEN is not configured
-        if: env.HAS_SNYK_TOKEN != 'true'
+      - name: Report trusted Snyk workflow separation
         run: |
-          echo "::warning::SNYK_TOKEN is not configured in repository secrets — skipping Snyk SCA scan. Add SNYK_TOKEN (https://app.snyk.io/account) to fail PRs on high/critical vulnerabilities."
+          echo "::notice::Authenticated Snyk SCA runs in .github/workflows/snyk-sca.yml on push to main/develop and weekly schedule; SNYK_TOKEN is intentionally excluded from pull_request workflows."
 
   # =============================================================================
   # PHASE 3 — AUTOMATED QA
