@@ -563,7 +563,16 @@ export async function handleSyncAttendanceScansRequest(
     }
   }
 
-  const rejectedScans = [...preRejected, ...dbResult.rejectedScans];
+  const supportsExtendedRejectionReasons =
+    req.headers.get('x-myccs-sync-protocol')?.trim() === '2';
+  const rawRejectedScans = [...preRejected, ...dbResult.rejectedScans];
+  const rejectedScans: RejectedAttendanceScanItem[] = supportsExtendedRejectionReasons
+    ? rawRejectedScans
+    : rawRejectedScans.map((item) =>
+        item.reason === 'clock_skew_rejected' || item.reason === 'outside_event_window'
+          ? { ...item, reason: 'token_mismatch' }
+          : item
+      );
 
   return json(
     {

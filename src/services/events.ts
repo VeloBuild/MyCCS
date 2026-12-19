@@ -436,6 +436,7 @@ export async function syncAttendanceScansBatch(
         Authorization: `Bearer ${accessToken}`,
         apikey: publishableKey,
         'Content-Type': 'application/json',
+        'x-myccs-sync-protocol': '2',
       },
       body: JSON.stringify(parsedRequest),
     }

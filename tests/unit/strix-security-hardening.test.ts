@@ -134,6 +134,7 @@ describe('Strix security hardening migration & contracts', () => {
       headers: {
         Authorization: `Bearer ${jwt}`,
         'Content-Type': 'application/json',
+        'x-myccs-sync-protocol': '2',
       },
       body: JSON.stringify({
         eventId,
@@ -164,6 +165,57 @@ describe('Strix security hardening migration & contracts', () => {
       'clock_skew_rejected',
       'outside_event_window',
     ]);
+
+    // Legacy client without x-myccs-sync-protocol: 2 receives legacy-compatible reason enum values
+    // so installed builds parse mixed batches without throwing while preserving descriptive messages.
+    const legacyReq = new Request('https://test.supabase.co/functions/v1/sync-attendance-scans', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${jwt}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        eventId,
+        scans: [
+          {
+            clientScanId: scanSkewId,
+            qrToken: token,
+            adjustedScannedAt: '2026-12-19T09:10:00.000Z',
+            clockOffsetMs: 400_000,
+          },
+          {
+            clientScanId: scanWindowId,
+            qrToken: token,
+            adjustedScannedAt: '2026-12-18T01:00:00.000Z',
+            clockOffsetMs: 0,
+          },
+        ],
+      }),
+    });
+
+    const legacyRes = await handleSyncAttendanceScansRequest(legacyReq, deps);
+    expect(legacyRes.status).toBe(200);
+    const legacyBody = SyncAttendanceScansResponseSchema.parse(await legacyRes.json());
+    expect(legacyBody.rejectedScans.map((r) => r.reason)).toEqual([
+      'token_mismatch',
+      'token_mismatch',
+    ]);
+    expect(legacyBody.rejectedScans[0].message).toContain('clock skew');
+    expect(legacyBody.rejectedScans[1].message).toContain('event attendance window');
+  });
+
+  it('preserves pre-migration attendance_records in follow-up reconciliation migration', () => {
+    const followupSql = fs.readFileSync(
+      path.join(
+        REPO_ROOT,
+        'supabase',
+        'migrations',
+        '20261219000003_reconcile_preserve_legacy_records.sql'
+      ),
+      'utf8'
+    );
+    expect(followupSql).toContain('CREATE OR REPLACE FUNCTION public.reconcile_event_attendance_records(');
+    expect(followupSql).not.toContain('DELETE FROM public.attendance_records');
   });
 });
 

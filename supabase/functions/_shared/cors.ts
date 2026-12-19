@@ -1,6 +1,7 @@
 export const WEB_ADMIN_ALLOWED_ORIGINS_ENV = 'WEB_ADMIN_ALLOWED_ORIGINS';
 
-const DEFAULT_ALLOW_HEADERS = 'authorization, x-client-info, apikey, content-type';
+const DEFAULT_ALLOW_HEADERS =
+  'authorization, x-client-info, apikey, content-type, x-myccs-sync-protocol';
 const DEFAULT_ALLOW_METHODS = 'GET, POST, PUT, PATCH, DELETE, OPTIONS';
 
 export interface CorsResolution {
