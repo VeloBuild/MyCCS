@@ -75,7 +75,9 @@ export type RejectedScanReason =
   | 'invalid_qr_signature'
   | 'inactive_or_missing_profile'
   | 'token_mismatch'
-  | 'client_scan_id_conflict';
+  | 'client_scan_id_conflict'
+  | 'clock_skew_rejected'
+  | 'outside_event_window';
 
 export interface RejectedAttendanceScanItem {
   clientScanId: string;

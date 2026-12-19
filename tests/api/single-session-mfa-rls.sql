@@ -480,6 +480,32 @@ BEGIN
     END IF;
   END IF;
 
+  -- Verify fail-closed behavior when a profile has NO user_active_sessions row (unclaimed session).
+  RESET ROLE;
+  DELETE FROM public.user_active_sessions WHERE profile_id = v_user_id;
+
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config(
+    'request.jwt.claims',
+    jsonb_build_object(
+      'sub', v_user_id::text,
+      'role', 'authenticated',
+      'session_id', v_session_a::text,
+      'aal', 'aal2'
+    )::text,
+    true
+  );
+  IF public.is_current_session_active() IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'is_current_session_active() must fail closed (false) when no user_active_sessions row exists';
+  END IF;
+
+  RESET ROLE;
+  SET LOCAL ROLE service_role;
+  v_edge_status := public.verify_edge_session_access(v_user_id, v_session_a, 'aal2');
+  IF v_edge_status IS DISTINCT FROM 'session_revoked' THEN
+    RAISE EXCEPTION 'verify_edge_session_access() must fail closed (session_revoked) when no user_active_sessions row exists, got %', v_edge_status;
+  END IF;
+
   RESET ROLE;
 END;
 $$;
