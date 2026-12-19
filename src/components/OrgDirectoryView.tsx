@@ -97,7 +97,6 @@ const OrgRow = memo(function OrgRow({
 }) {
   const { colors, isDark } = useAppPreferences();
   const badge = resolveMembershipBadge(membership, colors, isDark);
-  const accentColor = colors.primaryActionBg;
 
   return (
     <AnimatedPressable
