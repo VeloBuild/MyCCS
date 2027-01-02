@@ -52,6 +52,7 @@ import {
   restoreAuthenticatedSession,
   signInWithInstitutionalEmail,
   signOutCurrentSession,
+  resendSignupOtp,
   signUpWithInstitutionalEmail,
   subscribeToSessionRevocation,
   updateFullName,
@@ -466,17 +467,13 @@ export function AuthIdentityScreen({
     }
   };
 
-  const handleResendOtp = async () => {
+  const handleResendOtp = async (): Promise<boolean> => {
     setErrorMessage(null);
     setResendMessage(null);
     try {
-      await signUpWithInstitutionalEmail(resolveClient(), {
-        email,
-        password,
-        fullName,
-        studentId,
-      });
+      await resendSignupOtp(resolveClient(), email);
       setResendMessage('A fresh 6-digit code was sent to your inbox.');
+      return true;
     } catch (err) {
       setErrorMessage(
         formatUserFacingError(
@@ -484,6 +481,7 @@ export function AuthIdentityScreen({
           'We could not resend the verification code. Please try again shortly.'
         )
       );
+      return false;
     }
   };
 
@@ -1051,12 +1049,7 @@ export function AuthIdentityScreen({
   }
 
   if (step === 'otp') {
-    const canResend =
-      otpOrigin === 'signup' &&
-      email.trim().length > 0 &&
-      password.length >= 8 &&
-      fullName.trim().length > 0 &&
-      studentId.trim().length > 0;
+    const canResend = otpOrigin === 'signup' && email.trim().length > 0;
     return (
       <OtpVerificationScreen
         email={email}

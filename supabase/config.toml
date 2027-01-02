@@ -250,6 +250,12 @@ pass = "env(RESEND_API_KEY)"
 admin_email = "no-reply@lpunetwork.edu.ph"
 sender_name = "MyCCS"
 
+# Signup confirmation must send the 6-digit {{ .Token }} code, not the default magic link.
+# NOTE: config.toml only applies to local/CLI; paste the same template into the hosted dashboard.
+[auth.email.template.confirmation]
+subject = "Your MyCCS verification code"
+content_path = "./supabase/templates/confirmation.html"
+
 # Uncomment to customize email template
 # [auth.email.template.invite]
 # subject = "You have been invited"
