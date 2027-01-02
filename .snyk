@@ -7,4 +7,9 @@ ignore:
         reason: 'Dev-only transitive dependency via @react-native/dev-middleware@0.88.1 (local DevTools launcher; not bundled in Expo app). Fixed only in ESM-only open@11.0.0 which breaks CJS require("open").'
         expires: 2027-02-24T00:00:00.000Z
         created: 2026-11-25T00:53:00.000Z
+  SNYK-JS-CSSSELECT-24785834:
+    - '*':
+        reason: 'Transitive via react-native-svg@15.16.0 > css-select@5.2.2; no upstream fix (only majors 6/7 exist). Inline SVG CSS only; no untrusted selectors. Revisit when react-native-svg updates.'
+        expires: 2027-03-02T00:00:00.000Z
+        created: 2027-01-02T00:00:00.000Z
 patch: {}
