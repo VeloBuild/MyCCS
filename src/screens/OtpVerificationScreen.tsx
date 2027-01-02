@@ -41,11 +41,12 @@ export interface OtpVerificationScreenProps {
   onChangeStudentId: (value: string) => void;
   onVerify: () => void;
   onBack: () => void;
-  onResendCode?: () => Promise<void> | void;
+  /** Resolve `false` when the resend failed so the cooldown is not started. */
+  onResendCode?: () => Promise<boolean | void> | boolean | void;
 }
 
 const OTP_LENGTH = 6;
-const RESEND_COOLDOWN_SECS = 45;
+const RESEND_COOLDOWN_SECS = 60;
 
 const AFTER_VERIFY_STEPS = [
   'Your profile is created with the Student role.',
@@ -122,8 +123,10 @@ export function OtpVerificationScreen({
     }
     setResending(true);
     try {
-      await onResendCode();
-      setCooldownSecs(RESEND_COOLDOWN_SECS);
+      const sent = await onResendCode();
+      if (sent !== false) {
+        setCooldownSecs(RESEND_COOLDOWN_SECS);
+      }
     } finally {
       setResending(false);
     }

@@ -42,6 +42,7 @@ import {
   fetchCurrentProfile,
   provisionCurrentUserProfile,
   restoreAuthenticatedSession,
+  resendSignupOtp,
   signInWithInstitutionalEmail,
   signOutCurrentSession,
   signUpWithInstitutionalEmail,
@@ -439,6 +440,83 @@ describe('spec-01-auth-identity (SCRUM-10)', () => {
         'sb_publishable_explicit_synthetic'
       );
       expect(third).not.toBe(first);
+    });
+
+    it('resends the signup OTP via auth.resend (not signUp) and maps rate-limit errors', async () => {
+      const { client, mocks } = createMockSupabaseClient();
+      const resend = jest.fn();
+      (client.auth as unknown as { resend: jest.Mock }).resend = resend;
+
+      resend.mockResolvedValueOnce({ data: {}, error: null });
+      await resendSignupOtp(client, '  Ana@LPUNetwork.edu.ph ');
+      expect(resend).toHaveBeenLastCalledWith({
+        type: 'signup',
+        email: 'ana@lpunetwork.edu.ph',
+      });
+      expect(mocks.signUp).not.toHaveBeenCalled();
+
+      await expect(resendSignupOtp(client, 'outsider@gmail.com')).rejects.toThrow(
+        /@lpunetwork\.edu\.ph/
+      );
+      expect(resend).toHaveBeenCalledTimes(1);
+
+      resend.mockResolvedValueOnce({
+        data: {},
+        error: { message: 'Email rate limit exceeded', status: 429 },
+      });
+      await expect(resendSignupOtp(client, 'ana@lpunetwork.edu.ph')).rejects.toThrow(
+        /wait a minute/i
+      );
+
+      resend.mockResolvedValueOnce({
+        data: {},
+        error: {
+          message: 'For security purposes, you can only request this after 45 seconds.',
+        },
+      });
+      await expect(resendSignupOtp(client, 'ana@lpunetwork.edu.ph')).rejects.toThrow(
+        /wait a minute/i
+      );
+
+      resend.mockResolvedValueOnce({ data: {}, error: { message: 'SMTP failure' } });
+      await expect(resendSignupOtp(client, 'ana@lpunetwork.edu.ph')).rejects.toThrow(
+        /SMTP failure/
+      );
+
+      delete (client.auth as unknown as { resend?: jest.Mock }).resend;
+      await expect(resendSignupOtp(client, 'ana@lpunetwork.edu.ph')).rejects.toThrow(
+        /not available/i
+      );
+    });
+
+    it('rejects a signUp for an already-confirmed account (empty identities, no email sent)', async () => {
+      const { client, mocks } = createMockSupabaseClient();
+      mocks.signUp.mockResolvedValueOnce({
+        data: { user: { id: TEST_PROFILE_ID, identities: [] }, session: null },
+        error: null,
+      });
+      await expect(
+        signUpWithInstitutionalEmail(client, {
+          email: 'ana@lpunetwork.edu.ph',
+          password: '[REDACTED:API key param]',
+          fullName: 'Ana Reyes',
+          studentId: '2026-0011',
+        })
+      ).rejects.toThrow(/already exists/i);
+    });
+
+    it('ships a confirmation template that renders the 6-digit token and is wired in config.toml', () => {
+      const root = nodePath.resolve(__dirname, '../..');
+      const html = nodeFs.readFileSync(
+        nodePath.join(root, 'supabase/templates/confirmation.html'),
+        'utf8'
+      );
+      expect(html).toContain('{{ .Token }}');
+      expect(html).not.toContain('ConfirmationURL');
+      const config = nodeFs.readFileSync(nodePath.join(root, 'supabase/config.toml'), 'utf8');
+      expect(config).toMatch(
+        /^\[auth\.email\.template\.confirmation\][^[]*content_path = "\.\/supabase\/templates\/confirmation.html"/m
+      );
     });
 
     it('enforces @lpunetwork.edu.ph, omits student_id from signUp metadata, and handles all auth service happy & error paths', async () => {

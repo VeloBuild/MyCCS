@@ -8,6 +8,7 @@ import {
   type ActiveSessionStatus,
   type EnsureActiveSessionClaim,
   extractSessionIdFromAccessToken,
+  InstitutionalEmailSchema,
   isMfaRequiredError,
   isSessionRevokedError,
   type MfaAssuranceLevel,
@@ -62,7 +63,7 @@ export interface AuthSupabaseClient {
     SupabaseClient['auth'],
     'signUp' | 'verifyOtp' | 'signInWithPassword' | 'signOut' | 'getSession'
   > &
-    Partial<Pick<SupabaseClient['auth'], 'resetPasswordForEmail' | 'updateUser'>> & {
+    Partial<Pick<SupabaseClient['auth'], 'resetPasswordForEmail' | 'updateUser' | 'resend'>> & {
       mfa?: Partial<AuthMfaClient>;
     };
 
@@ -522,10 +523,42 @@ export async function signUpWithInstitutionalEmail(
     throw new Error(error.message);
   }
 
+  // Supabase obfuscates an already-confirmed account as a user with no identities
+  // and sends no email; surface it instead of routing to an OTP that never arrives.
+  if (Array.isArray(data.user?.identities) && data.user.identities.length === 0) {
+    throw new Error('An account with this email already exists. Please sign in instead.');
+  }
+
   return {
     email: parsed.email,
     requiresOtpVerification: !data.session,
   };
+}
+
+const RESEND_RATE_LIMIT_MESSAGE =
+  'Please wait a minute before requesting another verification code.';
+
+function isRateLimitError(error: { message: string; status?: number; code?: string }): boolean {
+  return (
+    error.status === 429 ||
+    error.code === 'over_email_send_rate_limit' ||
+    error.code === 'over_request_rate_limit' ||
+    /rate limit|too many requests|security purposes/i.test(error.message)
+  );
+}
+
+export async function resendSignupOtp(
+  client: AuthSupabaseClient,
+  email: string
+): Promise<void> {
+  const parsedEmail = InstitutionalEmailSchema.parse(email);
+  if (typeof client.auth.resend !== 'function') {
+    throw new Error('Resending the verification code is not available on this auth client.');
+  }
+  const { error } = await client.auth.resend({ type: 'signup', email: parsedEmail });
+  if (error) {
+    throw new Error(isRateLimitError(error) ? RESEND_RATE_LIMIT_MESSAGE : error.message);
+  }
 }
 
 async function requireQueryCacheOwnership(
